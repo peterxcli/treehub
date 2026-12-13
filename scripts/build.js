@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Builds the extension into ./tmp/chrome (and ./dist/chrome.zip with --dist).
+ * Builds the extension into ./build/chrome (and ./dist/chrome.zip with --dist).
  *
  *   node scripts/build.js           build once
  *   node scripts/build.js --watch   rebuild on changes in src/, libs/ and app/
@@ -17,10 +17,10 @@ const {execFileSync} = require('child_process');
 const less = require('less');
 
 const ROOT = path.resolve(__dirname, '..');
-const TMP = path.join(ROOT, 'tmp');
-const OUT = path.join(TMP, 'chrome');
+const BUILD = path.join(ROOT, 'build');
+const OUT = path.join(BUILD, 'chrome');
 const DIST = path.join(ROOT, 'dist');
-const APP_OUT = path.join(TMP, 'app'); // outDir of app/vite.config.mts
+const APP_OUT = path.join(BUILD, 'app'); // outDir of app/vite.config.mts
 // Where the fonts and images of the stylesheet are
 const URL_PREFIX = 'chrome-extension://__MSG_@@extension_id__/';
 
@@ -119,7 +119,7 @@ function copyDir(src, dest) {
 
 async function build() {
   const started = Date.now();
-  fs.rmSync(TMP, {recursive: true, force: true});
+  fs.rmSync(BUILD, {recursive: true, force: true});
 
   const js = buildJs();
   await buildApp();

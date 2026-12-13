@@ -1,4 +1,4 @@
-// Builds the extension pages (dashboard) and the background service worker into tmp/app, which
+// Builds the extension pages (dashboard) and the background service worker into build/app, which
 // scripts/build.js copies into every browser folder next to the content script.
 import {fileURLToPath} from 'node:url';
 import vue from '@vitejs/plugin-vue';
@@ -13,7 +13,7 @@ export default defineConfig({
   publicDir: false,
   plugins: [vue()],
   build: {
-    outDir: path('../tmp/app'),
+    outDir: path('../build/app'),
     emptyOutDir: true,
     target: 'chrome114',
     // Readable output: extension stores review the code
