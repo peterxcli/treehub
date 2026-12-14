@@ -86,6 +86,10 @@ migrations). After editing the `.proto` or `query.sql`, run `make gen`. `wrangle
    curl https://treehub-api.<your-subdomain>.workers.dev/api/health
    ```
 
-Apply new migrations (`npm run db:migrate:remote`) before deploying the Worker that needs
+Publishing a release of TreeHub deploys the server too: the
+[Publish workflow](../.github/workflows/publish.yml) applies the new migrations, then deploys the
+Worker. Run it by hand with "Deploy the server" ticked to deploy between releases.
+
+By hand, apply new migrations (`npm run db:migrate:remote`) before deploying the Worker that needs
 them: it reads their columns on every signed-in request. Never set `DEV_AUTH` in production.
 The Wasm bundle is about 0.78 MB gzipped (free-plan limit 3 MB).
