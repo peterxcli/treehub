@@ -1810,6 +1810,42 @@ html.treehub-ff-opened {
     &:empty {
       display: none;
     }
+
+    p {
+      margin: 0;
+    }
+
+    // Asks for a personal access token, after GitHub refused the comment (FullFileView._askToken)
+    .treehub-ff-token-ask {
+      margin-top: 8px;
+      color: @fg-muted;
+
+      label {
+        display: block;
+        color: @fg;
+        font-weight: 600;
+      }
+
+      .treehub-ff-token {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 480px;
+        margin: 4px 0;
+        font-size: 12px;
+        font-weight: normal;
+
+        // Like the token of the settings: readable only while it is edited
+        &:not(:focus):not(:placeholder-shown) {
+          -webkit-text-security: disc;
+        }
+      }
+
+      // The other way out: asking the organization to approve TreeHub (FullFileView._offerApproval)
+      .treehub-ff-approval {
+        margin-top: 4px;
+      }
+    }
   }
 
   .treehub-ff-form-actions {

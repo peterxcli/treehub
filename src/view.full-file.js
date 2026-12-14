@@ -222,6 +222,13 @@ class FullFileView {
         this.close();
         if (!this.$modal) this.adapter.selectFile(href);
       })
+      .on('keydown', '.treehub-ff-token', (event) => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        const $form = $(event.currentTarget).closest('tr');
+        // As the button that was refused, else to the (private) pending review like ⌘Enter
+        this._submit($form, $form.data('asReview') !== false);
+      })
       .on('click', '.treehub-ff-editor-tab', (event) => {
         this._showTab($(event.currentTarget).closest('tr'), event.currentTarget.dataset.tab);
       })
@@ -652,11 +659,8 @@ class FullFileView {
     $form.find('textarea').focus();
 
     if (!token) {
-      $form.find('.treehub-ff-form-error').html(
-        'Commenting requires a GitHub access token with the <code>repo</code> (or <code>public_repo</code>) scope. ' +
-        'Please sign in or enter one in TreeHub\'s Settings.'
-      );
-      $form.find('.treehub-ff-single, .treehub-ff-review').prop('disabled', true);
+      this._askToken($form, 'Commenting requires a GitHub access token: sign in to TreeHub, or use a personal one.');
+      $form.find('textarea').focus();
       return;
     }
 
@@ -683,15 +687,29 @@ class FullFileView {
     const text = $form.find('textarea').val().trim();
     if (!text || $form.hasClass('treehub-ff-form--busy')) return;
 
-    const {repo, token, file, headSha} = this._context;
+    const {repo, file, headSha} = this._context;
+    // A personal access token, asked for after GitHub refused the comment (_askToken), else TreeHub's token
+    const $ownToken = $form.find('.treehub-ff-token');
+    const ownToken = ($ownToken.val() || '').trim();
+    let token = ownToken || this._context.token;
+    if (!token) {
+      // Signed in since the dialog opened?
+      token = this._context.token = await treehub.getAccessToken();
+      if (!token) return void $ownToken.focus();
+      if ($form.hasClass('treehub-ff-form--busy')) return;
+    }
+
     const range = $form.data('range');
-    const $buttons = $form.find('button').prop('disabled', true);
-    $form.addClass('treehub-ff-form--busy').find('.treehub-ff-form-error').empty();
+    const $controls = $form.find('button, .treehub-ff-token').prop('disabled', true);
+    // What Enter does in the token field: the same again
+    $form.data('asReview', asReview).addClass('treehub-ff-form--busy');
+    if (!ownToken) $form.find('.treehub-ff-form-error').empty();
 
     try {
       const body = await this._commentBody($form, text);
       const comment = Object.assign({path: file.filename, body, commitId: headSha}, range.comment);
       const result = await this.adapter.addReviewComment(repo, token, comment, asReview);
+      if (ownToken) await this._keepToken(ownToken);
       if (asReview) {
         this._context.pendingReview = Promise.resolve(true);
         this.$modal.find('.treehub-ff-review').text('Add review comment');
@@ -710,10 +728,71 @@ class FullFileView {
       this.adapter.invalidatePullRequestChanges(repo);
       $(document).trigger(EVENT.LOC_CHANGE, true);
     } catch (err) {
-      $form.find('.treehub-ff-form-error').text(this._describeError(err));
-      $buttons.prop('disabled', false);
+      $controls.prop('disabled', false);
       $form.removeClass('treehub-ff-form--busy');
+      // Another token can fix a refusal, e.g. of an organization that restricts TreeHub's sign-in
+      const refusal = describeCommentRefusal(err);
+      if (refusal) {
+        this._askToken($form, refusal);
+        this._offerApproval($form, err);
+      } else $form.find('.treehub-ff-form-error').text(this._describeError(err));
     }
+  }
+
+  /**
+   * Explains in a comment form why GitHub wants another access token, and asks for a personal one: the form then
+   * comments with it (_submit), and TreeHub keeps it once GitHub accepts it. Asked here because the settings are
+   * out of reach behind the dialog, and closing it loses the comment.
+   */
+  _askToken($form, reason) {
+    const $error = $form.find('.treehub-ff-form-error').html(
+      '<p class="treehub-ff-token-reason"></p>' +
+      '<div class="treehub-ff-token-ask">' +
+      '<label>Comment with a personal access token' +
+      '<input type="text" class="form-control treehub-ff-token" autocomplete="off" spellcheck="false" ' +
+      'placeholder="Paste a token, then add the comment again"></label>' +
+      `<p><a href="${escapeHtml(this.adapter.getCreateTokenUrl())}" target="_blank" rel="noopener">Create a ` +
+      'token</a> (classic, with the <code>repo</code> or <code>public_repo</code> scope). TreeHub keeps it in its ' +
+      'settings once GitHub accepts it, and uses it for GitHub in place of your sign-in.</p>' +
+      '</div>'
+    );
+    $error.find('.treehub-ff-token-reason').text(reason);
+    $error.find('.treehub-ff-token').focus();
+  }
+
+  /**
+   * Adds to the token panel of a comment form the other way out of an organization that restricts TreeHub's sign-in:
+   * asking its owners to approve TreeHub, on the page of the GitHub settings that the background worker knows
+   * (credentials.ts). Only the owners can lift this restriction, neither TreeHub nor the user.
+   */
+  async _offerApproval($form, err) {
+    const message = (err && err.apiMessage) || '';
+    if (!/OAuth App access restrictions/i.test(message)) return;
+
+    const response = {service: 'github', status: 403, method: 'POST', url: 'https://api.github.com/graphql', message};
+    const problem = await sendToBackground({type: 'treehub:explainCredentials', response, source: 'signin'})
+      .catch(() => null);
+    const link = problem && (problem.actions || []).find((action) => action.href);
+    const $ask = $form.find('.treehub-ff-token-ask');
+    if (!link || !$ask.length || $ask.find('.treehub-ff-approval').length) return;
+
+    $ask.append(
+      $('<p class="treehub-ff-approval">Or ask the owners of the organization to approve TreeHub\'s sign-in: </p>')
+        .append($('<a target="_blank" rel="noopener"></a>').attr('href', link.href).text(link.label))
+        .append('.')
+    );
+  }
+
+  /**
+   * Keeps a personal access token that GitHub accepted for a comment: in the settings, where it takes over from the
+   * sign-in for GitHub (treehub.getAccessToken).
+   */
+  async _keepToken(token) {
+    this._context.token = token;
+    await extStore.set(STORE.TOKEN, token);
+    // The other forms don't need to ask anymore
+    this.$modal.find('.treehub-ff-token').closest('.treehub-ff-form-error').empty();
+    this._addNotice('TreeHub now uses your personal access token for GitHub. You can change it in the settings.');
   }
 
   /**
@@ -977,17 +1056,8 @@ class FullFileView {
     });
   }
 
+  /** Describes why a comment couldn't be added, other than a refusal of the token (describeCommentRefusal). */
   _describeError(err) {
-    if (err.status === 401) {
-      return 'The GitHub access token is invalid. Please sign in again or update it in TreeHub\'s Settings.';
-    }
-    if (err.status === 403 || err.status === 404) {
-      return (
-        `GitHub refused the comment${err.apiMessage ? ` (${err.apiMessage})` : ''}. ` +
-        'Please make sure the access token can write pull requests (repo or public_repo scope).'
-      );
-    }
-
     const details = (err.details || []).map((detail) => (typeof detail === 'string' ? detail : detail.message));
     const message = [err.apiMessage || stripTags(err.message), ...details].filter(Boolean).join(': ');
     return message || 'Cannot add the comment.';

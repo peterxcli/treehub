@@ -675,10 +675,11 @@ class GitHub extends Adapter {
 
   /**
    * Returns the pending review of the current user for a pull request, if any.
+   * @param {{explained: boolean=}=} opts explained: the caller explains a refusal of the token itself (_api)
    */
-  async getPendingReview(repo, token) {
+  async getPendingReview(repo, token, {explained = false} = {}) {
     if (!token) return null;
-    const reviews = await this._getAll(`/pulls/${repo.pullNumber}/reviews`, {repo, token});
+    const reviews = await this._getAll(`/pulls/${repo.pullNumber}/reviews`, {repo, token, explained});
     return reviews.find((review) => review.state === 'PENDING') || null;
   }
 
@@ -694,7 +695,8 @@ class GitHub extends Adapter {
    *   renders it, when GitHub tells
    */
   async addReviewComment(repo, token, {path, line, side, startLine, startSide, body, commitId}, asReview) {
-    const opts = {repo, token};
+    // The comment form explains a refusal itself, and asks for another token (FullFileView._askToken)
+    const opts = {repo, token, explained: true};
     const lines = startLine ? {line, side, start_line: startLine, start_side: startSide} : {line, side};
     const target = line ? Object.assign({path}, lines) : {path, subject_type: 'file'};
 
@@ -708,7 +710,7 @@ class GitHub extends Adapter {
       return {id: data.id, author: data.user && data.user.login, pending: false, html: data.body_html};
     }
 
-    let pendingReview = await this.getPendingReview(repo, token);
+    let pendingReview = await this.getPendingReview(repo, token, opts);
     if (!pendingReview) {
       // Reviews can be created with line comments only, add a file comment right after creating the review
       const {data} = await this._api(`/pulls/${repo.pullNumber}/reviews`, opts, {
@@ -990,7 +992,7 @@ class GitHub extends Adapter {
   /**
    * Makes an API request.
    * @param {string} path relative to the repository API URL, or an absolute URL
-   * @param {{repo: Object, token: string=}} opts
+   * @param {{repo: Object, token: string=, explained: boolean=}} opts
    * @param {{method: string=, data: Object=, accept: string=, dataType: string=}} settings
    * @return {!Promise<{data: *, jqXHR: Object}>} rejects with {error, message, status}
    */
@@ -1001,6 +1003,8 @@ class GitHub extends Adapter {
     const cfg = {url, method, cache: false, headers: {}};
 
     if (opts.token) cfg.headers.Authorization = 'token ' + opts.token;
+    // The caller explains GitHub refusing this request, rather than the popup of view.credentials.js
+    if (opts.explained) cfg.treehubExplained = true;
     if (accept) cfg.headers.Accept = accept;
     if (dataType) cfg.dataType = dataType;
     if (data !== undefined) {
@@ -1038,7 +1042,9 @@ class GitHub extends Adapter {
   async _graphql(query, variables, opts) {
     const {data} = await this._api(`${GH_API}/graphql`, opts, {method: 'POST', data: {query, variables}});
     if (data.errors && data.errors.length) {
-      throw {error: 'Error: GraphQL', message: data.errors[0].message, apiMessage: data.errors[0].message};
+      // GraphQL refuses with HTTP 200: the type tells why, e.g. FORBIDDEN
+      const {message, type} = data.errors[0];
+      throw {error: 'Error: GraphQL', message, apiMessage: message, type};
     }
     return data.data;
   }
