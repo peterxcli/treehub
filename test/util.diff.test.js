@@ -15,7 +15,7 @@ function load(...files) {
 
 const {parsePatch, mergeFileWithPatch, patchToRows, describeRowRange, changeRuns, splitLines, splitHtmlLines} =
   load('src/util.diff.js');
-const {timeAgo, sha256Hex, splitName, pastHalfLife} = load('src/util.misc.js');
+const {timeAgo, sha256Hex, splitName, pastHalfLife, describeCommentRefusal} = load('src/util.misc.js');
 
 // Values created inside the sandbox belong to another realm; copy them before deep comparisons.
 const local = (value) => JSON.parse(JSON.stringify(value));
@@ -198,6 +198,29 @@ test('pastHalfLife: renew once half the lifetime has passed, also after expiry',
   assert.equal(pastHalfLife(issued, expires, Date.parse('2026-09-30T04:00:01Z')), true);
   assert.equal(pastHalfLife(issued, expires, Date.parse('2026-10-01T00:00:00Z')), true);
   assert.equal(pastHalfLife('not a date', expires, Date.parse('2026-10-01T00:00:00Z')), false);
+});
+
+test('describeCommentRefusal: refusals that another access token can fix', () => {
+  // What GitHub answers to TreeHub's sign-in in an organization that restricts OAuth apps: REST, then GraphQL
+  const restricted =
+    'Although you appear to have the correct authorization credentials, the `apache` organization has enabled ' +
+    'OAuth App access restrictions, meaning that data access to third-parties is limited.';
+  assert.match(describeCommentRefusal({status: 403, apiMessage: restricted}), /^The apache organization lets only/);
+  assert.match(describeCommentRefusal({type: 'FORBIDDEN', apiMessage: restricted}), /Personal access tokens aren't/);
+
+  assert.equal(
+    describeCommentRefusal({status: 401, apiMessage: 'Bad credentials'}),
+    'GitHub doesn\'t accept the access token (Bad credentials).'
+  );
+  assert.match(describeCommentRefusal({status: 404, apiMessage: 'Not Found'}), /refused the comment \(Not Found\)/);
+  assert.match(describeCommentRefusal({status: 403}), /^GitHub refused the comment: the access token may not write/);
+  assert.match(describeCommentRefusal({type: 'INSUFFICIENT_SCOPES', apiMessage: 'Needs repo'}), /\(Needs repo\)/);
+
+  // Not for the token to fix
+  assert.equal(describeCommentRefusal({status: 403, apiMessage: 'API rate limit exceeded for user ID 1.'}), null);
+  assert.equal(describeCommentRefusal({status: 422, apiMessage: 'Validation Failed'}), null);
+  assert.equal(describeCommentRefusal({apiMessage: 'Line could not be resolved', type: 'UNPROCESSABLE'}), null);
+  assert.equal(describeCommentRefusal({message: 'GitHub couldn\'t add the comment.'}), null);
 });
 
 test('the ref and path of tree and blob URLs, where refs can have slashes', () => {

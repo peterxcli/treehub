@@ -96,6 +96,8 @@ TreeHub uses the GitHub API. Without a token it works on public repositories, wi
 
 Use a classic token with the `repo` scope (or `public_repo` for public repositories only), or a fine-grained token with read access to contents and metadata, and read and write access to pull requests. The token is stored only in your browser and sent only to GitHub.
 
+Some organizations (`apache`, for one) let only the OAuth apps they approved write to their repositories. Signed in to TreeHub, you can then browse their public repositories, but GitHub refuses your comments. Personal access tokens aren't concerned: when GitHub refuses a comment, the "View full" dialog asks for one, comments with it, and keeps it in the settings once GitHub accepts it.
+
 ## Hotkeys
 
 Pin or unpin the sidebar with <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>s</kbd> (macOS) or <kbd>Ctrl</kbd>+<kbd>⇧</kbd>+<kbd>s</kbd>. Change them in the settings; separate several hotkeys with a comma. Supported modifiers: `⇧`, `shift`, `option`, `⌥`, `alt`, `ctrl`, `control`, `command` and `⌘`. Supported special keys: `backspace`, `tab`, `clear`, `enter`, `return`, `esc`, `escape`, `space`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`, `del`, `delete` and `f1` through `f19`.

@@ -116,6 +116,34 @@ function longestRefOf(refPath, refs) {
   return fitting.sort((a, b) => b.length - a.length)[0] || null;
 }
 
+/**
+ * Explains why GitHub refused to add a comment, when another access token can fix it: a token that GitHub doesn't
+ * accept or that may not write, or an organization that restricts OAuth apps (TreeHub's sign-in), which doesn't
+ * concern personal access tokens. Null for other errors, e.g. a rate limit or a line that isn't in the diff.
+ * @param {{status: number=, type: string=, apiMessage: string=}} err of the adapter: the HTTP status, the type of
+ *   a GraphQL error (GraphQL refuses with HTTP 200) and what GitHub says
+ * @return {?string}
+ */
+function describeCommentRefusal(err) {
+  const says = (err && err.apiMessage) || '';
+  if (/OAuth App access restrictions/i.test(says)) {
+    const org = (says.match(/the [`'"]?([\w.-]+)[`'"]? organization/i) || [])[1];
+    return (
+      `${org ? `The ${org} organization` : 'The organization of this repository'} lets only the apps it approved ` +
+      'write to its repositories, and TreeHub\'s sign-in isn\'t one of them. Personal access tokens aren\'t concerned.'
+    );
+  }
+  if (!err || /rate limit/i.test(says)) return null;
+  if (err.status === 401) return `GitHub doesn't accept the access token${says ? ` (${says})` : ''}.`;
+  if (err.status === 403 || err.status === 404 || err.type === 'FORBIDDEN' || err.type === 'INSUFFICIENT_SCOPES') {
+    return (
+      `GitHub refused the comment${says ? ` (${says})` : ''}: the access token may not write to the pull requests ` +
+      'of this repository.'
+    );
+  }
+  return null;
+}
+
 window.isValidTimeStamp = isValidTimeStamp;
 window.timeAgo = timeAgo;
 window.sha256Hex = sha256Hex;
@@ -126,3 +154,4 @@ window.splitName = splitName;
 window.pastHalfLife = pastHalfLife;
 window.refPathOf = refPathOf;
 window.longestRefOf = longestRefOf;
+window.describeCommentRefusal = describeCommentRefusal;

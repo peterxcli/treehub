@@ -63,6 +63,8 @@ class CredentialsView {
       return;
     }
     if (status !== 401 && status !== 403 && !(status === 404 && this._pageShows(settings))) return;
+    // Explained where it happened, e.g. in the comment form of the "View full" dialog
+    if (settings.treehubExplained) return;
     // A tree of a repository the token can read: no such branch, tag or commit, rather than no access
     if (status === 404 && new URL(url).pathname.includes('/git/trees/') && (await this._canRead(url, token))) return;
 
