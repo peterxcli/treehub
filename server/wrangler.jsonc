@@ -18,7 +18,7 @@
     "GITHUB_CLIENT_ID": "Ov23liKyOwKsuF8gMRts",
     // Comma separated Chrome extension IDs that may receive sessions: the Chrome Web Store item, and the
     // maintainer's unpacked build (build/chrome, whose ID derives from its path) for testing before a release.
-    "ALLOWED_EXTENSION_IDS": "kamkelclcngghlnfcejjkcckpcnkdaim,iligkigjjielhdpimbageepklpcmagcg"
+    "ALLOWED_EXTENSION_IDS": "kamkelclcngghlnfcejjkcckpcnkdaim,iligkigjjielhdpimbageepklpcmagcg,hgmajdebhgbjlcplhnohekjalfnhajgn"
   },
   "observability": {
     "enabled": true,
