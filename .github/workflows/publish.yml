@@ -140,14 +140,23 @@ jobs:
 
       - run: make worker
 
-      - name: Check the Cloudflare setup
+      # The names of its secrets: fails when the token or the account can't reach the Worker
+      - name: Check the access to the Worker
         if: env.DEPLOY != 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           npx wrangler deploy --dry-run
-          npx wrangler d1 migrations list DB --remote
+          npx wrangler secret list
+
+      # The migrations a deployment would apply: fails when the token can't edit the D1 databases
+      - name: Check the access to the database
+        if: env.DEPLOY != 'true' && !cancelled()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations list DB --remote
 
       # Before the Worker that needs them: it reads their columns on every signed-in request
       - name: Apply the new database migrations
