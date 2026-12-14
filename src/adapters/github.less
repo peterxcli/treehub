@@ -882,6 +882,19 @@
 }
 
 //
+// Content that GitHub stretches to the edges of the window
+//
+// The diffs of a compare page are as wide as the window, by a style attribute in viewport units (width: 100vw,
+// left: 50% and margins of -50vw). The window is wider than the page that a pinned sidebar pushes aside, by
+// --treehub-page-inset (GitHub.updateLayout), so the diffs were cut on one side and under the sidebar on the other.
+[style*='width: 100vw'][style*='margin-left: -50vw'],
+[style*='width:100vw'][style*='margin-left:-50vw'] {
+  width: calc(100vw - var(--treehub-page-inset, 0px)) !important;
+  margin-left: calc(var(--treehub-page-inset, 0px) / 2 - 50vw) !important;
+  margin-right: calc(var(--treehub-page-inset, 0px) / 2 - 50vw) !important;
+}
+
+//
 // Print
 //
 @media print {

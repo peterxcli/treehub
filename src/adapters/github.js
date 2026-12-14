@@ -102,12 +102,18 @@ class GitHub extends Adapter {
   updateLayout(sidebarPinned, sidebarVisible, sidebarWidth, dock) {
     const side = dock === 'right' ? 'right' : 'left';
     const otherSide = side === 'left' ? 'right' : 'left';
+    const pushed = sidebarPinned && sidebarVisible ? sidebarWidth : 0;
     // A pinned sidebar pushes the whole page aside, and GitHub lays the page out in the space left. Elements with
     // .container or .container-lg are not moved: GitHub uses these classes inside pages now (READMEs, the code
     // view), where extra margins squeezed the content.
     $('html')
       .css(`margin-${otherSide}`, '')
-      .css(`margin-${side}`, sidebarPinned && sidebarVisible ? sidebarWidth : '');
+      .css(`margin-${side}`, pushed || '');
+
+    // What the page loses of the window's width, for the content that GitHub sizes by the window (github.less)
+    const {style} = document.documentElement;
+    if (pushed) style.setProperty('--treehub-page-inset', `${pushed}px`);
+    else style.removeProperty('--treehub-page-inset');
   }
 
   // @override
