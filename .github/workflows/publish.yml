@@ -1,18 +1,29 @@
 # Publishing a GitHub release tagged vX.Y.Z builds TreeHub with version X.Y.Z, attaches the package to the release
-# and submits it to the Chrome Web Store. Pre-releases are skipped. Running the workflow manually only checks the
-# setup: it builds the package and prints the status of the item, without uploading anything.
+# and submits it to the Chrome Web Store. It also deploys the server of that tag to Cloudflare (server/), after
+# applying the new database migrations. Pre-releases are skipped. Running the workflow manually only checks the
+# setup: it builds the package and the server, and prints the status of the item and of the migrations, without
+# uploading anything. Ticking "Deploy the server" there deploys the server of the chosen branch, for a change
+# that can't wait for a release (the extension is still only checked).
 #
 # Repository settings needed:
-#   secret   CWS_SERVICE_ACCOUNT  JSON key of the Google Cloud service account added in the Chrome Web Store
-#                                 Developer Dashboard (Account section), with the Chrome Web Store API enabled
-#   variable CWS_PUBLISHER_ID     publisher ID from the Developer Dashboard
-#   variable CWS_EXTENSION_ID     ID of the TreeHub item
+#   secret   CWS_SERVICE_ACCOUNT    JSON key of the Google Cloud service account added in the Chrome Web Store
+#                                   Developer Dashboard (Account section), with the Chrome Web Store API enabled
+#   variable CWS_PUBLISHER_ID       publisher ID from the Developer Dashboard
+#   variable CWS_EXTENSION_ID       ID of the TreeHub item
+#   secret   CLOUDFLARE_API_TOKEN   Cloudflare API token that can edit the Workers scripts and the D1 databases of
+#                                   the account (the "Edit Cloudflare Workers" template, plus D1: Edit)
+#   variable CLOUDFLARE_ACCOUNT_ID  ID of the Cloudflare account of the Worker
 name: Publish
 
 on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      deploy_server:
+        description: Deploy the server to Cloudflare (otherwise its setup is only checked)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -81,3 +92,79 @@ jobs:
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_EXTENSION_ID: ${{ vars.CWS_EXTENSION_ID }}
         run: node scripts/publish-chrome.js dist/chrome.zip
+
+  # Independent of the Chrome Web Store job: the store reviews the package before users get it, and the server
+  # keeps serving the versions already installed
+  cloudflare:
+    name: Cloudflare Worker
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: server
+    env:
+      DEPLOY: ${{ github.event_name == 'release' || inputs.deploy_server }}
+      # As in server/README.md
+      TINYGO_VERSION: 0.42.0
+      TINYGO_SHA256: 2082c4762fea6d5cc4cd1f4a243eaacf07b12f576717d4c6b74828bd163cb563
+      # Where the extension reaches the server (app/src/config.ts)
+      TREEHUB_API: https://treehub-api.peterxcli.workers.dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Install TinyGo
+        run: |
+          package="$RUNNER_TEMP/tinygo.deb"
+          curl --fail --silent --show-error --location --output "$package" \
+            "https://github.com/tinygo-org/tinygo/releases/download/v${TINYGO_VERSION}/tinygo_${TINYGO_VERSION}_amd64.deb"
+          echo "$TINYGO_SHA256  $package" | sha256sum --check
+          sudo dpkg --install "$package"
+          tinygo version
+
+      - run: npm ci
+
+      - run: make test
+
+      - run: make worker
+
+      - name: Check the Cloudflare setup
+        if: env.DEPLOY != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler deploy --dry-run
+          npx wrangler d1 migrations list DB --remote
+
+      # Before the Worker that needs them: it reads their columns on every signed-in request
+      - name: Apply the new database migrations
+        if: env.DEPLOY == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations apply DB --remote
+
+      - name: Deploy the Worker
+        if: env.DEPLOY == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy
+
+      - name: Check that the server answers
+        if: env.DEPLOY == 'true'
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-delay 5 --retry-all-errors "$TREEHUB_API/api/health"

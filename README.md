@@ -131,14 +131,16 @@ The backend only signs in the extension IDs listed in its `ALLOWED_EXTENSION_IDS
 
 ## Releasing
 
-Publishing a [GitHub release](https://github.com/peterxcli/treehub/releases/new) with a tag like `v1.2.3` builds TreeHub with that version, attaches the package to the release and submits it to the Chrome Web Store ([workflow](.github/workflows/publish.yml)). Pre-releases are skipped. The version must be higher than the one in the store.
+Publishing a [GitHub release](https://github.com/peterxcli/treehub/releases/new) with a tag like `v1.2.3` builds TreeHub with that version, attaches the package to the release and submits it to the Chrome Web Store ([workflow](.github/workflows/publish.yml)). It also deploys the backend of that tag to Cloudflare, after applying its new database migrations. Pre-releases are skipped. The version must be higher than the one in the store.
 
 The workflow needs, in the repository settings:
 
 - secret `CWS_SERVICE_ACCOUNT`: JSON key of a Google Cloud service account, with the Chrome Web Store API enabled in its project and its email added in the Account section of the [Developer Dashboard](https://chrome.google.com/webstore/devconsole) ([guide](https://developer.chrome.com/docs/webstore/service-accounts)),
-- variables `CWS_PUBLISHER_ID` and `CWS_EXTENSION_ID`.
+- variables `CWS_PUBLISHER_ID` and `CWS_EXTENSION_ID`,
+- secret `CLOUDFLARE_API_TOKEN`: a Cloudflare API token that can edit the Workers scripts and the D1 databases of the account (the "Edit Cloudflare Workers" template, plus D1: Edit),
+- variable `CLOUDFLARE_ACCOUNT_ID`: the ID of the Cloudflare account of the Worker.
 
-Check the setup without publishing anything by running the workflow manually (Actions → Publish → Run workflow), or locally:
+Check the setup without publishing anything by running the workflow manually (Actions → Publish → Run workflow). Tick "Deploy the server" there to deploy the backend of the chosen branch between releases. The Chrome Web Store setup can also be checked locally:
 
 ```bash
 CWS_SERVICE_ACCOUNT_FILE=key.json CWS_PUBLISHER_ID=... CWS_EXTENSION_ID=... npm run publish:chrome -- --status
