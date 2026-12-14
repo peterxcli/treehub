@@ -598,15 +598,17 @@ class FullFileView {
   /**
    * Returns the link to the lines of a range in the file at a commit, which GitHub renders as a code snippet.
    * @param {!Object} range result of describeRowRange()
+   * @param {{token: string=, explained: boolean=}=} opts the access token to ask GitHub with, when it isn't
+   *   TreeHub's (a comment form's own, _askToken), and whether the caller explains a refusal itself (GitHub._api)
    * @return {!Promise<string>}
    */
-  async _permalink(range) {
-    const {repo, token, file, headSha} = this._context;
+  async _permalink(range, {token = this._context.token, explained = false} = {}) {
+    const {repo, file, headSha} = this._context;
     if (range.newRange) return this._blobUrl(headSha, file.filename, range.newRange);
 
     // Deleted lines only: they are in the file before the change, at the commit the changes start from
-    const pull = await this.adapter.getPullRequest(repo, repo.pullNumber, token);
-    const base = await this.adapter.getMergeBase(repo, token, pull.base.sha, headSha);
+    const pull = await this.adapter.getPullRequest(repo, repo.pullNumber, token, {explained});
+    const base = await this.adapter.getMergeBase(repo, token, pull.base.sha, headSha, {explained});
     return this._blobUrl(base, file.previous_filename || file.filename, range.oldRange);
   }
 
@@ -706,7 +708,8 @@ class FullFileView {
     if (!ownToken) $form.find('.treehub-ff-form-error').empty();
 
     try {
-      const body = await this._commentBody($form, text);
+      // With the token of this attempt: TreeHub's may be the one GitHub refuses
+      const body = await this._commentBody($form, text, {token, explained: true});
       const comment = Object.assign({path: file.filename, body, commitId: headSha}, range.comment);
       const result = await this.adapter.addReviewComment(repo, token, comment, asReview);
       if (ownToken) await this._keepToken(ownToken);
@@ -907,12 +910,13 @@ class FullFileView {
   /**
    * The comment of a form as it's posted. Comments on other lines than those of one hunk are posted on the file,
    * starting with the permalink to their lines, which GitHub shows as a snippet (unless the text links to them).
+   * @param {{token: string=, explained: boolean=}=} opts see _permalink()
    * @return {!Promise<string>}
    */
-  async _commentBody($form, text) {
+  async _commentBody($form, text, opts) {
     const range = $form.data('range');
     if (range.comment) return text;
-    const permalink = await this._permalink(range);
+    const permalink = await this._permalink(range, opts);
     return text.includes(permalink) ? text : `${permalink}\n\n${text}`;
   }
 
