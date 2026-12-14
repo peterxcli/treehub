@@ -539,22 +539,24 @@ class GitHub extends Adapter {
    * @param {{username: string, reponame: string}} repo
    * @param {string|number} number
    * @param {string=} token
+   * @param {{explained: boolean=}=} options explained: the caller explains a refusal itself (_api)
    * @return {!Promise<Object>}
    */
-  getPullRequest(repo, number, token) {
+  getPullRequest(repo, number, token, {explained = false} = {}) {
     return this._cached(`pull:${repo.username}/${repo.reponame}#${number}`, async () => {
-      const {data} = await this._api(`/pulls/${number}`, {repo, token});
+      const {data} = await this._api(`/pulls/${number}`, {repo, token, explained});
       return data;
     });
   }
 
   /**
    * Returns the commit a pull request's changes are computed from: the merge base of its base and head (cached).
+   * @param {{explained: boolean=}=} options explained: the caller explains a refusal itself (_api)
    * @return {!Promise<string>} commit SHA
    */
-  getMergeBase(repo, token, baseSha, headSha) {
+  getMergeBase(repo, token, baseSha, headSha, {explained = false} = {}) {
     return this._cached(`merge-base:${repo.username}/${repo.reponame}:${baseSha}...${headSha}`, async () => {
-      const {data} = await this._api(`/compare/${baseSha}...${headSha}?per_page=1`, {repo, token});
+      const {data} = await this._api(`/compare/${baseSha}...${headSha}?per_page=1`, {repo, token, explained});
       return data.merge_base_commit.sha;
     });
   }
