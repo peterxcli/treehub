@@ -1276,6 +1276,25 @@ html.treehub-ff-opened {
   }
 }
 
+// Which commits' changes are shown, when not all
+.treehub-ff-commits {
+  color: @fg-muted;
+  font-size: 12px;
+  white-space: nowrap;
+
+  &:empty {
+    display: none;
+  }
+}
+
+// GitHub doesn't take comments on this file
+.treehub-ff-dialog--readonly {
+  .treehub-ff-add-comment,
+  .treehub-ff-sel-comment {
+    display: none !important;
+  }
+}
+
 .treehub-ff-spacer {
   flex: 1;
 }
@@ -1394,6 +1413,10 @@ html.treehub-ff-opened {
 }
 
 .treehub-ff-hint {
+  // Makes room for the name of the file first
+  flex-shrink: 1000;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: @fg-muted;
   font-size: 12px;
   white-space: nowrap;

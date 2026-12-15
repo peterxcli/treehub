@@ -117,6 +117,25 @@ function longestRefOf(refPath, refs) {
 }
 
 /**
+ * The commits of a pull request whose changes a page shows, from the end of its URL: /pull/<number>/<page>/<commits>.
+ * - commits/<sha> and changes/<sha> show one commit, but files/<sha> all commits up to it;
+ * - files/<start>..<end> and changes/<start>..<end> show the commits after start up to end. BASE as start is where the
+ *   pull request starts from, HEAD as end its last commit.
+ * @param {string} page "commits", "changes" or "files"
+ * @param {string} commits
+ * @return {?{commit: string}|{start: ?string, end: ?string}} start is null for BASE, end for HEAD. Null for anything
+ *   else.
+ */
+function parsePullCommits(page, commits) {
+  const sha = /^[0-9a-f]{7,40}$/i;
+  if (sha.test(commits)) return page === 'files' ? {start: null, end: commits} : {commit: commits};
+  if (page === 'commits') return null;
+  const [start, end, ...rest] = commits.split('..');
+  if (rest.length || !(start === 'BASE' || sha.test(start)) || !(end === 'HEAD' || sha.test(end))) return null;
+  return {start: start === 'BASE' ? null : start, end: end === 'HEAD' ? null : end};
+}
+
+/**
  * Explains why GitHub refused to add a comment, when another access token can fix it: a token that GitHub doesn't
  * accept or that may not write, or an organization that restricts OAuth apps (TreeHub's sign-in), which doesn't
  * concern personal access tokens. Null for other errors, e.g. a rate limit or a line that isn't in the diff.
@@ -154,4 +173,5 @@ window.splitName = splitName;
 window.pastHalfLife = pastHalfLife;
 window.refPathOf = refPathOf;
 window.longestRefOf = longestRefOf;
+window.parsePullCommits = parsePullCommits;
 window.describeCommentRefusal = describeCommentRefusal;
