@@ -8,6 +8,8 @@ const GH_CACHE_TTL = 5 * 60 * 1000;
 // Diff containers in the "Files changed" page (classic and React versions) have id="diff-<sha256(path)>"
 const GH_DIFF_ID = /^diff-[0-9a-f]{64}$/;
 const GH_PR_FILES_PATH = /^\/([^\/]+)\/([^\/]+)\/pull\/(\d+)\/(files|changes)\/?$/;
+// The changes of some commits only (parsePullCommits)
+const GH_PR_COMMITS_PATH = /^\/([^\/]+)\/([^\/]+)\/pull\/(\d+)\/(files|changes|commits)\/([^\/]+)\/?$/;
 // The "Viewed" toggle of a diff in the React UI. Its CSS-module class names change (MarkAsViewedButton-module__...
 // once, hashed like iconOnly__kjZ2po now), so it's found by its aria-pressed attribute and its text.
 const GH_VIEWED_BUTTON = 'button[aria-pressed]';
@@ -268,16 +270,23 @@ class GitHub extends Adapter {
    * Whether the current page shows all changes of a pull request (i.e. "Files changed").
    */
   get isOnPRFilesPage() {
-    return !!this.getPullOfFilesPage();
+    return GH_PR_FILES_PATH.test(location.pathname);
   }
 
   /**
-   * Returns the pull request of the current "Files changed" page, if any.
-   * @return {?{username: string, reponame: string, pullNumber: string}}
+   * Returns the pull request of the current "Files changed" page, if any, and the commits whose changes it shows.
+   * @return {?{username: string, reponame: string, pullNumber: string, commits: ?Object}} commits is the result of
+   *   parsePullCommits(), null when the page shows all changes
    */
   getPullOfFilesPage() {
-    const match = location.pathname.match(GH_PR_FILES_PATH);
-    return match ? {username: match[1], reponame: match[2], pullNumber: match[3]} : null;
+    const match = location.pathname.match(GH_PR_FILES_PATH) || location.pathname.match(GH_PR_COMMITS_PATH);
+    if (!match) return null;
+    const [, username, reponame, pullNumber, page, spec] = match;
+    const commits = spec ? parsePullCommits(page, spec) : null;
+    if (spec && !commits) return null;
+    // From BASE to HEAD: all changes
+    const all = !commits || (!commits.commit && !commits.start && !commits.end);
+    return {username, reponame, pullNumber, commits: all ? null : commits};
   }
 
   /**
@@ -286,6 +295,22 @@ class GitHub extends Adapter {
    */
   getDiffContainers() {
     return Array.from(document.querySelectorAll('div[id^="diff-"]')).filter((el) => GH_DIFF_ID.test(el.id));
+  }
+
+  /**
+   * Returns the diffs of the current page with their ids, also where only the table of a diff has its id, as on
+   * GitHub's new commit page: <div role="region">...<table data-diff-anchor="diff-...">
+   * @return {!Array<{el: !Element, id: string}>}
+   */
+  getDiffs() {
+    const diffs = this.getDiffContainers().map((el) => ({el, id: el.id}));
+    document.querySelectorAll('[role="region"] table[data-diff-anchor]').forEach((table) => {
+      const id = table.dataset.diffAnchor;
+      if (GH_DIFF_ID.test(id) && !this._closestDiffContainer(table)) {
+        diffs.push({el: table.closest('[role="region"]'), id});
+      }
+    });
+    return diffs;
   }
 
   /**
@@ -600,20 +625,68 @@ class GitHub extends Adapter {
   }
 
   /**
+   * Returns the changes made by some commits of a pull request (cached), as its pages of a commit or a range show.
+   * Except for merges: GitHub's pages leave out what a merge brought into the pull request, its API doesn't.
+   * @param {!Object} repo
+   * @param {string=} token
+   * @param {{commit: string}|{start: ?string, end: string}} commits result of parsePullCommits(), with the end known
+   * @return {!Promise<{files: !Array<Object>, baseSha: ?string, headSha: string,
+   *   merges: !Array<{sha: string, parent: string}>}>} the commits the changes start from (null for the first commit
+   *   of a repository) and end at, and the merges among them with the commit each was made on
+   */
+  getCommitsChanges(repo, token, {commit, start, end}) {
+    const name = commit || `${start || 'BASE'}..${end}`;
+    return this._cached(`commits:${repo.username}/${repo.reponame}#${repo.pullNumber}:${name}`, async () => {
+      const opts = {repo, token};
+      const mergesOf = (list) =>
+        list.filter(({parents}) => parents.length > 1).map(({sha, parents}) => ({sha, parent: parents[0].sha}));
+
+      if (commit) {
+        const {files, sha, parents} = await this._getCommit(commit, opts);
+        await this._addDiffIds(files);
+        const baseSha = parents.length ? parents[0].sha : null;
+        return {files, baseSha, headSha: sha, merges: mergesOf([{sha, parents}])};
+      }
+
+      const from = start || (await this.getPullRequest(repo, repo.pullNumber, token)).base.sha;
+      const headSha = /^[0-9a-f]{40}$/i.test(end) ? end : (await this._api(`/commits/${end}`, opts)).data.sha;
+      // At most 300 files
+      const {data} = await this._api(`/compare/${from}...${headSha}`, opts);
+      return {
+        files: await this._addDiffIds(data.files || []),
+        baseSha: data.merge_base_commit.sha,
+        headSha,
+        // From BASE, the changes start from the last commit merged from it
+        merges: start ? mergesOf(data.commits) : []
+      };
+    });
+  }
+
+  /**
+   * Requests a commit with all its files.
+   * @return {!Promise<{sha: string, parents: !Array<{sha: string}>, files: !Array<Object>}>}
+   */
+  async _getCommit(ref, opts) {
+    const files = [];
+    let commit = null;
+    let url = `/commits/${ref}?per_page=100`;
+    for (let page = 0; url && page < GH_MAX_PAGES; page++) {
+      const {data, jqXHR} = await this._api(url, opts);
+      commit = commit || data;
+      files.push(...(data.files || []));
+      url = this._getNextPageUrl(jqXHR);
+    }
+    return {sha: commit.sha, parents: commit.parents, files};
+  }
+
+  /**
    * Returns the changes of a commit (cached), in the same format as getPullRequestChanges().
    */
   getCommitChanges(repo, token, {reload = false} = {}) {
     const key = `commit:${repo.username}/${repo.reponame}@${repo.commitSha}`;
     return this._cached(key, async () => {
       const opts = {repo, token};
-      const files = [];
-      let url = `/commits/${repo.commitSha}?per_page=100`;
-
-      for (let page = 0; url && page < GH_MAX_PAGES; page++) {
-        const {data, jqXHR} = await this._api(url, opts);
-        files.push(...(data.files || []));
-        url = this._getNextPageUrl(jqXHR);
-      }
+      const {files} = await this._getCommit(repo.commitSha, opts);
 
       const threads = {};
       if (await extStore.get(STORE.COMMENTS)) {

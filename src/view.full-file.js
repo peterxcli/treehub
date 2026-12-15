@@ -25,9 +25,10 @@ const FULL_FILE_SHORTCUTS = {b: 'bold', i: 'italic', e: 'code', k: 'link'};
 const FULL_FILE_MIN_THUMB = 24;
 
 /**
- * Adds a "View full" button to each diff of the pull request "Files changed" page. It opens a dialog
- * showing the entire file with its changes, where comments can be added to any line. Clicking line numbers
- * selects lines (Shift+click or drag for a range) to comment on them or copy their permalink. A minimap next to
+ * Adds a "View full" button to each diff of the pull request "Files changed" page, be it of all changes, a commit or
+ * a range of commits. It opens a dialog showing the entire file with its changes, where comments can be added to any
+ * line (those of older commits are placed in the latest changes of the pull request, _describeRange). Clicking line
+ * numbers selects lines (Shift+click or drag for a range) to comment on them or copy their permalink. A minimap next to
  * the file shows where its changes and conversations are.
  */
 class FullFileView {
@@ -92,14 +93,14 @@ class FullFileView {
   }
 
   _inject() {
-    this.adapter.getDiffContainers().forEach((diffEl) => {
-      if (diffEl.querySelector(`.${FULL_FILE_BUTTON_CLASS}`)) return;
+    this.adapter.getDiffs().forEach(({el, id}) => {
+      if (el.querySelector(`.${FULL_FILE_BUTTON_CLASS}`)) return;
 
       const button = $(
         `<button type="button" class="${FULL_FILE_BUTTON_CLASS} tooltipped tooltipped-nw" ` +
         `aria-label="[TreeHub] View entire file with diffs">${octicon('eye', 14)}<span>View full</span></button>`
-      ).attr('data-diff-id', diffEl.id)[0];
-      this.adapter.insertDiffHeaderAction(diffEl, button);
+      ).attr('data-diff-id', id)[0];
+      this.adapter.insertDiffHeaderAction(el, button);
     });
   }
 
@@ -114,36 +115,92 @@ class FullFileView {
 
     try {
       const changes = await this.adapter.getPullRequestChanges(repo, token);
-      const file = changes.files.find((f) => `diff-${f.diffId}` === diffId);
-      if (!file) throw {message: 'This file is not part of the pull request anymore. Please reload the page.'};
-
-      // Show and comment on the commit the changes were computed for
-      const headSha = changes.headSha || (await this.adapter.getPullRequest(repo, repo.pullNumber, token)).head.sha;
+      // The commit the changes were computed for
+      const pullSha = changes.headSha || (await this.adapter.getPullRequest(repo, repo.pullNumber, token)).head.sha;
+      // The page shows all changes, or those of some commits
+      const {commits} = pull;
+      const part = commits && (await this.adapter.getCommitsChanges(
+        repo,
+        token,
+        commits.commit ? commits : {start: commits.start, end: commits.end || pullSha}
+      ));
       if (this._request !== request) return;
 
+      const byDiffId = (files) => files.find((f) => `diff-${f.diffId}` === diffId);
+      const file = part ? byDiffId(part.files) || this._unlistedFile(byDiffId(changes.files)) : byDiffId(changes.files);
+      if (!file) {
+        throw {
+          message: part
+            ? 'GitHub\'s API doesn\'t list this file among these changes.'
+            : 'This file is not part of the pull request anymore. Please reload the page.'
+        };
+      }
+      // The file in the latest changes, where comments go. It may have been renamed since.
+      const pullFile =
+        changes.files.find((f) => f.filename === file.filename) ||
+        changes.files.find((f) => f.previous_filename === file.filename) ||
+        null;
+      const threads = (pullFile && changes.threads[pullFile.filename]) || [];
+
+      // Show the commit the changes were computed for
+      const headSha = part ? part.headSha : pullSha;
       this._context = {
         repo,
         token,
         file,
         headSha,
+        commits,
+        part,
+        pull: {file: pullFile, headSha: pullSha, rows: null, matches: null},
         pendingReview: null,
-        threads: (changes.threads[file.filename] || []).filter((thread) => !thread.outdated)
+        threads: threads.filter((thread) => !thread.outdated)
       };
-      this._renderHeader(file, headSha, changes.threads[file.filename] || []);
+      this._renderHeader(file, headSha, threads);
 
-      const content =
-        file.status === 'removed'
-          ? null
-          : await this.adapter.getFileContent(repo, token, file.filename, headSha).catch(() => null);
+      const contentOf = (f, sha) =>
+        f && f.status !== 'removed'
+          ? this.adapter.getFileContent(repo, token, f.filename, sha).catch(() => null)
+          : Promise.resolve(null);
+      const [content, pullContent] = await Promise.all([
+        contentOf(file, headSha),
+        part && pullSha !== headSha ? contentOf(pullFile, pullSha) : null
+      ]);
       if (this._request !== request) return;
       this._context.content = content;
 
-      this._renderBody(file, content);
+      this._renderBody(file, content, pullSha === headSha ? content : pullContent);
+      if (part) this._noticeMerges(request).catch(() => {});
     } catch (err) {
       if (this._request !== request) return;
       const message = err.apiMessage || stripTags(err.message) || 'Cannot load the file.';
       this.$modal.find('.treehub-ff-body').html($('<div class="treehub-ff-message"></div>').text(message));
     }
+  }
+
+  /**
+   * Stands for a file that the page of some commits shows, but that GitHub's API doesn't list among their changes.
+   * @param {Object=} pullFile the file in the changes of the whole pull request
+   */
+  _unlistedFile(pullFile) {
+    return pullFile && {filename: pullFile.filename, status: 'modified', unlisted: true};
+  }
+
+  /**
+   * Tells when a merge among the commits shown changed the file too: GitHub's page leaves out what a merge brought
+   * into the pull request, but not its API.
+   */
+  async _noticeMerges(request) {
+    const {repo, token, file, part} = this._context;
+    if (!file.patch) return;
+    const contentAt = (sha) => this.adapter.getFileContent(repo, token, file.filename, sha).catch(() => null);
+    const changed = await Promise.all(
+      part.merges.map(async ({sha, parent}) => (await contentAt(sha)) !== (await contentAt(parent)))
+    );
+    if (this._request !== request || !changed.includes(true)) return;
+    this._addNotice(
+      'These changes include what a merge brought into this file from another branch. GitHub\'s page leaves that ' +
+      'out, but its API doesn\'t.'
+    );
   }
 
   close() {
@@ -169,6 +226,7 @@ class FullFileView {
       '<div class="treehub-ff-dialog" role="dialog" aria-modal="true">' +
       '<div class="treehub-ff-header">' +
       '<span class="treehub-ff-title"></span><span class="treehub-ff-stats"></span>' +
+      '<span class="treehub-ff-commits"></span>' +
       '<span class="treehub-ff-spacer"></span>' +
       '<span class="treehub-ff-hint">Click line numbers to select lines, Shift+click for a range</span>' +
       '<a class="treehub-ff-link" target="_blank" rel="noopener"></a>' +
@@ -255,7 +313,7 @@ class FullFileView {
   }
 
   _renderHeader(file, headSha, allThreads) {
-    const {repo} = this._context;
+    const {repo, commits, part, pull} = this._context;
     const outdated = allThreads.length - this._context.threads.length;
     const encodedPath = file.filename.split('/').map(encodeURIComponent).join('/');
 
@@ -273,6 +331,20 @@ class FullFileView {
         .attr('href', `/${repo.username}/${repo.reponame}/blob/${headSha}/${encodedPath}`)
         .html(`${octicon('linkExternal', 14)} View file`);
     }
+    if (part) {
+      const to = part.headSha.slice(0, 7);
+      const label = commits.commit
+        ? `Commit ${to}`
+        : commits.start ? `Commits ${commits.start.slice(0, 7)}..${to}` : `Commits up to ${to}`;
+      this.$modal.find('.treehub-ff-commits').text(label);
+    }
+    // GitHub takes comments on the files that the whole pull request changes
+    this.$modal.find('.treehub-ff-dialog').toggleClass('treehub-ff-dialog--readonly', !pull.file);
+    if (!pull.file) {
+      this._addNotice(
+        'This file isn\'t among those the whole pull request changes, so GitHub doesn\'t take comments on it.'
+      );
+    }
     if (outdated) {
       this._addNotice(`${outdated} outdated ${outdated === 1 ? 'conversation is' : 'conversations are'} not shown.`);
     }
@@ -282,7 +354,12 @@ class FullFileView {
     this.$modal.find('.treehub-ff-notice').append($('<div></div>').text(text));
   }
 
-  _renderBody(file, content) {
+  /**
+   * @param {!Object} file
+   * @param {?string} content of the file after the changes shown, null if removed or unknown
+   * @param {?string} pullContent of the file after all changes of the pull request
+   */
+  _renderBody(file, content, pullContent) {
     const hunks = parsePatch(file.patch);
     let rows;
 
@@ -291,11 +368,14 @@ class FullFileView {
       this._addNotice('Binary file not shown.');
     } else if (content != null || file.status === 'removed') {
       const lines = content != null ? splitLines(content) : [];
-      if (file.patch || file.status === 'removed') {
-        rows = mergeFileWithPatch(lines, hunks);
-      } else {
-        rows = lines.map((text, index) => ({type: 'same', oldNo: null, newNo: index + 1, text}));
-        this._addNotice('GitHub doesn\'t provide the diff of this file (too large?), showing its content only.');
+      rows = this._entireRows(file, lines);
+      if (!file.patch && file.status !== 'removed') {
+        this._addNotice(
+          file.unlisted
+            ? 'GitHub\'s API doesn\'t list this file among these changes (only a merge changed it, or they have over ' +
+              '300 files), showing its content only.'
+            : 'GitHub doesn\'t provide the diff of this file (too large?), showing its content only.'
+        );
       }
     } else {
       rows = patchToRows(hunks);
@@ -306,6 +386,8 @@ class FullFileView {
       this.$modal.find('.treehub-ff-body').html('<div class="treehub-ff-message">Nothing to show.</div>');
       return;
     }
+
+    if (this._context.part) this._matchPull(rows, content != null || file.status === 'removed', pullContent);
 
     const threadsByLine = {};
     this._context.threads.forEach((thread) => {
@@ -353,6 +435,58 @@ class FullFileView {
       const top = firstChange.getBoundingClientRect().top - body.getBoundingClientRect().top;
       body.scrollTop += top - body.clientHeight / 2;
     }
+  }
+
+  /** The rows of an entire file with its changes. Without its diff, its lines before the changes are unknown. */
+  _entireRows(file, lines) {
+    return file.patch || file.status === 'removed'
+      ? mergeFileWithPatch(lines, parsePatch(file.patch))
+      : lines.map((text, index) => ({type: 'same', oldNo: null, newNo: index + 1, text}));
+  }
+
+  /**
+   * Finds the lines shown of some commits' changes in the latest changes of the pull request: comments are placed
+   * there, and its conversations are on lines of it.
+   * @param {!Array<Object>} rows
+   * @param {boolean} entire whether rows are the entire file, else its lines can't be told apart
+   * @param {?string} pullContent see _renderBody()
+   */
+  _matchPull(rows, entire, pullContent) {
+    const {pull, threads} = this._context;
+    pull.rows = [];
+    pull.matches = rows.map(() => -1);
+    if (entire && pull.file && (pullContent != null || pull.file.status === 'removed')) {
+      pull.rows = this._entireRows(pull.file, pull.file.status === 'removed' ? [] : splitLines(pullContent));
+      pull.matches = matchRows(rows, pull.rows);
+    }
+
+    // Conversations on the file have no line
+    const onLines = threads.filter((thread) => thread.line != null);
+    this._context.threads = onLines
+      .map((thread) => {
+        const found = findThreadLine(thread, rows, pull.rows, pull.matches);
+        return found && Object.assign({}, thread, found);
+      })
+      .filter(Boolean);
+    const missing = onLines.length - this._context.threads.length;
+    if (missing) {
+      this._addNotice(
+        `${missing} ${missing === 1 ? 'conversation is' : 'conversations are'} about lines that this version of the ` +
+        'file doesn\'t have, and not shown.'
+      );
+    }
+  }
+
+  /**
+   * describeRowRange() of rows of the dialog. When it shows some commits only, the target of a comment is the same
+   * lines in the latest changes of the pull request: GitHub's API adds comments to a pending review there, whatever
+   * commit is shown.
+   */
+  _describeRange(from, to) {
+    const range = describeRowRange(this._rows, from, to);
+    const {part, pull} = this._context;
+    if (part) range.comment = findCommentTarget(this._rows, from, to, pull.rows, pull.matches);
+    return range;
   }
 
   _renderRow(row, index, code) {
@@ -603,10 +737,11 @@ class FullFileView {
    * @return {!Promise<string>}
    */
   async _permalink(range, {token = this._context.token, explained = false} = {}) {
-    const {repo, file, headSha} = this._context;
+    const {repo, file, headSha, part} = this._context;
     if (range.newRange) return this._blobUrl(headSha, file.filename, range.newRange);
 
     // Deleted lines only: they are in the file before the change, at the commit the changes start from
+    if (part) return this._blobUrl(part.baseSha, file.previous_filename || file.filename, range.oldRange);
     const pull = await this.adapter.getPullRequest(repo, repo.pullNumber, token, {explained});
     const base = await this.adapter.getMergeBase(repo, token, pull.base.sha, headSha, {explained});
     return this._blobUrl(base, file.previous_filename || file.filename, range.oldRange);
@@ -623,6 +758,9 @@ class FullFileView {
    * Opens a comment form for rows from..to (indexes of this._rows), after the last one and its conversations.
    */
   async _openForm(from, to) {
+    const {token, part, pull} = this._context;
+    if (!pull.file) return;
+
     let $anchor = this.$modal.find(`.treehub-ff-row[data-index="${to}"]`);
     while ($anchor.next().is('.treehub-ff-thread-row, .treehub-ff-form-row')) {
       const $next = $anchor.next();
@@ -634,14 +772,15 @@ class FullFileView {
     }
 
     // GitHub only accepts line comments on lines of one hunk of the diff, others are posted as file comments
-    const range = describeRowRange(this._rows, from, to);
-    const {text, multiple} = this._rangeLabel(range);
-    const {token} = this._context;
+    const range = this._describeRange(from, to);
+    // Named as shown, wherever the comment goes
+    const {text, multiple} = this._rangeLabel(describeRowRange(this._rows, from, to));
     let title = `Comment on ${multiple ? 'lines' : 'line'} ${text}`;
     if (!range.comment) {
+      const diff = part ? 'the latest diff of the pull request' : 'the diff';
       title += multiple
-        ? ' · these lines aren\'t all in one hunk of the diff, it will be posted as a file comment linking to them'
-        : ' · this line isn\'t part of the diff, it will be posted as a file comment linking to it';
+        ? ` · these lines aren't all in one hunk of ${diff}, it will be posted as a file comment linking to them`
+        : ` · this line isn't part of ${diff}, it will be posted as a file comment linking to it`;
     }
 
     const $form = $(
@@ -689,7 +828,7 @@ class FullFileView {
     const text = $form.find('textarea').val().trim();
     if (!text || $form.hasClass('treehub-ff-form--busy')) return;
 
-    const {repo, file, headSha} = this._context;
+    const {repo, pull} = this._context;
     // A personal access token, asked for after GitHub refused the comment (_askToken), else TreeHub's token
     const $ownToken = $form.find('.treehub-ff-token');
     const ownToken = ($ownToken.val() || '').trim();
@@ -710,7 +849,7 @@ class FullFileView {
     try {
       // With the token of this attempt: TreeHub's may be the one GitHub refuses
       const body = await this._commentBody($form, text, {token, explained: true});
-      const comment = Object.assign({path: file.filename, body, commitId: headSha}, range.comment);
+      const comment = Object.assign({path: pull.file.filename, body, commitId: pull.headSha}, range.comment);
       const result = await this.adapter.addReviewComment(repo, token, comment, asReview);
       if (ownToken) await this._keepToken(ownToken);
       if (asReview) {

@@ -13,9 +13,12 @@ function load(...files) {
   return context;
 }
 
-const {parsePatch, mergeFileWithPatch, patchToRows, describeRowRange, changeRuns, splitLines, splitHtmlLines} =
-  load('src/util.diff.js');
-const {timeAgo, sha256Hex, splitName, pastHalfLife, describeCommentRefusal} = load('src/util.misc.js');
+const {
+  parsePatch, mergeFileWithPatch, patchToRows, describeRowRange, changeRuns, splitLines, splitHtmlLines,
+  matchLines, matchRows, findCommentTarget, findThreadLine
+} = load('src/util.diff.js');
+const {timeAgo, sha256Hex, splitName, pastHalfLife, describeCommentRefusal, parsePullCommits} =
+  load('src/util.misc.js');
 
 // Values created inside the sandbox belong to another realm; copy them before deep comparisons.
 const local = (value) => JSON.parse(JSON.stringify(value));
@@ -238,4 +241,99 @@ test('the ref and path of tree and blob URLs, where refs can have slashes', () =
   assert.equal(longestRefOf('mainline/src', refs), null);
   assert.equal(longestRefOf('refs/heads/HDDS-16513/hadoop-ozone', ['refs/heads/HDDS-16513', null, undefined]),
     'refs/heads/HDDS-16513');
+});
+
+test('matchLines pairs the lines two versions have in common', () => {
+  const match = (a, b, max) => local(matchLines([...a], [...b], max));
+  assert.deepEqual(match('abc', 'abc'), [0, 1, 2]);
+  assert.deepEqual(match('abcd', 'xabyd'), [1, 2, -1, 4]);
+  assert.deepEqual(match('abc', ''), [-1, -1, -1]);
+  assert.deepEqual(match('', 'abc'), []);
+  assert.deepEqual(match('abcabba', 'cbabac').filter((index) => index !== -1).length, 4);
+  // Gives up on versions too different, but for their common start and end
+  assert.deepEqual(match('a12345z', 'a1x2y3z', 1), [0, 1, -1, -1, -1, -1, 6]);
+});
+
+// A pull request that changes a file of the lines a to f in two commits: the first one turns "b" into "B" and adds
+// "one" and "two", the second one turns "two" into "TWO" and adds a line at the top.
+const afterFirst = ['a', 'B', 'c', 'd', 'e', 'one', 'two', 'f'];
+const atEnd = ['top', 'a', 'B', 'c', 'd', 'e', 'one', 'TWO', 'f'];
+const firstRows = mergeFileWithPatch(
+  afterFirst, parsePatch('@@ -1,6 +1,8 @@\n a\n-b\n+B\n c\n d\n e\n+one\n+two\n f'));
+const secondRows = mergeFileWithPatch(
+  atEnd, parsePatch('@@ -1,2 +1,3 @@\n+top\n a\n B\n@@ -6,3 +7,3 @@\n one\n-two\n+TWO\n f'));
+const pullRows = mergeFileWithPatch(
+  atEnd, parsePatch('@@ -1,6 +1,9 @@\n+top\n a\n-b\n+B\n c\n d\n e\n+one\n+TWO\n f'));
+const rowOf = (rows, text) => rows.findIndex((row) => row.text === text);
+
+test('comments on one commit go on the same lines of the whole pull request', () => {
+  const matches = matchRows(firstRows, pullRows);
+  const target = (from, to = from) =>
+    local(findCommentTarget(firstRows, rowOf(firstRows, from), rowOf(firstRows, to), pullRows, matches));
+
+  // The line moved down since, the deleted one is numbered as before the pull request
+  assert.deepEqual(target('one'), {line: 7, side: 'RIGHT'});
+  assert.deepEqual(target('b'), {line: 2, side: 'LEFT'});
+  assert.deepEqual(target('b', 'c'), {line: 4, side: 'RIGHT', startLine: 2, startSide: 'LEFT'});
+  assert.deepEqual(target('e', 'one'), {line: 7, side: 'RIGHT', startLine: 6, startSide: 'RIGHT'});
+  // Changed by a later commit, alone or in the range
+  assert.equal(target('two'), null);
+  assert.equal(target('one', 'two'), null);
+});
+
+test('deleted lines that the pull request had added itself are left out of a comment', () => {
+  const matches = matchRows(secondRows, pullRows);
+  const index = rowOf(secondRows, 'two');
+  assert.equal(secondRows[index].type, 'del');
+  assert.equal(matches[index], -1);
+  assert.equal(findCommentTarget(secondRows, index, index, pullRows, matches), null);
+  assert.deepEqual(
+    local(findCommentTarget(secondRows, index, rowOf(secondRows, 'TWO'), pullRows, matches)),
+    {line: 8, side: 'RIGHT'}
+  );
+});
+
+test('a comment needs its lines next to each other, and in the diff', () => {
+  const rows = mergeFileWithPatch(['x', 'y'], parsePatch('@@ -0,0 +1,2 @@\n+x\n+y'));
+  const parted = mergeFileWithPatch(['x', 'new', 'y'], parsePatch('@@ -0,0 +1,3 @@\n+x\n+new\n+y'));
+  assert.equal(findCommentTarget(rows, 0, 1, parted, matchRows(rows, parted)), null);
+
+  const unchanged = mergeFileWithPatch(['x', 'y'], []);
+  assert.equal(findCommentTarget(rows, 0, 0, unchanged, matchRows(rows, unchanged)), null);
+});
+
+test('matchRows ignores the carriage returns that patches keep', () => {
+  const rows = mergeFileWithPatch(['b'], parsePatch('@@ -1,2 +1 @@\n-a\r\n b\r'));
+  const pull = mergeFileWithPatch([], parsePatch('@@ -1,2 +0,0 @@\n-a\n-b'));
+  assert.deepEqual(local(matchRows(rows, pull)), [0, -1]);
+});
+
+test('findThreadLine places the conversations of the pull request on the lines of a commit', () => {
+  const matches = matchRows(firstRows, pullRows);
+  const find = (side, line) => local(findThreadLine({side, line}, firstRows, pullRows, matches));
+  assert.deepEqual(find('RIGHT', 7), {side: 'RIGHT', line: 6});
+  assert.deepEqual(find('LEFT', 2), {side: 'LEFT', line: 2});
+  // On the left side of an unchanged line
+  assert.deepEqual(find('LEFT', 3), {side: 'RIGHT', line: 3});
+  // Lines of later commits
+  assert.equal(find('RIGHT', 1), null);
+  assert.equal(find('RIGHT', 8), null);
+  assert.equal(find('RIGHT', 99), null);
+});
+
+test('parsePullCommits reads the commits of pull request URLs', () => {
+  const a = 'a'.repeat(40);
+  const b = 'b'.repeat(40);
+  const parse = (page, commits) => local(parsePullCommits(page, commits));
+  assert.deepEqual(parse('changes', a), {commit: a});
+  assert.deepEqual(parse('commits', a), {commit: a});
+  // All commits up to this one
+  assert.deepEqual(parse('files', a), {start: null, end: a});
+  assert.deepEqual(parse('files', `${a}..${b}`), {start: a, end: b});
+  assert.deepEqual(parse('changes', `${a.slice(0, 7)}..${b}`), {start: a.slice(0, 7), end: b});
+  assert.deepEqual(parse('changes', `BASE..${b}`), {start: null, end: b});
+  assert.deepEqual(parse('changes', `${a}..HEAD`), {start: a, end: null});
+  assert.equal(parse('commits', `${a}..${b}`), null);
+  assert.equal(parse('changes', `${a}..`), null);
+  assert.equal(parse('changes', 'main'), null);
 });

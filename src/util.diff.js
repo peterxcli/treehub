@@ -1,6 +1,8 @@
 // Helpers to render a whole file together with the changes from a unified diff patch.
 
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/;
+// How many lines two versions of a file can differ by for matchLines() to compare them entirely
+const MATCH_MAX_CHANGES = 2000;
 
 /**
  * Parses a unified diff patch (the `patch` field of GitHub API files) into hunks.
@@ -151,6 +153,132 @@ function describeRowRange(rows, from, to) {
   const comment = {line: lineOn(last, side), side};
   if (first !== last) Object.assign(comment, {startLine: lineOn(first, startSide), startSide});
   return {comment, newRange, oldRange};
+}
+
+/**
+ * Finds the lines two versions of a file have in common, like a diff (Myers' algorithm).
+ * @param {!Array<string>} a
+ * @param {!Array<string>} b
+ * @param {number=} maxChanges gives up beyond, leaving only the lines before the first change and after the last one
+ * @return {!Array<number>} for each line of a, the index of the same line in b, or -1
+ */
+function matchLines(a, b, maxChanges = MATCH_MAX_CHANGES) {
+  const matches = new Array(a.length).fill(-1);
+  let start = 0;
+  let endA = a.length;
+  let endB = b.length;
+  while (start < endA && start < endB && a[start] === b[start]) {
+    matches[start] = start;
+    start++;
+  }
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) matches[--endA] = --endB;
+
+  // What's between: the shortest path from (0, 0) to (width, height), moving right (a line of a only), down (a line
+  // of b only) or diagonally (a common line). reach[k] is how far right paths get on the diagonal x - y = k.
+  const width = endA - start;
+  const height = endB - start;
+  if (!width || !height) return matches;
+  const max = Math.min(width + height, maxChanges);
+  const reach = new Int32Array(2 * max + 3);
+  const at = (k) => k + max + 1;
+  const goesDown = (from, k, changes) => k === -changes || (k !== changes && from(k - 1) < from(k + 1));
+  const history = [];
+
+  for (let changes = 0; changes <= max; changes++) {
+    // What this step starts from, for walking back: diagonals -changes - 1 to changes + 1
+    history.push(reach.slice(at(-changes - 1), at(changes + 1) + 1));
+    for (let k = -changes; k <= changes; k += 2) {
+      let x = goesDown((diagonal) => reach[at(diagonal)], k, changes) ? reach[at(k + 1)] : reach[at(k - 1)] + 1;
+      while (x < width && x - k < height && a[start + x] === b[start + x - k]) x++;
+      reach[at(k)] = x;
+      if (x < width || x - k < height) continue;
+
+      // There: walk back, noting the diagonals
+      for (let y = x - k, step = changes, diagonal = k; step >= 0; step--) {
+        const from = (other) => history[step][other + step + 1];
+        const down = goesDown(from, diagonal, step);
+        const startX = step === 0 ? 0 : down ? from(diagonal + 1) : from(diagonal - 1) + 1;
+        while (x > startX) matches[start + --x] = start + --y;
+        if (down) y--;
+        else x--;
+        diagonal += down ? 1 : -1;
+      }
+      return matches;
+    }
+  }
+  return matches;
+}
+
+/**
+ * Finds the rows of some commits' diff of a file in the diff of the whole pull request, which starts from another
+ * commit, may end at a later one, and numbers the lines accordingly.
+ * @param {!Array<Object>} rows result of mergeFileWithPatch() for the commits
+ * @param {!Array<Object>} pullRows result of mergeFileWithPatch() for the pull request
+ * @return {!Array<number>} for each row, the index of its line in pullRows, or -1: a line changed by later commits,
+ *   or a deleted line that the pull request doesn't delete (e.g. it had added the line itself)
+ */
+function matchRows(rows, pullRows) {
+  const matches = new Array(rows.length).fill(-1);
+  const matchSide = (number, accepts) => {
+    const indexesOf = (all) => all.map((row, index) => (row[number] ? index : -1)).filter((index) => index !== -1);
+    // Patches keep the carriage returns that splitLines() drops
+    const textsOf = (all, indexes) => indexes.map((index) => all[index].text.replace(/\r$/, ''));
+    const from = indexesOf(rows);
+    const to = indexesOf(pullRows);
+    matchLines(textsOf(rows, from), textsOf(pullRows, to)).forEach((match, i) => {
+      if (match !== -1 && accepts(rows[from[i]], pullRows[to[match]])) matches[from[i]] = to[match];
+    });
+  };
+  matchSide('newNo', () => true);
+  matchSide('oldNo', (row, pullRow) => row.type === 'del' && pullRow.type === 'del');
+  return matches;
+}
+
+/**
+ * The target of a review comment on rows from..to (inclusive, in any order) of some commits' diff, in the diff of the
+ * whole pull request.
+ * @param {!Array<Object>} rows
+ * @param {number} from
+ * @param {number} to
+ * @param {!Array<Object>} pullRows
+ * @param {!Array<number>} matches result of matchRows(rows, pullRows)
+ * @return {?{line: number, side: string, startLine: number=, startSide: string=}} as describeRowRange().comment, null
+ *   when the lines aren't all there, next to each other and in one hunk
+ */
+function findCommentTarget(rows, from, to, pullRows, matches) {
+  const indexes = [];
+  for (let index = Math.min(from, to); index <= Math.max(from, to); index++) {
+    if (rows[index].type !== 'hunk') indexes.push(index);
+  }
+  const kept = indexes.filter((index) => rows[index].type !== 'del');
+  // Deleted lines that aren't in the pull request's diff are left out, unless there are only deleted lines
+  const targets = indexes
+    .filter((index) => !kept.length || rows[index].type !== 'del' || matches[index] !== -1)
+    .map((index) => matches[index]);
+  if (!targets.length || targets.includes(-1)) return null;
+
+  const first = targets.reduce((least, index) => Math.min(least, index));
+  const last = targets.reduce((most, index) => Math.max(most, index));
+  // Later commits may have added lines in between: the comment isn't about them, nor its suggestions
+  const covered = pullRows.slice(first, last + 1).filter((row) => row.type !== 'del');
+  if (covered.length !== kept.length) return null;
+  return describeRowRange(pullRows, first, last).comment;
+}
+
+/**
+ * Finds the line of a conversation of the pull request in some commits' diff of the file.
+ * @param {{side: string, line: number}} thread
+ * @param {!Array<Object>} rows
+ * @param {!Array<Object>} pullRows
+ * @param {!Array<number>} matches result of matchRows(rows, pullRows)
+ * @return {?{side: string, line: number}} null when the commits' version of the file doesn't have the line
+ */
+function findThreadLine({side, line}, rows, pullRows, matches) {
+  const [number, otherType] = side === 'LEFT' ? ['oldNo', 'add'] : ['newNo', 'del'];
+  const pullIndex = pullRows.findIndex((row) => row[number] === line && row.type !== otherType);
+  const row = pullIndex === -1 ? null : rows[matches.indexOf(pullIndex)];
+  if (!row) return null;
+  return row.type === 'del' ? {side: 'LEFT', line: row.oldNo} : {side: 'RIGHT', line: row.newNo};
 }
 
 /**

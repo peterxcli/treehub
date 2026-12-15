@@ -22,6 +22,8 @@ Only the files a pull request (or commit) changes, with additions and deletions 
 
 A "View full" button on each pull request diff shows the entire file with its changes, syntax highlighting and conversations. Click line numbers to select lines (Shift+click or drag for a range), then comment on them or copy their permalink. In long files, a minimap beside the file marks where the changes and conversations are: click or drag it to scroll there.
 
+It also works on the changes of one commit, or of a range of commits, picked on the "Files changed" page. Your comments go on the same lines in the latest diff of the pull request; when a line changed since, the comment is posted on the file, with a link to the line you commented on.
+
 <img src="docs/screenshots/view-full.png" width="1232" alt="The View full dialog: the entire file with its changes, two lines selected with Comment and Copy permalink">
 
 The comment box works like GitHub's: a Markdown toolbar and shortcuts, suggested changes, and a Preview tab rendered by GitHub, where permalinks to lines of the repository show as code snippets (also in conversations). GitHub only accepts line comments on lines of the diff, within one hunk for several lines, so comments on other lines are posted as file comments linking to them.
