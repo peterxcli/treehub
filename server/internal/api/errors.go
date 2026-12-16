@@ -4,6 +4,8 @@ import (
 	"errors"
 	"log"
 	"net/http"
+
+	treehubv1 "github.com/peterxcli/treehub/server/gen/go/treehub/v1"
 )
 
 // HTTPError is an error with a client-facing status and code. Anything else a
@@ -12,6 +14,9 @@ type HTTPError struct {
 	Status int
 	Code   string
 	Cause  error // its text becomes ErrorResponse.message
+	// The current item of a version conflict
+	QueueItem *treehubv1.QueueItem
+	Bookmark  *treehubv1.Bookmark
 }
 
 func (e *HTTPError) Error() string {
@@ -35,6 +40,12 @@ func limitReached(cause error) error {
 	return &HTTPError{Status: http.StatusConflict, Code: "limit_reached", Cause: cause}
 }
 
+// versionConflict refuses a change made from another version than the current
+// one. For an item, the caller adds it as it is now.
+func versionConflict() *HTTPError {
+	return &HTTPError{Status: http.StatusConflict, Code: "version_conflict", Cause: errors.New("another browser made changes meanwhile")}
+}
+
 func jsonEndpoint(handler func(*http.Request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, err := handler(r)
@@ -44,11 +55,12 @@ func jsonEndpoint(handler func(*http.Request) (any, error)) http.HandlerFunc {
 		}
 		var httpErr *HTTPError
 		if errors.As(err, &httpErr) {
-			message := ""
+			res := &treehubv1.ErrorResponse{Error: httpErr.Code, QueueItem: httpErr.QueueItem, Bookmark: httpErr.Bookmark}
 			if httpErr.Cause != nil {
-				message = httpErr.Cause.Error()
+				message := httpErr.Cause.Error()
+				res.Message = &message
 			}
-			writeError(w, httpErr.Status, httpErr.Code, message)
+			writeJSON(w, httpErr.Status, res)
 			return
 		}
 		log.Printf("%s %s failed: %v", r.Method, r.URL.Path, err)

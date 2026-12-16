@@ -7,6 +7,30 @@ export interface PRRef {
   number: number;
 }
 
+/**
+ * Whether the user finished reviewing a queued pull request, merged or not (from the backend): as of when, and the
+ * head commit it had then, if known. What comes later on GitHub is new to them.
+ */
+export interface FinishedMark {
+  finishedAt?: string;
+  finishedHeadOid?: string;
+}
+
+/** A queued pull request to mark as finished: as of what TreeHub last read of it on GitHub, unless told. */
+export interface FinishedRef extends PRRef {
+  asOf?: string;
+  headOid?: string;
+}
+
+/** What the rules need of a queued pull request (QueueEntry in storage.ts). */
+export interface QueuedPR extends PRRef, FinishedMark {
+  title?: string;
+  /** When the user last opened it. */
+  lastSeenAt?: string;
+  /** What was last read of it on GitHub, by any browser of the user. Absent until then. */
+  state?: PRState;
+}
+
 export type StatusKey =
   | 'review_requested'
   | 'new_commits'
@@ -33,7 +57,7 @@ export interface Status {
   key: StatusKey;
   label: string;
   tone: Tone;
-  /** Whether it asks for the user's attention (counted in the toolbar badge). */
+  /** Whether it asks for the user's attention; some only until the user looks at it (see currentStatuses). */
   attention: boolean;
   /** ISO time the status refers to, e.g. when the latest reply was written. */
   at?: string;
@@ -45,17 +69,21 @@ export interface Status {
 
 export type PRStateName = 'open' | 'draft' | 'merged' | 'closed';
 
+/**
+ * A pull request on GitHub, for the user. The TreeHub server keeps it as JSON for all their browsers, so it only
+ * depends on GitHub, not on what the user did in TreeHub.
+ */
 export interface PRState {
-  repo: string;
-  number: number;
-  title: string;
   url: string;
   author: string | null;
   state: PRStateName;
   updatedAt: string;
+  /** Its head commit. Absent if it was never read successfully. */
+  headOid?: string;
   statuses: Status[];
+  /** When it was read on GitHub, never before `updatedAt`: the clock of the browser may be behind GitHub's. */
   fetchedAt: string;
-  /** Set when GitHub could not return the pull request (removed, no access...). */
+  /** Why GitHub could not return the pull request last time (removed, no access...); the rest is what it was before. */
   error?: string;
 }
 
@@ -125,11 +153,12 @@ fragment QueuePR on PullRequest {
   commits(last: 100) { totalCount nodes { commit { oid committedDate } } }
   lastCommit: commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   reviewThreads(last: 40) { nodes { comments(last: 20) { nodes { author { login } createdAt url } } } }
-  timelineItems(last: 50, itemTypes: [MENTIONED_EVENT, READY_FOR_REVIEW_EVENT]) {
+  timelineItems(last: 100, itemTypes: [MENTIONED_EVENT, READY_FOR_REVIEW_EVENT, REVIEW_REQUESTED_EVENT]) {
     nodes {
       __typename
       ... on MentionedEvent { createdAt actor { login } }
       ... on ReadyForReviewEvent { createdAt }
+      ... on ReviewRequestedEvent { createdAt requestedReviewer { __typename ... on User { login } } }
     }
   }
 }`;
@@ -177,7 +206,14 @@ export interface PRNode {
   commits: {totalCount: number; nodes: Array<{commit: {oid: string; committedDate: string}}>};
   lastCommit: {nodes: Array<{commit: {statusCheckRollup: {state: string} | null}}>};
   reviewThreads: {nodes: Array<{comments: {nodes: Array<{author: Login | null; createdAt: string; url: string}>}}>};
-  timelineItems: {nodes: Array<{__typename: string; createdAt?: string; actor?: Login | null}>};
+  timelineItems: {
+    nodes: Array<{
+      __typename: string;
+      createdAt?: string;
+      actor?: Login | null;
+      requestedReviewer?: {__typename: string; login?: string} | null;
+    }>;
+  };
 }
 
 export interface QueueQueryResult {
@@ -196,6 +232,116 @@ export function readQueueResult(refs: PRRef[], result: QueueQueryResult): Array<
   });
 }
 
+// ---------- The log of changes ----------
+// GitHub's search, sorted by update, is read like a log of what happened on the pull requests of the user. How far it
+// was read is kept by the backend, with the states it led to.
+
+// Every status that puts a finished pull request back to review (needsReviewAgain) comes from one of these: replies
+// and mentions (involves), commits after a review (reviewed-by) and review requests, also of the user's teams.
+const LOGS = {involved: 'involves:@me', reviewed: 'reviewed-by:@me', requested: 'review-requested:@me'};
+
+// GitHub doesn't return more results of a search
+const MAX_LOG_LENGTH = 1000;
+
+/** A page of one of the logs: the first one, or the one after a cursor. */
+export interface LogPage {
+  log: keyof typeof LOGS;
+  after?: string;
+}
+
+export const FIRST_LOG_PAGES: LogPage[] = [{log: 'involved'}, {log: 'reviewed'}, {log: 'requested'}];
+
+/** Builds the query reading pages of the logs since a time. */
+export function buildLogQuery(since: string, pages: LogPage[]): string {
+  // To the second, as GitHub's times. The latest first: what changes while reading the pages moves to the start, so
+  // it can't push others out of the pages left, and the next pull finds it.
+  const updated = `updated:>=${new Date(since).toISOString().slice(0, 19)}Z sort:updated-desc`;
+  const searches = pages.map(({log, after}) => {
+    const query = JSON.stringify(`is:pr ${LOGS[log]} ${updated}`);
+    return `  ${log}: search(type: ISSUE, query: ${query}, first: 100${after ? `, after: ${JSON.stringify(after)}` : ''}) { ...Log }`;
+  });
+  return `query TreeHubLog {\n${searches.join('\n')}\n}
+fragment Log on SearchResultItemConnection {
+  issueCount
+  pageInfo { hasNextPage endCursor }
+  nodes { ... on PullRequest { url updatedAt } }
+}`;
+}
+
+export type LogQueryData = Partial<
+  Record<
+    LogPage['log'],
+    {
+      issueCount: number;
+      pageInfo: {hasNextPage: boolean; endCursor?: string | null};
+      nodes: Array<{url?: string; updatedAt?: string} | null>;
+    }
+  >
+>;
+
+/**
+ * Adds to `changes` when the pull requests of the pages were last updated, by their lowercased URL. Returns the pages
+ * left to read, or undefined if a log is too long for GitHub to return it all.
+ */
+export function readLogPages(data: LogQueryData, changes: Map<string, string>): LogPage[] | undefined {
+  const left: LogPage[] = [];
+  for (const [log, page] of Object.entries(data)) {
+    if (page.issueCount > MAX_LOG_LENGTH) return undefined;
+    for (const node of page.nodes) {
+      if (node && node.url && node.updatedAt) changes.set(node.url.toLowerCase(), node.updatedAt);
+    }
+    const {hasNextPage, endCursor} = page.pageInfo;
+    if (hasNextPage && endCursor) left.push({log: log as LogPage['log'], after: endCursor});
+  }
+  return left;
+}
+
+// GitHub records some events, like mentions, seconds after the update they came with
+const SETTLE_MS = 60 * 1000;
+
+// Pull requests without updates for this long aren't read, unless the log has them
+const IDLE_MS = 90 * 24 * 60 * 60 * 1000;
+
+const isSettled = (state: PRState) => Date.parse(state.fetchedAt) >= Date.parse(state.updatedAt) + SETTLE_MS;
+
+/**
+ * Whether a pull reads a pull request, given the changes of the log by the lowercased URL GitHub gave for them (the
+ * repository may have been renamed). Without a log, at the first pull or if it is too long, all are read instead.
+ * Never those last updated over 3 months ago, unless the log has them.
+ */
+export function shouldRead({state, finishedAt}: QueuedPR, changes: Map<string, string> | undefined, now: number): boolean {
+  if (!state || state.error) return true;
+  const updatedAt = changes && changes.get(state.url.toLowerCase());
+  // Or read too shortly after the update to have shown everything
+  if (updatedAt && (updatedAt !== state.updatedAt || !isSettled(state))) return true;
+  if (Date.parse(state.updatedAt) < now - IDLE_MS) return false;
+  // Those to review every time: their checks and merge conflicts change without updating them, so the log misses that
+  return !finishedAt || !changes;
+}
+
+/** What a browser read of a pull request on GitHub, or why it could not. */
+export type PRRead = {at: string} & ({state: PRState; title: string} | {error: string});
+
+// The server keeps 8 KB per pull request
+const MAX_ERROR_LENGTH = 500;
+
+const contentOf = (state: PRState) => JSON.stringify({...state, fetchedAt: undefined});
+
+/** What to save of a pull request after reading it; undefined when nothing changed. */
+export function stateToSave(entry: QueuedPR, read: PRRead): {state: PRState; title?: string} | undefined {
+  const {state} = entry;
+  if ('error' in read) {
+    const error = read.error.slice(0, MAX_ERROR_LENGTH);
+    if (state && state.error === error) return undefined;
+    const url = `https://github.com/${entry.repo}/pull/${entry.number}`;
+    const unread: PRState = {url, author: null, state: 'open', updatedAt: read.at, statuses: [], fetchedAt: read.at};
+    return {state: {...(state || unread), error}};
+  }
+  const title = read.title === entry.title ? undefined : read.title;
+  if (state && title === undefined && isSettled(state) && contentOf(state) === contentOf(read.state)) return undefined;
+  return {state: read.state, title};
+}
+
 // ---------- Rules ----------
 
 const same = (a: string | null | undefined, b: string) => !!a && a.toLowerCase() === b.toLowerCase();
@@ -205,26 +351,27 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 // "Updated" ignores activity within this margin of the last visit (e.g. the visit itself).
 const SEEN_MARGIN_MS = 60 * 1000;
 
-export interface RuleContext {
-  /** GitHub handle of the signed-in user. */
-  me: string;
-  /** When the user last opened the pull request (from the backend), if ever. */
-  lastSeenAt?: string | null;
-}
+const inOrder = (statuses: Status[]) => statuses.sort((a, b) => STATUS_ORDER.indexOf(a.key) - STATUS_ORDER.indexOf(b.key));
 
-/** Computes the independent statuses of a pull request for the signed-in user. */
-export function computeStatuses(pr: PRNode, {me, lastSeenAt}: RuleContext): Status[] {
+/** Computes the independent statuses of a pull request for the signed-in user, by their GitHub handle. */
+export function computeStatuses(pr: PRNode, me: string): Status[] {
   const statuses: Status[] = [];
   const open = pr.state === 'OPEN';
   const mine = same(pr.author && pr.author.login, me);
   const add = (status: Status) => statuses.push(status);
 
+  // What asks for attention doesn't depend on whether it is still open: the user says when they are finished with it.
+
   // Review requested from me, directly or through a team
-  const requested =
-    !!pr.viewerLatestReviewRequest ||
-    pr.reviewRequests.nodes.some((node) => node.requestedReviewer && same(node.requestedReviewer.login, me));
-  if (open && requested) {
-    add({key: 'review_requested', label: 'Review requested', tone: 'accent', attention: true});
+  const direct = pr.reviewRequests.nodes.some((node) => node.requestedReviewer && same(node.requestedReviewer.login, me));
+  if (direct || pr.viewerLatestReviewRequest) {
+    // Through a team: any team, as reading which one takes a scope the token lacks (read:org)
+    const requests = pr.timelineItems.nodes.filter(
+      ({__typename, requestedReviewer: to}) =>
+        __typename === 'ReviewRequestedEvent' && to && (direct ? same(to.login, me) : to.__typename === 'Team')
+    );
+    const at = requests.length ? requests[requests.length - 1].createdAt : undefined;
+    add({key: 'review_requested', label: 'Review requested', tone: 'accent', attention: true, at});
   }
 
   // My latest review (an approval is its own status), and commits pushed after it
@@ -244,7 +391,7 @@ export function computeStatuses(pr: PRNode, {me, lastSeenAt}: RuleContext): Stat
     }
 
     const reviewedOid = review.commit && review.commit.oid;
-    if (open && reviewedOid && reviewedOid !== pr.headRefOid) {
+    if (reviewedOid && reviewedOid !== pr.headRefOid) {
       const commits = pr.commits.nodes;
       const index = commits.findIndex((node) => node.commit.oid === reviewedOid);
       const latest = commits.length ? commits[commits.length - 1].commit.committedDate : undefined;
@@ -283,7 +430,7 @@ export function computeStatuses(pr: PRNode, {me, lastSeenAt}: RuleContext): Stat
       key: 'replies',
       label: `Replies from ${replies.map(([login]) => '@' + login).join(', ')}`,
       tone: 'attention',
-      attention: after(latest.at, lastSeenAt),
+      attention: true,
       at: latest.at,
       users: replies.map(([login]) => login),
       url: latest.url
@@ -297,12 +444,7 @@ export function computeStatuses(pr: PRNode, {me, lastSeenAt}: RuleContext): Stat
     .sort();
   if (mentions.length) {
     const at = mentions[mentions.length - 1];
-    add({key: 'mentioned', label: 'Mentioned you', tone: 'attention', attention: after(at, lastSeenAt), at});
-  }
-
-  // Activity since my last visit
-  if (open && lastSeenAt && Date.parse(pr.updatedAt) > Date.parse(lastSeenAt) + SEEN_MARGIN_MS) {
-    add({key: 'updated', label: 'Updated since you looked', tone: 'accent', attention: true, at: pr.updatedAt});
+    add({key: 'mentioned', label: 'Mentioned you', tone: 'attention', attention: true, at});
   }
 
   // Review decision, whoever reviewed
@@ -342,7 +484,22 @@ export function computeStatuses(pr: PRNode, {me, lastSeenAt}: RuleContext): Stat
 
   if (mine) add({key: 'yours', label: 'Your pull request', tone: 'neutral', attention: false});
 
-  return statuses.sort((a, b) => STATUS_ORDER.indexOf(a.key) - STATUS_ORDER.indexOf(b.key));
+  return inOrder(statuses);
+}
+
+// What the user settles by looking at it
+const SETTLED_BY_LOOKING: StatusKey[] = ['replies', 'mentioned'];
+
+/** The statuses of a queued pull request now, depending on when the user last opened it. */
+export function currentStatuses({state, lastSeenAt}: QueuedPR): Status[] {
+  if (!state) return [];
+  const statuses = state.statuses.map((status) =>
+    SETTLED_BY_LOOKING.includes(status.key) ? {...status, attention: after(status.at, lastSeenAt)} : status
+  );
+  if (!state.error && lastSeenAt && Date.parse(state.updatedAt) > Date.parse(lastSeenAt) + SEEN_MARGIN_MS) {
+    statuses.push({key: 'updated', label: 'Updated since you looked', tone: 'accent', attention: true, at: state.updatedAt});
+  }
+  return inOrder(statuses);
 }
 
 export function stateOf(pr: PRNode): PRStateName {
@@ -351,38 +508,43 @@ export function stateOf(pr: PRNode): PRStateName {
   return pr.isDraft ? 'draft' : 'open';
 }
 
-/** Builds the displayable state of a queued pull request. */
-export function toPRState(ref: PRRef, node: PRNode | {error: string}, context: RuleContext, now: string): PRState {
-  if ('error' in node) {
-    return {
-      repo: ref.repo,
-      number: ref.number,
-      title: '',
-      url: `https://github.com/${ref.repo}/pull/${ref.number}`,
-      author: null,
-      state: 'open',
-      updatedAt: now,
-      statuses: [],
-      fetchedAt: now,
-      error: node.error
-    };
-  }
+/** The state of a pull request read on GitHub. */
+export function toPRState(node: PRNode, me: string, now: string): PRState {
   return {
-    repo: ref.repo,
-    number: ref.number,
-    title: node.title,
     url: node.url,
     author: node.author ? node.author.login : null,
     state: stateOf(node),
     updatedAt: node.updatedAt,
-    statuses: computeStatuses(node, context),
-    fetchedAt: now
+    headOid: node.headRefOid,
+    statuses: computeStatuses(node, me),
+    fetchedAt: after(node.updatedAt, now) ? node.updatedAt : now
   };
 }
 
-/** Whether an open pull request needs the user's attention. Merged and closed ones never do. */
-export function needsAttention(state: PRState): boolean {
-  return (state.state === 'open' || state.state === 'draft') && state.statuses.some((status) => status.attention);
+/** Whether a queued pull request needs the user's attention: only until they finish reviewing it, even once merged. */
+export function needsAttention(entry: QueuedPR): boolean {
+  return !entry.finishedAt && currentStatuses(entry).some((status) => status.attention);
+}
+
+/**
+ * Whether a finished pull request goes back to review: something that came after the user finished needs their
+ * attention. Any other activity ("updated", e.g. merging it or a comment to someone else) doesn't count.
+ */
+export function needsReviewAgain(entry: QueuedPR): boolean {
+  const {finishedAt, finishedHeadOid, state} = entry;
+  // Read before the user finished: nothing new in it
+  if (!finishedAt || !state || !after(state.fetchedAt, finishedAt)) return false;
+  return currentStatuses(entry).some(({key, attention, at}) => {
+    if (!attention || key === 'updated') return false;
+    // Commits may be older than their push
+    if (key === 'new_commits' && finishedHeadOid && state.headOid) return state.headOid !== finishedHeadOid;
+    return after(at, finishedAt);
+  });
+}
+
+/** What the user knows of a queued pull request: what was last read of it, as the pages show nothing else. */
+export function knownOf({state}: QueuedPR, now: string): Pick<FinishedRef, 'asOf' | 'headOid'> {
+  return state ? {asOf: state.fetchedAt, headOid: state.headOid} : {asOf: now};
 }
 
 /** Key of a pull request in caches: "owner/name#number", lowercased. */

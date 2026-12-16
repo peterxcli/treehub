@@ -67,10 +67,12 @@ interface Result {
   note?: ReturnType<typeof markMatches>;
 }
 
+const states = computed(() => new Map(((state.hub && state.hub.queue) || []).map((entry) => [prKey(entry), entry.state])));
+
 const results = computed<Result[]>(() =>
   (hits.value || []).map((hit) => {
     const queued = hit.kind === 'queue';
-    const pr = queued && state.statuses ? state.statuses.states[prKey(hit)] : undefined;
+    const pr = queued ? states.value.get(prKey(hit)) : undefined;
     const prState = pr && !pr.error ? pr.state : undefined;
     return {
       hit,

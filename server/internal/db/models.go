@@ -10,6 +10,8 @@ type Bookmark struct {
 	CreatedAt string
 	Note      *string
 	NoteTerms *string
+	Details   *string
+	Version   int64
 }
 
 type History struct {
@@ -24,15 +26,19 @@ type History struct {
 }
 
 type QueueItem struct {
-	Login      string
-	Repo       string
-	Number     int64
-	Title      *string
-	AddedAt    string
-	LastSeenAt *string
-	Note       *string
-	NoteTerms  *string
-	TitleTerms *string
+	Login           string
+	Repo            string
+	Number          int64
+	Title           *string
+	AddedAt         string
+	LastSeenAt      *string
+	Note            *string
+	NoteTerms       *string
+	TitleTerms      *string
+	FinishedAt      *string
+	FinishedHeadOid *string
+	State           *string
+	Version         int64
 }
 
 type SearchIndex struct {
@@ -59,4 +65,6 @@ type User struct {
 	LastLoginAt          *string
 	HistoryRetentionDays int64
 	HistoryPaused        int64
+	QueueVersion         int64
+	QueueCheckedAt       *string
 }

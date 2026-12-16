@@ -2,17 +2,15 @@
 // Only the background worker writes it; the others read it and follow chrome.storage.onChanged.
 // Keys start with "treehub." so the content script's store (src/core.storage.js) sees their changes.
 import type {CredentialProblem} from './credentials.ts';
-import type {PRState} from './status.ts';
+import type {QueuedPR} from './status.ts';
 
 export const KEYS = {
   /** {@link Auth} of the signed-in user. */
   auth: 'treehub.auth',
-  /** {@link Hub}: the user's bookmarks and review queue, as stored by the backend. */
+  /** {@link Hub}: the user's bookmarks and review queue, with all that the pages show of them: a copy of the backend's. */
   hub: 'treehub.hub',
-  /** {@link Statuses}: computed statuses of the queued pull requests. */
-  statuses: 'treehub.queue_state',
-  /** {@link RepoCache}: GitHub details of bookmarked repositories. */
-  repos: 'treehub.repo_meta',
+  /** {@link RefreshFailure}: why this browser could not refresh the review queue. */
+  refreshFailure: 'treehub.refresh_failure',
   /** Why the user was signed out, e.g. an expired session: a {@link CredentialProblem}. */
   signinProblem: 'treehub.signin_problem',
   /** {@link TokenSeen}: when GitHub last accepted each token. */
@@ -45,18 +43,37 @@ export interface Auth {
   signedInAt: string;
 }
 
-export interface BookmarkEntry {
+/** GitHub details of a bookmarked repository, which the backend keeps as JSON. */
+export interface RepoDetails {
+  description: string | null;
+  stars: number;
+  language: {name: string; color: string | null} | null;
+  pushedAt: string | null;
+  isPrivate: boolean;
+  isArchived: boolean;
+  openPullRequests: number;
+  openIssues: number;
+  fetchedAt: string;
+  /** Why GitHub could not return the repository last time. */
+  error?: string;
+}
+
+interface Versioned {
+  /** Counts the changes of the user on the backend, which refuses one made from another version. 0 until it has it. */
+  version: number;
+}
+
+export interface BookmarkEntry extends Versioned {
   repo: string; // "owner/name"
   createdAt: string;
   note?: string; // the user's
+  /** Absent until a browser of the user read them. */
+  details?: RepoDetails;
 }
 
-export interface QueueEntry {
-  repo: string; // "owner/name"
-  number: number;
-  title?: string;
+/** A queued pull request: to review, or finished (see FinishedMark). */
+export interface QueueEntry extends QueuedPR, Versioned {
   addedAt: string;
-  lastSeenAt?: string;
   note?: string; // the user's
 }
 
@@ -64,16 +81,16 @@ export interface Hub {
   login: string;
   bookmarks: BookmarkEntry[]; // newest first
   queue: QueueEntry[]; // newest first
-  syncedAt: string;
+  /** Counts the pulls of the queue from GitHub (see pull in hub.ts), by any browser. */
+  queueVersion: number;
+  /** Until when the changes on GitHub are in the states of the queue. Absent until the first pull. */
+  checkedAt?: string;
 }
 
-export interface Statuses {
+/** Why the last pull of the review queue failed in this browser, e.g. an expired GitHub token. */
+export interface RefreshFailure {
   login: string;
-  /** By {@link prKey}. */
-  states: Record<string, PRState>;
-  refreshedAt?: string;
-  /** Why the last refresh failed, e.g. an expired GitHub token. */
-  error?: string;
+  error: string;
   /** Explanation of the failure when GitHub refused the credentials. */
   problem?: CredentialProblem;
 }
@@ -99,38 +116,17 @@ export interface HistorySettings {
 /** By token fingerprint (lib/credentials.ts): when GitHub last accepted the token, and its scopes then. */
 export type TokenSeen = Record<string, {at: string; scopes?: string}>;
 
-export interface RepoMeta {
-  repo: string; // "owner/name" as GitHub spells it
-  description: string | null;
-  stars: number;
-  language: {name: string; color: string | null} | null;
-  pushedAt: string | null;
-  isPrivate: boolean;
-  isArchived: boolean;
-  openPullRequests: number;
-  openIssues: number;
-  fetchedAt: string;
-  error?: string;
-}
-
-export interface RepoCache {
-  /** By lowercased "owner/name". */
-  repos: Record<string, RepoMeta>;
-}
-
 export interface State {
   auth?: Auth;
   hub?: Hub;
-  statuses?: Statuses;
-  repos?: RepoCache;
+  refreshFailure?: RefreshFailure;
   signinProblem?: CredentialProblem;
 }
 
 const NAMES = {
   auth: KEYS.auth,
   hub: KEYS.hub,
-  statuses: KEYS.statuses,
-  repos: KEYS.repos,
+  refreshFailure: KEYS.refreshFailure,
   signinProblem: KEYS.signinProblem
 } as const;
 
@@ -139,8 +135,7 @@ export async function load(): Promise<State> {
   return {
     auth: values[KEYS.auth] as Auth | undefined,
     hub: values[KEYS.hub] as Hub | undefined,
-    statuses: values[KEYS.statuses] as Statuses | undefined,
-    repos: values[KEYS.repos] as RepoCache | undefined,
+    refreshFailure: values[KEYS.refreshFailure] as RefreshFailure | undefined,
     signinProblem: values[KEYS.signinProblem] as CredentialProblem | undefined
   };
 }

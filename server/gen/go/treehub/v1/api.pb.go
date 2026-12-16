@@ -315,10 +315,14 @@ func (x *GitHubToken) GetRefreshTokenExpiresAt() string {
 
 // A bookmarked repository.
 type Bookmark struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Repo          string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`                            // "owner/name"
-	CreatedAt     string                 `protobuf:"bytes,2,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"` // RFC 3339
-	Note          *string                `protobuf:"bytes,3,opt,name=note,proto3,oneof" json:"note,omitempty"`                      // the user's note
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Repo      string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`                            // "owner/name"
+	CreatedAt string                 `protobuf:"bytes,2,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"` // RFC 3339
+	Note      *string                `protobuf:"bytes,3,opt,name=note,proto3,oneof" json:"note,omitempty"`                      // the user's note
+	Version   int32                  `protobuf:"varint,4,opt,name=version,proto3" json:"version,omitempty"`                     // see PatchItemRequest
+	// What the dashboard shows of the repository, read on GitHub by one of the user's browsers: JSON (RepoDetails in
+	// app/src/lib/storage.ts). The server doesn't look into it.
+	Details       *string `protobuf:"bytes,5,opt,name=details,proto3,oneof" json:"details,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -374,8 +378,22 @@ func (x *Bookmark) GetNote() string {
 	return ""
 }
 
-// Body of PUT /api/bookmarks/{owner}/{name}, optional. A note replaces the bookmark's note (an empty one removes it);
-// without one, the bookmark keeps its note.
+func (x *Bookmark) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *Bookmark) GetDetails() string {
+	if x != nil && x.Details != nil {
+		return *x.Details
+	}
+	return ""
+}
+
+// Body of PUT /api/bookmarks/{owner}/{name}, optional: the note of a new bookmark. Bookmarking a repository again
+// answers the bookmark as it is.
 type PutBookmarkRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Note          *string                `protobuf:"bytes,1,opt,name=note,proto3,oneof" json:"note,omitempty"` // at most 2000 characters
@@ -420,6 +438,102 @@ func (x *PutBookmarkRequest) GetNote() string {
 	return ""
 }
 
+// Body of PATCH /api/bookmarks/{owner}/{name}?version= and /api/queue/{owner}/{name}/{number}?version=: replaces the
+// note, or removes it if empty. Returns the Bookmark or the QueueItem.
+//
+// Several browsers of a user may change an item. `version` is the one it had in the browser; every change of the user
+// increases it. If the item has another version by then, nothing changes and the answer is 409 version_conflict with
+// the current item (ErrorResponse), to decide again from it.
+type PatchItemRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Note          string                 `protobuf:"bytes,1,opt,name=note,proto3" json:"note,omitempty"` // at most 2000 characters
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PatchItemRequest) Reset() {
+	*x = PatchItemRequest{}
+	mi := &file_treehub_v1_api_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PatchItemRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PatchItemRequest) ProtoMessage() {}
+
+func (x *PatchItemRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PatchItemRequest.ProtoReflect.Descriptor instead.
+func (*PatchItemRequest) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *PatchItemRequest) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+// Body of POST /api/bookmarks/details: what a browser read on GitHub of at most 20 bookmarks. The latest read of each,
+// by its "fetchedAt", is kept.
+type SaveBookmarkDetailsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*Bookmark            `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"` // only their repo and details matter
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveBookmarkDetailsRequest) Reset() {
+	*x = SaveBookmarkDetailsRequest{}
+	mi := &file_treehub_v1_api_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveBookmarkDetailsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveBookmarkDetailsRequest) ProtoMessage() {}
+
+func (x *SaveBookmarkDetailsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveBookmarkDetailsRequest.ProtoReflect.Descriptor instead.
+func (*SaveBookmarkDetailsRequest) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *SaveBookmarkDetailsRequest) GetItems() []*Bookmark {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
 type ListBookmarksResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Bookmarks     []*Bookmark            `protobuf:"bytes,1,rep,name=bookmarks,proto3" json:"bookmarks,omitempty"` // newest first
@@ -429,7 +543,7 @@ type ListBookmarksResponse struct {
 
 func (x *ListBookmarksResponse) Reset() {
 	*x = ListBookmarksResponse{}
-	mi := &file_treehub_v1_api_proto_msgTypes[7]
+	mi := &file_treehub_v1_api_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -441,7 +555,7 @@ func (x *ListBookmarksResponse) String() string {
 func (*ListBookmarksResponse) ProtoMessage() {}
 
 func (x *ListBookmarksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_treehub_v1_api_proto_msgTypes[7]
+	mi := &file_treehub_v1_api_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -454,7 +568,7 @@ func (x *ListBookmarksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBookmarksResponse.ProtoReflect.Descriptor instead.
 func (*ListBookmarksResponse) Descriptor() ([]byte, []int) {
-	return file_treehub_v1_api_proto_rawDescGZIP(), []int{7}
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ListBookmarksResponse) GetBookmarks() []*Bookmark {
@@ -464,23 +578,32 @@ func (x *ListBookmarksResponse) GetBookmarks() []*Bookmark {
 	return nil
 }
 
-// A pull request in the user's review queue. Its statuses are computed by the extension
-// from GitHub data; the server only remembers what is queued and when it was last seen.
+// A pull request in the user's review queue, with what the dashboard shows of it. The
+// extension computes that from GitHub data (the server has no GitHub token), and saves it
+// here for all the browsers of the user.
 type QueueItem struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Repo          string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"` // "owner/name"
-	Number        int32                  `protobuf:"varint,2,opt,name=number,proto3" json:"number,omitempty"`
-	Title         *string                `protobuf:"bytes,3,opt,name=title,proto3,oneof" json:"title,omitempty"`                               // cached for display before statuses load
-	AddedAt       string                 `protobuf:"bytes,4,opt,name=added_at,json=addedAt,proto3" json:"added_at,omitempty"`                  // RFC 3339
-	LastSeenAt    *string                `protobuf:"bytes,5,opt,name=last_seen_at,json=lastSeenAt,proto3,oneof" json:"last_seen_at,omitempty"` // RFC 3339, last time the user opened the pull request
-	Note          *string                `protobuf:"bytes,6,opt,name=note,proto3,oneof" json:"note,omitempty"`                                 // the user's note
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Repo       string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"` // "owner/name"
+	Number     int32                  `protobuf:"varint,2,opt,name=number,proto3" json:"number,omitempty"`
+	Title      *string                `protobuf:"bytes,3,opt,name=title,proto3,oneof" json:"title,omitempty"`                               // cached for display before statuses load
+	AddedAt    string                 `protobuf:"bytes,4,opt,name=added_at,json=addedAt,proto3" json:"added_at,omitempty"`                  // RFC 3339
+	LastSeenAt *string                `protobuf:"bytes,5,opt,name=last_seen_at,json=lastSeenAt,proto3,oneof" json:"last_seen_at,omitempty"` // RFC 3339, last time the user opened the pull request
+	Note       *string                `protobuf:"bytes,6,opt,name=note,proto3,oneof" json:"note,omitempty"`                                 // the user's note
+	// RFC 3339, present once the user finished their review: as of when (FinishQueueItemRequest.as_of). The extension
+	// puts the pull request back to review when something after it needs the user's attention.
+	FinishedAt      *string `protobuf:"bytes,7,opt,name=finished_at,json=finishedAt,proto3,oneof" json:"finished_at,omitempty"`
+	FinishedHeadOid *string `protobuf:"bytes,8,opt,name=finished_head_oid,json=finishedHeadOid,proto3,oneof" json:"finished_head_oid,omitempty"` // the head commit then, if known
+	Version         int32   `protobuf:"varint,9,opt,name=version,proto3" json:"version,omitempty"`                                               // see PatchItemRequest
+	// Its state and statuses on GitHub for the user: JSON (PRState in app/src/lib/status.ts). The server doesn't look
+	// into it. Absent until a browser read the pull request.
+	State         *string `protobuf:"bytes,10,opt,name=state,proto3,oneof" json:"state,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *QueueItem) Reset() {
 	*x = QueueItem{}
-	mi := &file_treehub_v1_api_proto_msgTypes[8]
+	mi := &file_treehub_v1_api_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -492,7 +615,7 @@ func (x *QueueItem) String() string {
 func (*QueueItem) ProtoMessage() {}
 
 func (x *QueueItem) ProtoReflect() protoreflect.Message {
-	mi := &file_treehub_v1_api_proto_msgTypes[8]
+	mi := &file_treehub_v1_api_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -505,7 +628,7 @@ func (x *QueueItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueueItem.ProtoReflect.Descriptor instead.
 func (*QueueItem) Descriptor() ([]byte, []int) {
-	return file_treehub_v1_api_proto_rawDescGZIP(), []int{8}
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *QueueItem) GetRepo() string {
@@ -550,16 +673,46 @@ func (x *QueueItem) GetNote() string {
 	return ""
 }
 
+func (x *QueueItem) GetFinishedAt() string {
+	if x != nil && x.FinishedAt != nil {
+		return *x.FinishedAt
+	}
+	return ""
+}
+
+func (x *QueueItem) GetFinishedHeadOid() string {
+	if x != nil && x.FinishedHeadOid != nil {
+		return *x.FinishedHeadOid
+	}
+	return ""
+}
+
+func (x *QueueItem) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *QueueItem) GetState() string {
+	if x != nil && x.State != nil {
+		return *x.State
+	}
+	return ""
+}
+
 type ListQueueResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Items         []*QueueItem           `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"` // newest first
+	Items         []*QueueItem           `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`                                // newest first
+	Version       int32                  `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`                           // of the queue, to save a pull made from it (SaveQueueUpdatesRequest)
+	CheckedAt     *string                `protobuf:"bytes,3,opt,name=checked_at,json=checkedAt,proto3,oneof" json:"checked_at,omitempty"` // RFC 3339, until when the changes on GitHub are in the states. Absent at first
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListQueueResponse) Reset() {
 	*x = ListQueueResponse{}
-	mi := &file_treehub_v1_api_proto_msgTypes[9]
+	mi := &file_treehub_v1_api_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -571,7 +724,7 @@ func (x *ListQueueResponse) String() string {
 func (*ListQueueResponse) ProtoMessage() {}
 
 func (x *ListQueueResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_treehub_v1_api_proto_msgTypes[9]
+	mi := &file_treehub_v1_api_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -584,7 +737,7 @@ func (x *ListQueueResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListQueueResponse.ProtoReflect.Descriptor instead.
 func (*ListQueueResponse) Descriptor() ([]byte, []int) {
-	return file_treehub_v1_api_proto_rawDescGZIP(), []int{9}
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListQueueResponse) GetItems() []*QueueItem {
@@ -594,19 +747,151 @@ func (x *ListQueueResponse) GetItems() []*QueueItem {
 	return nil
 }
 
-// Body of PUT /api/queue/{owner}/{name}/{number} (queues the pull request) and PATCH (only changes a queued one, else
-// 404), optional. Without a title or a note, the item keeps its own; an empty one removes it.
+func (x *ListQueueResponse) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *ListQueueResponse) GetCheckedAt() string {
+	if x != nil && x.CheckedAt != nil {
+		return *x.CheckedAt
+	}
+	return ""
+}
+
+// Body of POST /api/queue/updates: what a browser read on GitHub since it listed the queue. All of it is saved in one
+// transaction, or nothing if the queue has another version by then: 409 version_conflict, as another browser pulled
+// meanwhile. (The version of the queue, unlike those of its items, only counts pulls.)
+type SaveQueueUpdatesRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Version int32                  `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"` // of ListQueueResponse or SaveQueueUpdatesResponse
+	// At most 20, none if nothing changed. Only their repo, number, state and title (absent: it keeps its own) matter.
+	// Those not queued anymore are left out.
+	Items []*QueueItem `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
+	// RFC 3339, with the last updates of a pull: until when they contain the changes on GitHub. It never goes back.
+	CheckedAt     *string `protobuf:"bytes,3,opt,name=checked_at,json=checkedAt,proto3,oneof" json:"checked_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveQueueUpdatesRequest) Reset() {
+	*x = SaveQueueUpdatesRequest{}
+	mi := &file_treehub_v1_api_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveQueueUpdatesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveQueueUpdatesRequest) ProtoMessage() {}
+
+func (x *SaveQueueUpdatesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveQueueUpdatesRequest.ProtoReflect.Descriptor instead.
+func (*SaveQueueUpdatesRequest) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *SaveQueueUpdatesRequest) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *SaveQueueUpdatesRequest) GetItems() []*QueueItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *SaveQueueUpdatesRequest) GetCheckedAt() string {
+	if x != nil && x.CheckedAt != nil {
+		return *x.CheckedAt
+	}
+	return ""
+}
+
+type SaveQueueUpdatesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Version       int32                  `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"` // the new one
+	CheckedAt     *string                `protobuf:"bytes,2,opt,name=checked_at,json=checkedAt,proto3,oneof" json:"checked_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveQueueUpdatesResponse) Reset() {
+	*x = SaveQueueUpdatesResponse{}
+	mi := &file_treehub_v1_api_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveQueueUpdatesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveQueueUpdatesResponse) ProtoMessage() {}
+
+func (x *SaveQueueUpdatesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveQueueUpdatesResponse.ProtoReflect.Descriptor instead.
+func (*SaveQueueUpdatesResponse) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *SaveQueueUpdatesResponse) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *SaveQueueUpdatesResponse) GetCheckedAt() string {
+	if x != nil && x.CheckedAt != nil {
+		return *x.CheckedAt
+	}
+	return ""
+}
+
+// Body of PUT /api/queue/{owner}/{name}/{number}, optional: the title and the note of a new item. Queueing a pull
+// request again answers the item as it is.
 type PutQueueItemRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Title         *string                `protobuf:"bytes,1,opt,name=title,proto3,oneof" json:"title,omitempty"`
-	Note          *string                `protobuf:"bytes,2,opt,name=note,proto3,oneof" json:"note,omitempty"` // at most 2000 characters
+	Title         *string                `protobuf:"bytes,1,opt,name=title,proto3,oneof" json:"title,omitempty"` // to show until a browser reads the pull request
+	Note          *string                `protobuf:"bytes,2,opt,name=note,proto3,oneof" json:"note,omitempty"`   // at most 2000 characters
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PutQueueItemRequest) Reset() {
 	*x = PutQueueItemRequest{}
-	mi := &file_treehub_v1_api_proto_msgTypes[10]
+	mi := &file_treehub_v1_api_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -618,7 +903,7 @@ func (x *PutQueueItemRequest) String() string {
 func (*PutQueueItemRequest) ProtoMessage() {}
 
 func (x *PutQueueItemRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_treehub_v1_api_proto_msgTypes[10]
+	mi := &file_treehub_v1_api_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -631,7 +916,7 @@ func (x *PutQueueItemRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutQueueItemRequest.ProtoReflect.Descriptor instead.
 func (*PutQueueItemRequest) Descriptor() ([]byte, []int) {
-	return file_treehub_v1_api_proto_rawDescGZIP(), []int{10}
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *PutQueueItemRequest) GetTitle() string {
@@ -644,6 +929,62 @@ func (x *PutQueueItemRequest) GetTitle() string {
 func (x *PutQueueItemRequest) GetNote() string {
 	if x != nil && x.Note != nil {
 		return *x.Note
+	}
+	return ""
+}
+
+// Body of PUT /api/queue/{owner}/{name}/{number}/finished?version=: what the user knew of the pull request when they
+// finished their review. DELETE, with the version too, puts it back to review. Both return the QueueItem.
+type FinishQueueItemRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// RFC 3339, when a browser last read the pull request on GitHub: what it didn't show yet is still new to the user.
+	// Now if it is in the future.
+	AsOf          string  `protobuf:"bytes,1,opt,name=as_of,json=asOf,proto3" json:"as_of,omitempty"`
+	HeadOid       *string `protobuf:"bytes,2,opt,name=head_oid,json=headOid,proto3,oneof" json:"head_oid,omitempty"` // its head commit, as older commits may be pushed later
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FinishQueueItemRequest) Reset() {
+	*x = FinishQueueItemRequest{}
+	mi := &file_treehub_v1_api_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinishQueueItemRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinishQueueItemRequest) ProtoMessage() {}
+
+func (x *FinishQueueItemRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinishQueueItemRequest.ProtoReflect.Descriptor instead.
+func (*FinishQueueItemRequest) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *FinishQueueItemRequest) GetAsOf() string {
+	if x != nil {
+		return x.AsOf
+	}
+	return ""
+}
+
+func (x *FinishQueueItemRequest) GetHeadOid() string {
+	if x != nil && x.HeadOid != nil {
+		return *x.HeadOid
 	}
 	return ""
 }
@@ -665,7 +1006,7 @@ type SearchResult struct {
 
 func (x *SearchResult) Reset() {
 	*x = SearchResult{}
-	mi := &file_treehub_v1_api_proto_msgTypes[11]
+	mi := &file_treehub_v1_api_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -677,7 +1018,7 @@ func (x *SearchResult) String() string {
 func (*SearchResult) ProtoMessage() {}
 
 func (x *SearchResult) ProtoReflect() protoreflect.Message {
-	mi := &file_treehub_v1_api_proto_msgTypes[11]
+	mi := &file_treehub_v1_api_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -690,7 +1031,7 @@ func (x *SearchResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchResult.ProtoReflect.Descriptor instead.
 func (*SearchResult) Descriptor() ([]byte, []int) {
-	return file_treehub_v1_api_proto_rawDescGZIP(), []int{11}
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SearchResult) GetKind() string {
@@ -744,7 +1085,7 @@ type SearchResponse struct {
 
 func (x *SearchResponse) Reset() {
 	*x = SearchResponse{}
-	mi := &file_treehub_v1_api_proto_msgTypes[12]
+	mi := &file_treehub_v1_api_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -756,7 +1097,7 @@ func (x *SearchResponse) String() string {
 func (*SearchResponse) ProtoMessage() {}
 
 func (x *SearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_treehub_v1_api_proto_msgTypes[12]
+	mi := &file_treehub_v1_api_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -769,7 +1110,7 @@ func (x *SearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchResponse.ProtoReflect.Descriptor instead.
 func (*SearchResponse) Descriptor() ([]byte, []int) {
-	return file_treehub_v1_api_proto_rawDescGZIP(), []int{12}
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SearchResponse) GetResults() []*SearchResult {
@@ -780,16 +1121,19 @@ func (x *SearchResponse) GetResults() []*SearchResult {
 }
 
 type ErrorResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Error         string                 `protobuf:"bytes,1,opt,name=error,proto3" json:"error,omitempty"` // machine-readable code, e.g. "login_required"
-	Message       *string                `protobuf:"bytes,2,opt,name=message,proto3,oneof" json:"message,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Error   string                 `protobuf:"bytes,1,opt,name=error,proto3" json:"error,omitempty"` // machine-readable code, e.g. "login_required"
+	Message *string                `protobuf:"bytes,2,opt,name=message,proto3,oneof" json:"message,omitempty"`
+	// With the version_conflict of an item, the item as it is now
+	QueueItem     *QueueItem `protobuf:"bytes,3,opt,name=queue_item,json=queueItem,proto3,oneof" json:"queue_item,omitempty"`
+	Bookmark      *Bookmark  `protobuf:"bytes,4,opt,name=bookmark,proto3,oneof" json:"bookmark,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ErrorResponse) Reset() {
 	*x = ErrorResponse{}
-	mi := &file_treehub_v1_api_proto_msgTypes[13]
+	mi := &file_treehub_v1_api_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -801,7 +1145,7 @@ func (x *ErrorResponse) String() string {
 func (*ErrorResponse) ProtoMessage() {}
 
 func (x *ErrorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_treehub_v1_api_proto_msgTypes[13]
+	mi := &file_treehub_v1_api_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -814,7 +1158,7 @@ func (x *ErrorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ErrorResponse.ProtoReflect.Descriptor instead.
 func (*ErrorResponse) Descriptor() ([]byte, []int) {
-	return file_treehub_v1_api_proto_rawDescGZIP(), []int{13}
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ErrorResponse) GetError() string {
@@ -831,6 +1175,20 @@ func (x *ErrorResponse) GetMessage() string {
 	return ""
 }
 
+func (x *ErrorResponse) GetQueueItem() *QueueItem {
+	if x != nil {
+		return x.QueueItem
+	}
+	return nil
+}
+
+func (x *ErrorResponse) GetBookmark() *Bookmark {
+	if x != nil {
+		return x.Bookmark
+	}
+	return nil
+}
+
 type OkResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
@@ -840,7 +1198,7 @@ type OkResponse struct {
 
 func (x *OkResponse) Reset() {
 	*x = OkResponse{}
-	mi := &file_treehub_v1_api_proto_msgTypes[14]
+	mi := &file_treehub_v1_api_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -852,7 +1210,7 @@ func (x *OkResponse) String() string {
 func (*OkResponse) ProtoMessage() {}
 
 func (x *OkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_treehub_v1_api_proto_msgTypes[14]
+	mi := &file_treehub_v1_api_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -865,7 +1223,7 @@ func (x *OkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OkResponse.ProtoReflect.Descriptor instead.
 func (*OkResponse) Descriptor() ([]byte, []int) {
-	return file_treehub_v1_api_proto_rawDescGZIP(), []int{14}
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *OkResponse) GetOk() bool {
@@ -892,7 +1250,7 @@ type HistoryItem struct {
 
 func (x *HistoryItem) Reset() {
 	*x = HistoryItem{}
-	mi := &file_treehub_v1_api_proto_msgTypes[15]
+	mi := &file_treehub_v1_api_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -904,7 +1262,7 @@ func (x *HistoryItem) String() string {
 func (*HistoryItem) ProtoMessage() {}
 
 func (x *HistoryItem) ProtoReflect() protoreflect.Message {
-	mi := &file_treehub_v1_api_proto_msgTypes[15]
+	mi := &file_treehub_v1_api_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -917,7 +1275,7 @@ func (x *HistoryItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryItem.ProtoReflect.Descriptor instead.
 func (*HistoryItem) Descriptor() ([]byte, []int) {
-	return file_treehub_v1_api_proto_rawDescGZIP(), []int{15}
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *HistoryItem) GetKind() string {
@@ -979,7 +1337,7 @@ type ListHistoryResponse struct {
 
 func (x *ListHistoryResponse) Reset() {
 	*x = ListHistoryResponse{}
-	mi := &file_treehub_v1_api_proto_msgTypes[16]
+	mi := &file_treehub_v1_api_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -991,7 +1349,7 @@ func (x *ListHistoryResponse) String() string {
 func (*ListHistoryResponse) ProtoMessage() {}
 
 func (x *ListHistoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_treehub_v1_api_proto_msgTypes[16]
+	mi := &file_treehub_v1_api_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1004,7 +1362,7 @@ func (x *ListHistoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListHistoryResponse.ProtoReflect.Descriptor instead.
 func (*ListHistoryResponse) Descriptor() ([]byte, []int) {
-	return file_treehub_v1_api_proto_rawDescGZIP(), []int{16}
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListHistoryResponse) GetItems() []*HistoryItem {
@@ -1030,7 +1388,7 @@ type RecordViewRequest struct {
 
 func (x *RecordViewRequest) Reset() {
 	*x = RecordViewRequest{}
-	mi := &file_treehub_v1_api_proto_msgTypes[17]
+	mi := &file_treehub_v1_api_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1042,7 +1400,7 @@ func (x *RecordViewRequest) String() string {
 func (*RecordViewRequest) ProtoMessage() {}
 
 func (x *RecordViewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_treehub_v1_api_proto_msgTypes[17]
+	mi := &file_treehub_v1_api_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1055,7 +1413,7 @@ func (x *RecordViewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordViewRequest.ProtoReflect.Descriptor instead.
 func (*RecordViewRequest) Descriptor() ([]byte, []int) {
-	return file_treehub_v1_api_proto_rawDescGZIP(), []int{17}
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *RecordViewRequest) GetTitle() string {
@@ -1075,7 +1433,7 @@ type RecordViewResponse struct {
 
 func (x *RecordViewResponse) Reset() {
 	*x = RecordViewResponse{}
-	mi := &file_treehub_v1_api_proto_msgTypes[18]
+	mi := &file_treehub_v1_api_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1087,7 +1445,7 @@ func (x *RecordViewResponse) String() string {
 func (*RecordViewResponse) ProtoMessage() {}
 
 func (x *RecordViewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_treehub_v1_api_proto_msgTypes[18]
+	mi := &file_treehub_v1_api_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1100,7 +1458,7 @@ func (x *RecordViewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordViewResponse.ProtoReflect.Descriptor instead.
 func (*RecordViewResponse) Descriptor() ([]byte, []int) {
-	return file_treehub_v1_api_proto_rawDescGZIP(), []int{18}
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *RecordViewResponse) GetItem() *HistoryItem {
@@ -1127,7 +1485,7 @@ type HistorySettings struct {
 
 func (x *HistorySettings) Reset() {
 	*x = HistorySettings{}
-	mi := &file_treehub_v1_api_proto_msgTypes[19]
+	mi := &file_treehub_v1_api_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1139,7 +1497,7 @@ func (x *HistorySettings) String() string {
 func (*HistorySettings) ProtoMessage() {}
 
 func (x *HistorySettings) ProtoReflect() protoreflect.Message {
-	mi := &file_treehub_v1_api_proto_msgTypes[19]
+	mi := &file_treehub_v1_api_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1152,7 +1510,7 @@ func (x *HistorySettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistorySettings.ProtoReflect.Descriptor instead.
 func (*HistorySettings) Descriptor() ([]byte, []int) {
-	return file_treehub_v1_api_proto_rawDescGZIP(), []int{19}
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *HistorySettings) GetRetentionDays() int32 {
@@ -1200,18 +1558,26 @@ const file_treehub_v1_api_proto_rawDesc = "" +
 	"\x18refresh_token_expires_at\x18\x04 \x01(\tH\x02R\x15refreshTokenExpiresAt\x88\x01\x01B\r\n" +
 	"\v_expires_atB\x10\n" +
 	"\x0e_refresh_tokenB\x1b\n" +
-	"\x19_refresh_token_expires_at\"_\n" +
+	"\x19_refresh_token_expires_at\"\xa4\x01\n" +
 	"\bBookmark\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x1d\n" +
 	"\n" +
 	"created_at\x18\x02 \x01(\tR\tcreatedAt\x12\x17\n" +
-	"\x04note\x18\x03 \x01(\tH\x00R\x04note\x88\x01\x01B\a\n" +
-	"\x05_note\"6\n" +
+	"\x04note\x18\x03 \x01(\tH\x00R\x04note\x88\x01\x01\x12\x18\n" +
+	"\aversion\x18\x04 \x01(\x05R\aversion\x12\x1d\n" +
+	"\adetails\x18\x05 \x01(\tH\x01R\adetails\x88\x01\x01B\a\n" +
+	"\x05_noteB\n" +
+	"\n" +
+	"\b_details\"6\n" +
 	"\x12PutBookmarkRequest\x12\x17\n" +
 	"\x04note\x18\x01 \x01(\tH\x00R\x04note\x88\x01\x01B\a\n" +
-	"\x05_note\"K\n" +
+	"\x05_note\"&\n" +
+	"\x10PatchItemRequest\x12\x12\n" +
+	"\x04note\x18\x01 \x01(\tR\x04note\"H\n" +
+	"\x1aSaveBookmarkDetailsRequest\x12*\n" +
+	"\x05items\x18\x01 \x03(\v2\x14.treehub.v1.BookmarkR\x05items\"K\n" +
 	"\x15ListBookmarksResponse\x122\n" +
-	"\tbookmarks\x18\x01 \x03(\v2\x14.treehub.v1.BookmarkR\tbookmarks\"\xd1\x01\n" +
+	"\tbookmarks\x18\x01 \x03(\v2\x14.treehub.v1.BookmarkR\tbookmarks\"\x8d\x03\n" +
 	"\tQueueItem\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x16\n" +
 	"\x06number\x18\x02 \x01(\x05R\x06number\x12\x19\n" +
@@ -1219,17 +1585,45 @@ const file_treehub_v1_api_proto_rawDesc = "" +
 	"\badded_at\x18\x04 \x01(\tR\aaddedAt\x12%\n" +
 	"\flast_seen_at\x18\x05 \x01(\tH\x01R\n" +
 	"lastSeenAt\x88\x01\x01\x12\x17\n" +
-	"\x04note\x18\x06 \x01(\tH\x02R\x04note\x88\x01\x01B\b\n" +
+	"\x04note\x18\x06 \x01(\tH\x02R\x04note\x88\x01\x01\x12$\n" +
+	"\vfinished_at\x18\a \x01(\tH\x03R\n" +
+	"finishedAt\x88\x01\x01\x12/\n" +
+	"\x11finished_head_oid\x18\b \x01(\tH\x04R\x0ffinishedHeadOid\x88\x01\x01\x12\x18\n" +
+	"\aversion\x18\t \x01(\x05R\aversion\x12\x19\n" +
+	"\x05state\x18\n" +
+	" \x01(\tH\x05R\x05state\x88\x01\x01B\b\n" +
 	"\x06_titleB\x0f\n" +
 	"\r_last_seen_atB\a\n" +
-	"\x05_note\"@\n" +
+	"\x05_noteB\x0e\n" +
+	"\f_finished_atB\x14\n" +
+	"\x12_finished_head_oidB\b\n" +
+	"\x06_state\"\x8d\x01\n" +
 	"\x11ListQueueResponse\x12+\n" +
-	"\x05items\x18\x01 \x03(\v2\x15.treehub.v1.QueueItemR\x05items\"\\\n" +
+	"\x05items\x18\x01 \x03(\v2\x15.treehub.v1.QueueItemR\x05items\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x05R\aversion\x12\"\n" +
+	"\n" +
+	"checked_at\x18\x03 \x01(\tH\x00R\tcheckedAt\x88\x01\x01B\r\n" +
+	"\v_checked_at\"\x93\x01\n" +
+	"\x17SaveQueueUpdatesRequest\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\x05R\aversion\x12+\n" +
+	"\x05items\x18\x02 \x03(\v2\x15.treehub.v1.QueueItemR\x05items\x12\"\n" +
+	"\n" +
+	"checked_at\x18\x03 \x01(\tH\x00R\tcheckedAt\x88\x01\x01B\r\n" +
+	"\v_checked_at\"g\n" +
+	"\x18SaveQueueUpdatesResponse\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\x05R\aversion\x12\"\n" +
+	"\n" +
+	"checked_at\x18\x02 \x01(\tH\x00R\tcheckedAt\x88\x01\x01B\r\n" +
+	"\v_checked_at\"\\\n" +
 	"\x13PutQueueItemRequest\x12\x19\n" +
 	"\x05title\x18\x01 \x01(\tH\x00R\x05title\x88\x01\x01\x12\x17\n" +
 	"\x04note\x18\x02 \x01(\tH\x01R\x04note\x88\x01\x01B\b\n" +
 	"\x06_titleB\a\n" +
-	"\x05_note\"\xd6\x01\n" +
+	"\x05_note\"Z\n" +
+	"\x16FinishQueueItemRequest\x12\x13\n" +
+	"\x05as_of\x18\x01 \x01(\tR\x04asOf\x12\x1e\n" +
+	"\bhead_oid\x18\x02 \x01(\tH\x00R\aheadOid\x88\x01\x01B\v\n" +
+	"\t_head_oid\"\xd6\x01\n" +
 	"\fSearchResult\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04repo\x18\x02 \x01(\tR\x04repo\x12\x16\n" +
@@ -1243,12 +1637,17 @@ const file_treehub_v1_api_proto_rawDesc = "" +
 	"\f_title_matchB\r\n" +
 	"\v_note_match\"D\n" +
 	"\x0eSearchResponse\x122\n" +
-	"\aresults\x18\x01 \x03(\v2\x18.treehub.v1.SearchResultR\aresults\"P\n" +
+	"\aresults\x18\x01 \x03(\v2\x18.treehub.v1.SearchResultR\aresults\"\xde\x01\n" +
 	"\rErrorResponse\x12\x14\n" +
 	"\x05error\x18\x01 \x01(\tR\x05error\x12\x1d\n" +
-	"\amessage\x18\x02 \x01(\tH\x00R\amessage\x88\x01\x01B\n" +
+	"\amessage\x18\x02 \x01(\tH\x00R\amessage\x88\x01\x01\x129\n" +
 	"\n" +
-	"\b_message\"\x1c\n" +
+	"queue_item\x18\x03 \x01(\v2\x15.treehub.v1.QueueItemH\x01R\tqueueItem\x88\x01\x01\x125\n" +
+	"\bbookmark\x18\x04 \x01(\v2\x14.treehub.v1.BookmarkH\x02R\bbookmark\x88\x01\x01B\n" +
+	"\n" +
+	"\b_messageB\r\n" +
+	"\v_queue_itemB\v\n" +
+	"\t_bookmark\"\x1c\n" +
 	"\n" +
 	"OkResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\"\xdf\x01\n" +
@@ -1290,41 +1689,50 @@ func file_treehub_v1_api_proto_rawDescGZIP() []byte {
 	return file_treehub_v1_api_proto_rawDescData
 }
 
-var file_treehub_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_treehub_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_treehub_v1_api_proto_goTypes = []any{
-	(*User)(nil),                      // 0: treehub.v1.User
-	(*MeResponse)(nil),                // 1: treehub.v1.MeResponse
-	(*RefreshSessionResponse)(nil),    // 2: treehub.v1.RefreshSessionResponse
-	(*RefreshGitHubTokenRequest)(nil), // 3: treehub.v1.RefreshGitHubTokenRequest
-	(*GitHubToken)(nil),               // 4: treehub.v1.GitHubToken
-	(*Bookmark)(nil),                  // 5: treehub.v1.Bookmark
-	(*PutBookmarkRequest)(nil),        // 6: treehub.v1.PutBookmarkRequest
-	(*ListBookmarksResponse)(nil),     // 7: treehub.v1.ListBookmarksResponse
-	(*QueueItem)(nil),                 // 8: treehub.v1.QueueItem
-	(*ListQueueResponse)(nil),         // 9: treehub.v1.ListQueueResponse
-	(*PutQueueItemRequest)(nil),       // 10: treehub.v1.PutQueueItemRequest
-	(*SearchResult)(nil),              // 11: treehub.v1.SearchResult
-	(*SearchResponse)(nil),            // 12: treehub.v1.SearchResponse
-	(*ErrorResponse)(nil),             // 13: treehub.v1.ErrorResponse
-	(*OkResponse)(nil),                // 14: treehub.v1.OkResponse
-	(*HistoryItem)(nil),               // 15: treehub.v1.HistoryItem
-	(*ListHistoryResponse)(nil),       // 16: treehub.v1.ListHistoryResponse
-	(*RecordViewRequest)(nil),         // 17: treehub.v1.RecordViewRequest
-	(*RecordViewResponse)(nil),        // 18: treehub.v1.RecordViewResponse
-	(*HistorySettings)(nil),           // 19: treehub.v1.HistorySettings
+	(*User)(nil),                       // 0: treehub.v1.User
+	(*MeResponse)(nil),                 // 1: treehub.v1.MeResponse
+	(*RefreshSessionResponse)(nil),     // 2: treehub.v1.RefreshSessionResponse
+	(*RefreshGitHubTokenRequest)(nil),  // 3: treehub.v1.RefreshGitHubTokenRequest
+	(*GitHubToken)(nil),                // 4: treehub.v1.GitHubToken
+	(*Bookmark)(nil),                   // 5: treehub.v1.Bookmark
+	(*PutBookmarkRequest)(nil),         // 6: treehub.v1.PutBookmarkRequest
+	(*PatchItemRequest)(nil),           // 7: treehub.v1.PatchItemRequest
+	(*SaveBookmarkDetailsRequest)(nil), // 8: treehub.v1.SaveBookmarkDetailsRequest
+	(*ListBookmarksResponse)(nil),      // 9: treehub.v1.ListBookmarksResponse
+	(*QueueItem)(nil),                  // 10: treehub.v1.QueueItem
+	(*ListQueueResponse)(nil),          // 11: treehub.v1.ListQueueResponse
+	(*SaveQueueUpdatesRequest)(nil),    // 12: treehub.v1.SaveQueueUpdatesRequest
+	(*SaveQueueUpdatesResponse)(nil),   // 13: treehub.v1.SaveQueueUpdatesResponse
+	(*PutQueueItemRequest)(nil),        // 14: treehub.v1.PutQueueItemRequest
+	(*FinishQueueItemRequest)(nil),     // 15: treehub.v1.FinishQueueItemRequest
+	(*SearchResult)(nil),               // 16: treehub.v1.SearchResult
+	(*SearchResponse)(nil),             // 17: treehub.v1.SearchResponse
+	(*ErrorResponse)(nil),              // 18: treehub.v1.ErrorResponse
+	(*OkResponse)(nil),                 // 19: treehub.v1.OkResponse
+	(*HistoryItem)(nil),                // 20: treehub.v1.HistoryItem
+	(*ListHistoryResponse)(nil),        // 21: treehub.v1.ListHistoryResponse
+	(*RecordViewRequest)(nil),          // 22: treehub.v1.RecordViewRequest
+	(*RecordViewResponse)(nil),         // 23: treehub.v1.RecordViewResponse
+	(*HistorySettings)(nil),            // 24: treehub.v1.HistorySettings
 }
 var file_treehub_v1_api_proto_depIdxs = []int32{
 	0,  // 0: treehub.v1.MeResponse.user:type_name -> treehub.v1.User
-	5,  // 1: treehub.v1.ListBookmarksResponse.bookmarks:type_name -> treehub.v1.Bookmark
-	8,  // 2: treehub.v1.ListQueueResponse.items:type_name -> treehub.v1.QueueItem
-	11, // 3: treehub.v1.SearchResponse.results:type_name -> treehub.v1.SearchResult
-	15, // 4: treehub.v1.ListHistoryResponse.items:type_name -> treehub.v1.HistoryItem
-	15, // 5: treehub.v1.RecordViewResponse.item:type_name -> treehub.v1.HistoryItem
-	6,  // [6:6] is the sub-list for method output_type
-	6,  // [6:6] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	5,  // 1: treehub.v1.SaveBookmarkDetailsRequest.items:type_name -> treehub.v1.Bookmark
+	5,  // 2: treehub.v1.ListBookmarksResponse.bookmarks:type_name -> treehub.v1.Bookmark
+	10, // 3: treehub.v1.ListQueueResponse.items:type_name -> treehub.v1.QueueItem
+	10, // 4: treehub.v1.SaveQueueUpdatesRequest.items:type_name -> treehub.v1.QueueItem
+	16, // 5: treehub.v1.SearchResponse.results:type_name -> treehub.v1.SearchResult
+	10, // 6: treehub.v1.ErrorResponse.queue_item:type_name -> treehub.v1.QueueItem
+	5,  // 7: treehub.v1.ErrorResponse.bookmark:type_name -> treehub.v1.Bookmark
+	20, // 8: treehub.v1.ListHistoryResponse.items:type_name -> treehub.v1.HistoryItem
+	20, // 9: treehub.v1.RecordViewResponse.item:type_name -> treehub.v1.HistoryItem
+	10, // [10:10] is the sub-list for method output_type
+	10, // [10:10] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_treehub_v1_api_proto_init() }
@@ -1336,21 +1744,25 @@ func file_treehub_v1_api_proto_init() {
 	file_treehub_v1_api_proto_msgTypes[4].OneofWrappers = []any{}
 	file_treehub_v1_api_proto_msgTypes[5].OneofWrappers = []any{}
 	file_treehub_v1_api_proto_msgTypes[6].OneofWrappers = []any{}
-	file_treehub_v1_api_proto_msgTypes[8].OneofWrappers = []any{}
 	file_treehub_v1_api_proto_msgTypes[10].OneofWrappers = []any{}
 	file_treehub_v1_api_proto_msgTypes[11].OneofWrappers = []any{}
+	file_treehub_v1_api_proto_msgTypes[12].OneofWrappers = []any{}
 	file_treehub_v1_api_proto_msgTypes[13].OneofWrappers = []any{}
+	file_treehub_v1_api_proto_msgTypes[14].OneofWrappers = []any{}
 	file_treehub_v1_api_proto_msgTypes[15].OneofWrappers = []any{}
 	file_treehub_v1_api_proto_msgTypes[16].OneofWrappers = []any{}
-	file_treehub_v1_api_proto_msgTypes[17].OneofWrappers = []any{}
 	file_treehub_v1_api_proto_msgTypes[18].OneofWrappers = []any{}
+	file_treehub_v1_api_proto_msgTypes[20].OneofWrappers = []any{}
+	file_treehub_v1_api_proto_msgTypes[21].OneofWrappers = []any{}
+	file_treehub_v1_api_proto_msgTypes[22].OneofWrappers = []any{}
+	file_treehub_v1_api_proto_msgTypes[23].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_treehub_v1_api_proto_rawDesc), len(file_treehub_v1_api_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   20,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

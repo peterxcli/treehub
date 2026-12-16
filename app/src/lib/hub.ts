@@ -1,8 +1,11 @@
 // What the background worker does for bookmarks and the review queue. The worker is the only writer of the
-// shared state (lib/storage.ts): it calls the backend and GitHub, then saves the result so every open page updates.
-// Toggles are optimistic: the state changes at once and is reverted if the backend refuses the change.
+// shared state (lib/storage.ts), a copy of what the backend keeps, which every open page shows.
+// - The queue follows GitHub like a replica follows a log: each pull reads what changed since the last one of any
+//   browser, then saves it on the backend together with how far it read (see pull).
+// - Changes of the user are optimistic: the copy changes at once, and is put right if the backend refuses. They are
+//   made again when another browser changed the item meanwhile (see changeItem).
 import * as api from './api.ts';
-import {ApiError} from './api.ts';
+import {ApiError, ConflictError} from './api.ts';
 import {signIn as authorize} from './auth.ts';
 import {
   explainCredentialProblem,
@@ -14,8 +17,17 @@ import {
   type CredentialProblem,
   type ResponseInfo
 } from './credentials.ts';
-import {GitHubError, fetchQueueStates, fetchRepos, fetchViewerActivity} from './github.ts';
-import {needsAttention, prKey, type PRRef, type PRState} from './status.ts';
+import {GitHubError, chunk, fetchLog, fetchPullRequests, fetchRepos, fetchViewerActivity} from './github.ts';
+import {
+  knownOf,
+  needsAttention,
+  needsReviewAgain,
+  prKey,
+  shouldRead,
+  stateToSave,
+  type FinishedRef,
+  type PRRef
+} from './status.ts';
 import {
   KEYS,
   load,
@@ -28,6 +40,8 @@ import {
   type HistorySettings,
   type Hub,
   type QueueEntry,
+  type RefreshFailure,
+  type RepoDetails,
   type TokenSeen
 } from './storage.ts';
 
@@ -40,8 +54,10 @@ const VIEW_THROTTLE_MS = 60 * 1000;
 const PAUSED_RECHECK_MS = 30 * 60 * 1000;
 // Visiting a pull request again within this time does not record another visit.
 const SEEN_THROTTLE_MS = 30 * 1000;
-// Characters of a pull request title the server keeps
-const MAX_TITLE_LENGTH = 300;
+// GitHub's search may find a change only some time after it: each pull goes back this much further
+const SEARCH_LAG_MS = 10 * 60 * 1000;
+// A change gives up once other browsers changed the item this many times meanwhile
+const MAX_CONFLICTS = 5;
 
 const now = () => new Date().toISOString();
 const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -195,7 +211,7 @@ async function backend<T>(request: Promise<T>): Promise<T> {
 }
 
 async function clearAccount(problem: CredentialProblem | null = null): Promise<void> {
-  await exclusive(() => save({auth: null, hub: null, statuses: null, repos: null, signinProblem: problem}));
+  await exclusive(() => save({auth: null, hub: null, refreshFailure: null, signinProblem: problem}));
   await updateBadge();
 }
 
@@ -257,9 +273,67 @@ async function updateHub(auth: Auth, change: (hub: Hub) => Hub): Promise<void> {
     if (!sameLogin(current, auth.account.login)) return;
     const base = hub && hub.login === auth.account.login
       ? hub
-      : {login: auth.account.login, bookmarks: [], queue: [], syncedAt: ''};
+      : {login: auth.account.login, bookmarks: [], queue: [], queueVersion: 0};
     await save({hub: change(base)});
   });
+  await updateBadge();
+}
+
+type Item = BookmarkEntry | QueueEntry;
+
+const numberOf = (item: object) => ('number' in item && (item.number as number)) || 0;
+const itemKey = (item: {repo: string; number?: number}) => `${item.repo.toLowerCase()}#${numberOf(item)}`;
+
+/** Puts items in the copy as they are now, unless it has a later version of them already, or not anymore. */
+function showItems(auth: Auth, items: Item[]): Promise<void> {
+  const byKey = new Map(items.map((item) => [itemKey(item), item]));
+  const bookmark = (shown: BookmarkEntry): BookmarkEntry => {
+    const item = byKey.get(itemKey(shown)) as BookmarkEntry | undefined;
+    if (!item || item.version < shown.version) return shown;
+    return isLater(shown.details, item.details) ? {...item, details: shown.details} : item;
+  };
+  const queued = (shown: QueueEntry): QueueEntry => {
+    const item = byKey.get(itemKey(shown)) as QueueEntry | undefined;
+    if (!item || item.version < shown.version) return shown;
+    // Pulled meanwhile
+    return isLater(shown.state, item.state) ? {...item, state: shown.state, title: shown.title} : item;
+  };
+  return updateHub(auth, (h) => ({...h, bookmarks: h.bookmarks.map(bookmark), queue: h.queue.map(queued)}));
+}
+
+interface Read {
+  fetchedAt: string;
+}
+
+/** Whether `a` was read on GitHub after `b`. */
+const isLater = (a?: Read, b?: Read) => !!a && (!b || Date.parse(a.fetchedAt) > Date.parse(b.fetchedAt));
+
+/**
+ * Changes an item on the backend, showing it as `changed` meanwhile. `change` makes the request from the item it is
+ * given, with its version: the one shown at first, then, each time another browser changed the item meanwhile, the item
+ * as it is now. So it decides again whether and what to change, and returns null when there is nothing left to.
+ */
+async function changeItem<T extends Item>(auth: Auth, item: T, changed: T, change: (current: T) => Promise<T> | null): Promise<void> {
+  let current = item;
+  await showItems(auth, [changed]);
+  try {
+    for (let conflicts = 0; ; conflicts++) {
+      try {
+        const request = change(current);
+        if (request) current = await backend(request);
+        break;
+      } catch (err) {
+        if (!(err instanceof ConflictError && err.current) || conflicts >= MAX_CONFLICTS) throw err;
+        current = err.current as T;
+      }
+    }
+    await showItems(auth, [current]);
+  } catch (err) {
+    await showItems(auth, [current]);
+    // Perhaps removed in another browser, or shown as changed with what was read of it meanwhile
+    void sync().catch(() => undefined);
+    throw err;
+  }
 }
 
 // ---------- Account ----------
@@ -272,11 +346,11 @@ export async function signIn(devLogin?: string): Promise<Account> {
     await save(
       sameLogin(previous, auth.account.login)
         ? {auth, signinProblem: null}
-        : {auth, hub: null, statuses: null, repos: null, signinProblem: null}
+        : {auth, hub: null, refreshFailure: null, signinProblem: null}
     );
   });
   await sync();
-  void refreshStatuses();
+  pullSoon();
   return auth.account;
 }
 
@@ -299,91 +373,94 @@ export async function deleteAccount(): Promise<void> {
   await clearAccount();
 }
 
-/** Downloads the bookmarks and the queue, e.g. to pick up changes made in another browser. */
+/** Downloads the bookmarks and the queue, with all that the pages show of them, e.g. what another browser changed. */
 export async function sync(): Promise<void> {
   const auth = await requireAuth();
   const version = hubVersion;
-  const [bookmarks, queue] = await backend(Promise.all([api.listBookmarks(auth.session), api.listQueue(auth.session)]));
+  const [bookmarks, {queue, version: queueVersion, checkedAt}] = await backend(
+    Promise.all([api.listBookmarks(auth.session), api.listQueue(auth.session)])
+  );
   await exclusive(async () => {
     const {auth: current} = await load();
     // A toggle made meanwhile is newer than this listing; the next sync picks up both
     if (version !== hubVersion || !sameLogin(current, auth.account.login)) return;
-    await save({hub: {login: auth.account.login, bookmarks, queue, syncedAt: now()}});
+    await save({hub: {login: auth.account.login, bookmarks, queue, queueVersion, checkedAt}});
   });
+  await updateBadge();
 }
 
 // ---------- Bookmarks ----------
 
-/** Bookmarks a repository or removes the bookmark. A note, when bookmarking, replaces its note ('' removes it). */
+/** Bookmarks a repository or removes the bookmark. A note, when bookmarking, becomes its note. */
 export async function setBookmark(repo: string, on: boolean, note?: string): Promise<void> {
   const auth = await requireAuth();
   const {hub} = await load();
-  const previous = hub && hub.bookmarks.find((b) => sameRepo(b.repo, repo));
-  const without = (bookmarks: BookmarkEntry[]) => bookmarks.filter((b) => !sameRepo(b.repo, repo));
-  const withNote = (b: BookmarkEntry) => (note === undefined ? b : {...b, note: note.trim() || undefined});
-  // An existing bookmark stays in its place (they're listed by creation)
-  const restore = (bookmarks: BookmarkEntry[]) =>
-    previous ? bookmarks.map((b) => (sameRepo(b.repo, repo) ? previous : b)) : without(bookmarks);
+  const known = hub && hub.bookmarks.find((b) => sameRepo(b.repo, repo));
+  const text = (note || '').trim();
+  const remove = () => updateHub(auth, (h) => ({...h, bookmarks: h.bookmarks.filter((b) => !sameRepo(b.repo, repo))}));
+  const add = (bookmark: BookmarkEntry) =>
+    updateHub(auth, (h) =>
+      h.bookmarks.some((b) => sameRepo(b.repo, repo)) ? h : {...h, bookmarks: [bookmark, ...h.bookmarks]}
+    );
 
-  await updateHub(auth, (h) => ({
-    ...h,
-    bookmarks: on
-      ? previous
-        ? h.bookmarks.map((b) => (sameRepo(b.repo, repo) ? withNote(b) : b))
-        : [withNote({repo, createdAt: now()}), ...without(h.bookmarks)]
-      : without(h.bookmarks)
-  }));
-  try {
-    if (on) {
-      const entry = await backend(api.putBookmark(auth.session, repo, note));
-      await updateHub(auth, (h) => ({...h, bookmarks: h.bookmarks.map((b) => (sameRepo(b.repo, repo) ? entry : b))}));
-    } else {
+  if (!on) {
+    await remove();
+    try {
       await backend(api.deleteBookmark(auth.session, repo));
+    } catch (err) {
+      if (known) await add(known);
+      throw err;
     }
+    return;
+  }
+
+  await add({repo, createdAt: now(), note: text || undefined, version: 0});
+  let bookmark: BookmarkEntry;
+  try {
+    bookmark = await backend(api.putBookmark(auth.session, repo, text || undefined));
   } catch (err) {
-    await updateHub(auth, (h) => ({
-      ...h,
-      bookmarks: previous && !h.bookmarks.some((b) => sameRepo(b.repo, repo)) ? [previous, ...h.bookmarks] : restore(h.bookmarks)
-    }));
+    if (!known) await remove();
     throw err;
   }
+  await showItems(auth, [bookmark]);
+  // Bookmarked already, perhaps in another browser: it kept its note
+  if (text) await setNote({repo}, text, '');
 }
 
-/** Fetches GitHub details of the bookmarked repositories that have none or old ones. */
+/** Reads on GitHub the details of the bookmarked repositories that have none or old ones, and saves them. */
 export async function refreshRepos(force = false): Promise<void> {
-  const {auth, hub, repos} = await load();
+  const {auth, hub} = await load();
   if (!auth || !hub) return;
   const token = await githubToken(auth);
   if (!token) return;
 
-  const cache = (repos && repos.repos) || {};
-  const due = hub.bookmarks
-    .map((b) => b.repo)
-    .filter((repo) => {
-      const meta = cache[repo.toLowerCase()];
-      return force || !meta || Date.now() - Date.parse(meta.fetchedAt) > REPO_TTL_MS;
-    });
+  const due = hub.bookmarks.filter(
+    ({details}) => force || !details || Date.now() - Date.parse(details.fetchedAt) > REPO_TTL_MS
+  );
   if (!due.length) return;
 
-  const fetched = await fetchRepos(token, due);
-  await exclusive(async () => {
-    const {auth: current, hub: latest, repos: stored} = await load();
-    if (!sameLogin(current, auth.account.login)) return;
-    const bookmarked = new Set(((latest && latest.bookmarks) || []).map((b) => b.repo.toLowerCase()));
-    const merged = {...((stored && stored.repos) || {}), ...fetched};
-    for (const key of Object.keys(merged)) {
-      if (!bookmarked.has(key)) delete merged[key];
-    }
-    await save({repos: {repos: merged}});
+  const fetched = await fetchRepos(token, due.map((b) => b.repo));
+  const read = due.flatMap(({repo, details}) => {
+    const latest = fetched[repo.toLowerCase()];
+    if (!latest) return [];
+    return [{repo, details: latest.error && details ? {...details, error: latest.error, fetchedAt: latest.fetchedAt} : latest}];
   });
+  for (const batch of chunk(read, api.SAVE_BATCH_SIZE)) {
+    await backend(api.saveBookmarkDetails(auth.session, batch));
+    const byRepo = new Map<string, RepoDetails>(batch.map(({repo, details}) => [repo.toLowerCase(), details]));
+    await updateHub(auth, (h) => ({
+      ...h,
+      bookmarks: h.bookmarks.map((b) => {
+        const details = byRepo.get(b.repo.toLowerCase());
+        return isLater(details, b.details) ? {...b, details} : b;
+      })
+    }));
+  }
 }
 
 // ---------- Review queue ----------
 
-/**
- * Queues a pull request or removes it from the queue. When queueing, a title or a note replace its own ('' removes
- * the note).
- */
+/** Queues a pull request, to review, or removes it from the queue. A note, when queueing, becomes its note. */
 export async function setQueued(
   ref: PRRef,
   on: boolean,
@@ -392,43 +469,78 @@ export async function setQueued(
   const auth = await requireAuth();
   const key = prKey(ref);
   const {hub} = await load();
-  const previous = hub && hub.queue.find((e) => prKey(e) === key);
-  const without = (queue: QueueEntry[]) => queue.filter((e) => prKey(e) !== key);
-  const title = options.title || (previous && previous.title);
-  const note = options.note === undefined ? previous && previous.note : options.note.trim() || undefined;
+  const known = hub && hub.queue.find((e) => prKey(e) === key);
+  const text = (options.note || '').trim();
+  const remove = () => updateHub(auth, (h) => ({...h, queue: h.queue.filter((e) => prKey(e) !== key)}));
+  const add = (entry: QueueEntry) =>
+    updateHub(auth, (h) => (h.queue.some((e) => prKey(e) === key) ? h : {...h, queue: [entry, ...h.queue]}));
 
-  await updateHub(auth, (h) => ({
-    ...h,
-    queue: on
-      ? previous
-        ? h.queue.map((e) => (prKey(e) === key ? {...e, title, note} : e))
-        : [{repo: ref.repo, number: ref.number, title, note, addedAt: now()}, ...without(h.queue)]
-      : without(h.queue)
-  }));
-  try {
-    if (on) {
-      let entry = await backend(api.putQueueItem(auth.session, ref, options.title, options.note));
-      // Queued while looking at it
-      if (options.seen) entry = await backend(api.markSeen(auth.session, ref));
-      await updateHub(auth, (h) => ({...h, queue: h.queue.map((e) => (prKey(e) === key ? entry : e))}));
-    } else {
+  if (!on) {
+    await remove();
+    try {
       await backend(api.deleteQueueItem(auth.session, ref));
+    } catch (err) {
+      if (known) await add(known);
+      throw err;
     }
-  } catch (err) {
-    // Back as it was, in its place
-    await updateHub(auth, (h) => ({
-      ...h,
-      queue: previous
-        ? h.queue.some((e) => prKey(e) === key)
-          ? h.queue.map((e) => (prKey(e) === key ? previous : e))
-          : [previous, ...h.queue]
-        : without(h.queue)
-    }));
-    throw err;
+    return;
   }
 
-  if (on) void refreshStatuses([ref]);
-  else await forgetStates(auth, [key]);
+  await add({repo: ref.repo, number: ref.number, title: options.title, note: text || undefined, addedAt: now(), version: 0});
+  let entry: QueueEntry;
+  try {
+    entry = await backend(api.putQueueItem(auth.session, ref, options.title, text || undefined));
+  } catch (err) {
+    if (!known) await remove();
+    throw err;
+  }
+  await showItems(auth, [entry]);
+  // Queued while looking at it
+  if (options.seen) await showItems(auth, [await backend(api.markSeen(auth.session, ref))]);
+  if (entry.finishedAt) await setFinished(ref, false);
+  else pullSoon([ref]);
+  // Queued already, perhaps in another browser: it kept its note
+  if (text) await setNote(ref, text, '');
+}
+
+const unfinished = (entry: QueueEntry): QueueEntry => ({...entry, finishedAt: undefined, finishedHeadOid: undefined});
+
+/**
+ * Marks a queued pull request as finished, or puts it back to review. Finished ones are only followed for what needs
+ * the user again, which puts them back (see putBackFinished).
+ */
+export async function setFinished(ref: FinishedRef, finished: boolean): Promise<void> {
+  const auth = await requireAuth();
+  const {hub} = await load();
+  const entry = hub && hub.queue.find((e) => prKey(e) === prKey(ref));
+  if (!entry) throw new Error(`${ref.repo}#${ref.number} is not in your review queue anymore.`);
+
+  if (finished) {
+    // What the pages showed, also when made again: the user doesn't know of what another browser found meanwhile
+    const {asOf, headOid} = ref.asOf ? ref : knownOf(entry, now());
+    await changeItem(auth, entry, {...entry, finishedAt: asOf, finishedHeadOid: headOid}, (current) =>
+      api.finishQueueItem(auth.session, {repo: ref.repo, number: ref.number, asOf, headOid}, current.version)
+    );
+    await putBackFinished(auth);
+  } else {
+    await changeItem(auth, entry, unfinished(entry), (current) =>
+      current.finishedAt ? api.unfinishQueueItem(auth.session, ref, current.version) : null
+    );
+    // What was read of it may be old
+    pullSoon([ref]);
+  }
+}
+
+/** Puts back to review the finished pull requests in which something new needs the user's attention. */
+async function putBackFinished(auth: Auth): Promise<void> {
+  const {auth: current, hub} = await load();
+  if (!hub || !sameLogin(current, auth.account.login)) return;
+  for (const entry of hub.queue.filter(needsReviewAgain)) {
+    // Unless the user finished it again in another browser, knowing that
+    await changeItem(auth, entry, unfinished(entry), (latest) =>
+      needsReviewAgain(latest) ? api.unfinishQueueItem(auth.session, latest, latest.version) : null
+    );
+  }
 }
 
 /** A bookmark (no number) or a queued pull request. */
@@ -437,20 +549,31 @@ export interface NoteTarget {
   number?: number;
 }
 
-/** Replaces the note of a bookmark or a queued pull request ('' removes it). */
-export async function setNote(target: NoteTarget, note: string): Promise<void> {
+/**
+ * Replaces the note of a bookmark or a queued pull request ('' removes it). `was` is the note the user changed: if
+ * another browser wrote something else meanwhile, the user decides what to do rather than lose it.
+ */
+export async function setNote({repo, number}: NoteTarget, note: string, was?: string): Promise<void> {
+  const auth = await requireAuth();
   const {hub} = await load();
-  if (target.number === undefined) {
-    if (!(hub && hub.bookmarks.some((b) => sameRepo(b.repo, target.repo)))) {
-      throw new Error(`${target.repo} is not bookmarked anymore.`);
+  const text = note.trim();
+  const item: Item | undefined =
+    hub && (number === undefined ? hub.bookmarks.find((b) => sameRepo(b.repo, repo)) : hub.queue.find((e) => prKey(e) === prKey({repo, number})));
+  if (!item) {
+    throw new Error(number === undefined ? `${repo} is not bookmarked anymore.` : `${repo}#${number} is not in your review queue anymore.`);
+  }
+  const base = (was === undefined ? item.note || '' : was).trim();
+  await changeItem<Item>(auth, item, {...item, note: text || undefined}, (current) => {
+    const theirs = current.note || '';
+    if (theirs === text) return null;
+    if (theirs !== base) {
+      const change = theirs ? `It is now “${theirs}”.` : 'It was removed.';
+      throw new Error(`This note was changed in another tab or browser meanwhile. ${change} Save again to replace it with yours.`);
     }
-    return setBookmark(target.repo, true, note);
-  }
-  const ref = {repo: target.repo, number: target.number};
-  if (!(hub && hub.queue.some((e) => prKey(e) === prKey(ref)))) {
-    throw new Error(`${ref.repo}#${ref.number} is not in your review queue anymore.`);
-  }
-  return setQueued(ref, true, {note});
+    return 'number' in current
+      ? api.setQueueItemNote(auth.session, current, current.version, text)
+      : api.setBookmarkNote(auth.session, current.repo, current.version, text);
+  });
 }
 
 /**
@@ -493,127 +616,134 @@ export async function markSeen(ref: PRRef, force = false): Promise<void> {
   if (!force && entry.lastSeenAt && Date.now() - Date.parse(entry.lastSeenAt) < SEEN_THROTTLE_MS) return;
 
   try {
-    const updated = await backend(api.markSeen(auth.session, ref));
-    await updateHub(auth, (h) => ({...h, queue: h.queue.map((e) => (prKey(e) === key ? updated : e))}));
+    // The latest visit counts, whatever another browser changed
+    await showItems(auth, [await backend(api.markSeen(auth.session, ref))]);
   } catch (err) {
     // Removed in another browser
-    if (err instanceof ApiError && err.status === 404) {
-      await updateHub(auth, (h) => ({...h, queue: h.queue.filter((e) => prKey(e) !== key)}));
-      await forgetStates(auth, [key]);
-      return;
-    }
+    if (err instanceof ApiError && err.status === 404) return sync();
     throw err;
   }
-  void refreshStatuses([ref]);
+  pullSoon([ref]);
 }
 
-async function forgetStates(auth: Auth, keys: string[]): Promise<void> {
-  await exclusive(async () => {
-    const {statuses} = await load();
-    if (!statuses || statuses.login !== auth.account.login) return;
-    const states = {...statuses.states};
-    for (const key of keys) delete states[key];
-    await save({statuses: {...statuses, states}});
-  });
-  await updateBadge();
+export interface PullOptions {
+  /** Only reads these again, without reading GitHub's log. */
+  refs?: PRRef[];
+  /** Only takes over the last pull of another browser if it is more recent than this. */
+  ifOlderThanMs?: number;
 }
 
-let fullRefresh: Promise<void> | null = null;
+// Pulls run one at a time, each from where the one before got to
+let pulls: Promise<unknown> = Promise.resolve();
 
-/** Fetches the queued pull requests from GitHub and recomputes their statuses (all, or only `refs`). */
-export function refreshStatuses(refs?: PRRef[]): Promise<void> {
-  if (refs) return runRefresh(refs);
-  if (!fullRefresh) fullRefresh = runRefresh().finally(() => (fullRefresh = null));
-  return fullRefresh;
+/**
+ * Brings the queue up to date with GitHub:
+ * 1. takes over the states of the pull requests, and how far GitHub's log was read, from the backend;
+ * 2. reads the log from there, and the pull requests that may have changed;
+ * 3. saves their new states and the new position on the backend, all at once. Without changes, only the position.
+ * If another browser saved a pull between 1 and 3, the backend refuses this one. It isn't made again: the copy takes
+ * over what the other browser saved, and the next pull goes on from there.
+ */
+export function pull(options: PullOptions = {}): Promise<void> {
+  const run = pulls.then(() => runPull(options));
+  pulls = run.catch(() => undefined);
+  return run;
 }
 
-async function runRefresh(refs?: PRRef[]): Promise<void> {
+/** Pulls without making the user wait for it. */
+function pullSoon(refs?: PRRef[]): void {
+  pull({refs}).catch((err) => console.warn('[TreeHub] pull failed:', err));
+}
+
+async function runPull({refs, ifOlderThanMs}: PullOptions): Promise<void> {
+  if (!(await load()).auth) return;
+  await sync();
+  const startedAt = now();
   const {auth, hub} = await load();
   if (!auth || !hub) return;
-  const login = auth.account.login;
-  const keys = refs && new Set(refs.map(prKey));
-  const entries = keys ? hub.queue.filter((e) => keys.has(prKey(e))) : hub.queue;
 
-  let states: Record<string, PRState> = {};
-  let error: string | undefined;
-  let problem: CredentialProblem | undefined;
-  let fetched = false;
-  const token = await githubToken(auth);
+  const isRecent =
+    ifOlderThanMs !== undefined && !!hub.checkedAt && Date.now() - Date.parse(hub.checkedAt) < ifOlderThanMs;
+  let some: QueueEntry[] | undefined;
+  if (refs) {
+    const keys = new Set(refs.map(prKey));
+    some = hub.queue.filter((entry) => keys.has(prKey(entry)));
+  } else if (isRecent) {
+    some = hub.queue.filter((entry) => !entry.state);
+  }
+  if (some && !some.length) return;
+
+  const {login} = auth.account;
   const source = auth.githubToken ? 'signin' : 'settings';
-  if (!token) {
-    error = 'TreeHub has no GitHub token to read pull requests with. Please sign in again.';
-  } else if (entries.length) {
-    try {
-      states = await fetchQueueStates(token, entries, login);
-      fetched = true;
-      void recordTokenAccepted(source);
-    } catch (err) {
-      error = err instanceof Error ? err.message : String(err);
+  let failure: RefreshFailure | null = null;
+  try {
+    const token = await githubToken(auth);
+    if (!token) throw new Error('TreeHub has no GitHub token to read pull requests with. Please sign in again.');
+    const due = some || (await findDue(token, hub));
+    const reads = await fetchPullRequests(token, due, login);
+    if (hub.queue.length) void recordTokenAccepted(source);
+    const updates = due.flatMap((entry) => {
+      const read = reads.get(prKey(entry));
+      const update = read && stateToSave(entry, read);
+      return update ? [{repo: entry.repo, number: entry.number, ...update}] : [];
+    });
+    // What changes from now on is for the next pull
+    await saveUpdates(auth, hub, updates, some ? undefined : startedAt);
+  } catch (err) {
+    if (err instanceof ConflictError) {
+      await sync().catch(() => undefined);
+    } else {
+      failure = {login, error: err instanceof Error ? err.message : String(err)};
       if (err instanceof GitHubError && err.response && (err.status === 401 || err.status === 403)) {
         const response = {service: 'github' as const, status: err.status, label: 'Refreshing your review queue', ...err.response};
-        problem = explainCredentialProblem(response, await credentialFor(source)) || undefined;
-        if (problem) error = problem.title;
+        failure.problem = explainCredentialProblem(response, await credentialFor(source)) || undefined;
+        if (failure.problem) failure.error = failure.problem.title;
       }
     }
   }
 
   await exclusive(async () => {
-    const {auth: current, hub: latest, statuses} = await load();
-    if (!sameLogin(current, login)) return;
-    const previous = statuses && statuses.login === login ? statuses : undefined;
-    // Keeps the states of pull requests queued after this refresh started (refreshed on their own)
-    const merged: Record<string, PRState> = {...(previous && previous.states), ...states};
-    const queued = new Set(((latest && latest.queue) || []).map(prKey));
-    for (const key of Object.keys(merged)) {
-      if (!queued.has(key)) delete merged[key];
-    }
-    // A successful fetch settles earlier failures
-    const settled = fetched || !previous;
-    await save({
-      statuses: {
-        login,
-        states: merged,
-        refreshedAt: keys || error ? previous && previous.refreshedAt : now(),
-        error: error || (settled ? undefined : previous.error),
-        problem: problem || (error || settled ? undefined : previous.problem)
-      }
-    });
+    if (sameLogin((await load()).auth, login)) await save({refreshFailure: failure});
   });
   await updateBadge();
-  if (fetched) void saveTitles(auth, states);
+  // If it fails, the next pull tries again: the states stay
+  await putBackFinished(auth).catch((err) => console.warn('[TreeHub] putting back finished pull requests failed:', err));
 }
 
-/** A title as the server keeps it (normalizeTitle in server/internal/api/validate.go). */
-function storedTitle(title: string): string {
-  const chars = Array.from(title.trim());
-  return chars.length > MAX_TITLE_LENGTH ? chars.slice(0, MAX_TITLE_LENGTH).join('').trim() : title.trim();
+/** The pull requests that may have changed since the last pull, going by GitHub's log (see shouldRead). */
+async function findDue(token: string, {queue, checkedAt}: Hub): Promise<QueueEntry[]> {
+  const time = Date.now();
+  let changes: Map<string, string> | undefined = new Map();
+  // The log is of no use if all are read anyway
+  if (queue.some((entry) => !shouldRead(entry, new Map(), time))) {
+    changes = checkedAt ? await fetchLog(token, new Date(Date.parse(checkedAt) - SEARCH_LAG_MS).toISOString()) : undefined;
+  }
+  return queue.filter((entry) => shouldRead(entry, changes, time));
 }
 
-/**
- * Saves the titles read on GitHub of the queued pull requests whose title the server lacks (queued from the
- * dashboard) or has since changed, to find them by their titles. Only updates: a pull request removed meanwhile
- * stays removed.
- */
-async function saveTitles(auth: Auth, states: Record<string, PRState>): Promise<void> {
-  const {auth: current, hub} = await load();
-  if (!hub || !sameLogin(current, auth.account.login)) return;
-  for (const entry of hub.queue) {
-    const key = prKey(entry);
-    const state = states[key];
-    const title = state && !state.error && state.title ? storedTitle(state.title) : '';
-    if (!title || title === entry.title) continue;
-    try {
-      const updated = await backend(api.updateQueueItem(auth.session, entry, {title}));
-      await updateHub(auth, (h) => ({
-        ...h,
-        queue: h.queue.map((e) => (prKey(e) === key ? {...e, title: updated.title} : e))
-      }));
-    } catch (err) {
-      if (!(err instanceof ApiError && err.status === 404)) return; // the next refresh tries again
-      // Removed in another browser
-      await updateHub(auth, (h) => ({...h, queue: h.queue.filter((e) => prKey(e) !== key)}));
-      await forgetStates(auth, [key]);
-    }
+/** Saves a pull made from the version of the queue in `hub`, on the backend then in the copy. */
+async function saveUpdates(auth: Auth, hub: Hub, updates: api.QueueUpdate[], checkedAt?: string): Promise<void> {
+  const batches = chunk(updates, api.SAVE_BATCH_SIZE);
+  // Nothing changed: only tells the backend how far the log was read
+  if (!batches.length && checkedAt) batches.push([]);
+  let version = hub.queueVersion;
+  for (const batch of batches) {
+    // The position only moves with the last part: if one fails, the next pull reads the same part of the log again
+    const isLast = batch === batches[batches.length - 1];
+    const progress = await backend(
+      api.saveQueueUpdates(auth.session, {version, checkedAt: isLast ? checkedAt : undefined}, batch)
+    );
+    version = progress.version;
+    const byKey = new Map(batch.map((update) => [prKey(update), update]));
+    await updateHub(auth, (h) => {
+      // Synced meanwhile, with a later pull of another browser
+      if (h.queueVersion > progress.version) return h;
+      const queue = h.queue.map((entry) => {
+        const update = byKey.get(prKey(entry));
+        return update ? {...entry, state: update.state, title: update.title ?? entry.title} : entry;
+      });
+      return {...h, queue, queueVersion: progress.version, checkedAt: progress.checkedAt};
+    });
   }
 }
 
@@ -683,29 +813,13 @@ export async function setHistorySettings(settings: HistorySettings): Promise<His
   return stored;
 }
 
-/** Syncs and refreshes when the statuses are older than `ms` (or were never fetched). */
-export async function refreshIfOlderThan(ms: number): Promise<void> {
-  const {auth, statuses} = await load();
-  if (!auth) return;
-  const refreshedAt = statuses && statuses.login === auth.account.login && statuses.refreshedAt;
-  if (refreshedAt && Date.now() - Date.parse(refreshedAt) < ms) return;
-  await sync();
-  await refreshStatuses();
-}
-
 /**
  * Shows on the toolbar icon how many queued pull requests need attention, or a problem: GitHub refusing the token
  * (red), or a sign-out the user didn't ask for (orange).
  */
 export async function updateBadge(): Promise<void> {
-  const {auth, hub, statuses, signinProblem} = await load();
-  let count = 0;
-  if (auth && hub && statuses && statuses.login === auth.account.login) {
-    count = hub.queue.filter((e) => {
-      const state = statuses.states[prKey(e)];
-      return !!state && needsAttention(state);
-    }).length;
-  }
+  const {auth, hub, refreshFailure, signinProblem} = await load();
+  const count = auth && hub && hub.login === auth.account.login ? hub.queue.filter(needsAttention).length : 0;
   await chrome.action.setBadgeTextColor({color: '#ffffff'});
   // Signed out without asking (e.g. the session expired): nothing is recorded or synced until signing in again
   if (!auth && signinProblem) {
@@ -715,7 +829,7 @@ export async function updateBadge(): Promise<void> {
     return;
   }
   // GitHub refusing the credentials comes first: statuses can't be trusted
-  const problem = auth && statuses && statuses.login === auth.account.login ? statuses.problem : undefined;
+  const problem = auth && refreshFailure && refreshFailure.login === auth.account.login ? refreshFailure.problem : undefined;
   if (problem) {
     await chrome.action.setBadgeBackgroundColor({color: '#d1242f'});
     await chrome.action.setBadgeText({text: '!'});

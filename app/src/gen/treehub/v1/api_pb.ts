@@ -17,7 +17,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file treehub/v1/api.proto.
  */
 export const file_treehub_v1_api: GenFile = /*@__PURE__*/
-  fileDesc("ChR0cmVlaHViL3YxL2FwaS5wcm90bxIKdHJlZWh1Yi52MSKEAQoEVXNlchINCgVsb2dpbhgBIAEoCRIVCglnaXRodWJfaWQYAiABKANCAjABEhEKBG5hbWUYAyABKAlIAIgBARIXCgphdmF0YXJfdXJsGAQgASgJSAGIAQESEgoKY3JlYXRlZF9hdBgFIAEoCUIHCgVfbmFtZUINCgtfYXZhdGFyX3VybCIsCgpNZVJlc3BvbnNlEh4KBHVzZXIYASABKAsyEC50cmVlaHViLnYxLlVzZXIiKQoWUmVmcmVzaFNlc3Npb25SZXNwb25zZRIPCgdzZXNzaW9uGAEgASgJIjIKGVJlZnJlc2hHaXRIdWJUb2tlblJlcXVlc3QSFQoNcmVmcmVzaF90b2tlbhgBIAEoCSK9AQoLR2l0SHViVG9rZW4SFAoMYWNjZXNzX3Rva2VuGAEgASgJEhcKCmV4cGlyZXNfYXQYAiABKAlIAIgBARIaCg1yZWZyZXNoX3Rva2VuGAMgASgJSAGIAQESJQoYcmVmcmVzaF90b2tlbl9leHBpcmVzX2F0GAQgASgJSAKIAQFCDQoLX2V4cGlyZXNfYXRCEAoOX3JlZnJlc2hfdG9rZW5CGwoZX3JlZnJlc2hfdG9rZW5fZXhwaXJlc19hdCJICghCb29rbWFyaxIMCgRyZXBvGAEgASgJEhIKCmNyZWF0ZWRfYXQYAiABKAkSEQoEbm90ZRgDIAEoCUgAiAEBQgcKBV9ub3RlIjAKElB1dEJvb2ttYXJrUmVxdWVzdBIRCgRub3RlGAEgASgJSACIAQFCBwoFX25vdGUiQAoVTGlzdEJvb2ttYXJrc1Jlc3BvbnNlEicKCWJvb2ttYXJrcxgBIAMoCzIULnRyZWVodWIudjEuQm9va21hcmsioQEKCVF1ZXVlSXRlbRIMCgRyZXBvGAEgASgJEg4KBm51bWJlchgCIAEoBRISCgV0aXRsZRgDIAEoCUgAiAEBEhAKCGFkZGVkX2F0GAQgASgJEhkKDGxhc3Rfc2Vlbl9hdBgFIAEoCUgBiAEBEhEKBG5vdGUYBiABKAlIAogBAUIICgZfdGl0bGVCDwoNX2xhc3Rfc2Vlbl9hdEIHCgVfbm90ZSI5ChFMaXN0UXVldWVSZXNwb25zZRIkCgVpdGVtcxgBIAMoCzIVLnRyZWVodWIudjEuUXVldWVJdGVtIk8KE1B1dFF1ZXVlSXRlbVJlcXVlc3QSEgoFdGl0bGUYASABKAlIAIgBARIRCgRub3RlGAIgASgJSAGIAQFCCAoGX3RpdGxlQgcKBV9ub3RlIqABCgxTZWFyY2hSZXN1bHQSDAoEa2luZBgBIAEoCRIMCgRyZXBvGAIgASgJEg4KBm51bWJlchgDIAEoBRISCgpyZXBvX21hdGNoGAQgASgJEhgKC3RpdGxlX21hdGNoGAUgASgJSACIAQESFwoKbm90ZV9tYXRjaBgGIAEoCUgBiAEBQg4KDF90aXRsZV9tYXRjaEINCgtfbm90ZV9tYXRjaCI7Cg5TZWFyY2hSZXNwb25zZRIpCgdyZXN1bHRzGAEgAygLMhgudHJlZWh1Yi52MS5TZWFyY2hSZXN1bHQiQAoNRXJyb3JSZXNwb25zZRINCgVlcnJvchgBIAEoCRIUCgdtZXNzYWdlGAIgASgJSACIAQFCCgoIX21lc3NhZ2UiGAoKT2tSZXNwb25zZRIKCgJvaxgBIAEoCCKcAQoLSGlzdG9yeUl0ZW0SDAoEa2luZBgBIAEoCRIMCgRyZXBvGAIgASgJEg4KBm51bWJlchgDIAEoBRISCgV0aXRsZRgEIAEoCUgAiAEBEhcKD2ZpcnN0X3ZpZXdlZF9hdBgFIAEoCRIWCg5sYXN0X3ZpZXdlZF9hdBgGIAEoCRISCgp2aWV3X2NvdW50GAcgASgFQggKBl90aXRsZSJnChNMaXN0SGlzdG9yeVJlc3BvbnNlEiYKBWl0ZW1zGAEgAygLMhcudHJlZWh1Yi52MS5IaXN0b3J5SXRlbRIYCgtuZXh0X2N1cnNvchgCIAEoCUgAiAEBQg4KDF9uZXh0X2N1cnNvciIxChFSZWNvcmRWaWV3UmVxdWVzdBISCgV0aXRsZRgBIAEoCUgAiAEBQggKBl90aXRsZSJZChJSZWNvcmRWaWV3UmVzcG9uc2USKgoEaXRlbRgBIAEoCzIXLnRyZWVodWIudjEuSGlzdG9yeUl0ZW1IAIgBARIOCgZwYXVzZWQYAiABKAhCBwoFX2l0ZW0iOQoPSGlzdG9yeVNldHRpbmdzEhYKDnJldGVudGlvbl9kYXlzGAEgASgFEg4KBnBhdXNlZBgCIAEoCEJBWj9naXRodWIuY29tL3BldGVyeGNsaS90cmVlaHViL3NlcnZlci9nZW4vZ28vdHJlZWh1Yi92MTt0cmVlaHVidjFiBnByb3RvMw");
+  fileDesc("ChR0cmVlaHViL3YxL2FwaS5wcm90bxIKdHJlZWh1Yi52MSKEAQoEVXNlchINCgVsb2dpbhgBIAEoCRIVCglnaXRodWJfaWQYAiABKANCAjABEhEKBG5hbWUYAyABKAlIAIgBARIXCgphdmF0YXJfdXJsGAQgASgJSAGIAQESEgoKY3JlYXRlZF9hdBgFIAEoCUIHCgVfbmFtZUINCgtfYXZhdGFyX3VybCIsCgpNZVJlc3BvbnNlEh4KBHVzZXIYASABKAsyEC50cmVlaHViLnYxLlVzZXIiKQoWUmVmcmVzaFNlc3Npb25SZXNwb25zZRIPCgdzZXNzaW9uGAEgASgJIjIKGVJlZnJlc2hHaXRIdWJUb2tlblJlcXVlc3QSFQoNcmVmcmVzaF90b2tlbhgBIAEoCSK9AQoLR2l0SHViVG9rZW4SFAoMYWNjZXNzX3Rva2VuGAEgASgJEhcKCmV4cGlyZXNfYXQYAiABKAlIAIgBARIaCg1yZWZyZXNoX3Rva2VuGAMgASgJSAGIAQESJQoYcmVmcmVzaF90b2tlbl9leHBpcmVzX2F0GAQgASgJSAKIAQFCDQoLX2V4cGlyZXNfYXRCEAoOX3JlZnJlc2hfdG9rZW5CGwoZX3JlZnJlc2hfdG9rZW5fZXhwaXJlc19hdCJ7CghCb29rbWFyaxIMCgRyZXBvGAEgASgJEhIKCmNyZWF0ZWRfYXQYAiABKAkSEQoEbm90ZRgDIAEoCUgAiAEBEg8KB3ZlcnNpb24YBCABKAUSFAoHZGV0YWlscxgFIAEoCUgBiAEBQgcKBV9ub3RlQgoKCF9kZXRhaWxzIjAKElB1dEJvb2ttYXJrUmVxdWVzdBIRCgRub3RlGAEgASgJSACIAQFCBwoFX25vdGUiIAoQUGF0Y2hJdGVtUmVxdWVzdBIMCgRub3RlGAEgASgJIkEKGlNhdmVCb29rbWFya0RldGFpbHNSZXF1ZXN0EiMKBWl0ZW1zGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayJAChVMaXN0Qm9va21hcmtzUmVzcG9uc2USJwoJYm9va21hcmtzGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayKwAgoJUXVldWVJdGVtEgwKBHJlcG8YASABKAkSDgoGbnVtYmVyGAIgASgFEhIKBXRpdGxlGAMgASgJSACIAQESEAoIYWRkZWRfYXQYBCABKAkSGQoMbGFzdF9zZWVuX2F0GAUgASgJSAGIAQESEQoEbm90ZRgGIAEoCUgCiAEBEhgKC2ZpbmlzaGVkX2F0GAcgASgJSAOIAQESHgoRZmluaXNoZWRfaGVhZF9vaWQYCCABKAlIBIgBARIPCgd2ZXJzaW9uGAkgASgFEhIKBXN0YXRlGAogASgJSAWIAQFCCAoGX3RpdGxlQg8KDV9sYXN0X3NlZW5fYXRCBwoFX25vdGVCDgoMX2ZpbmlzaGVkX2F0QhQKEl9maW5pc2hlZF9oZWFkX29pZEIICgZfc3RhdGUicgoRTGlzdFF1ZXVlUmVzcG9uc2USJAoFaXRlbXMYASADKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbRIPCgd2ZXJzaW9uGAIgASgFEhcKCmNoZWNrZWRfYXQYAyABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJ4ChdTYXZlUXVldWVVcGRhdGVzUmVxdWVzdBIPCgd2ZXJzaW9uGAEgASgFEiQKBWl0ZW1zGAIgAygLMhUudHJlZWh1Yi52MS5RdWV1ZUl0ZW0SFwoKY2hlY2tlZF9hdBgDIAEoCUgAiAEBQg0KC19jaGVja2VkX2F0IlMKGFNhdmVRdWV1ZVVwZGF0ZXNSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgFEhcKCmNoZWNrZWRfYXQYAiABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJPChNQdXRRdWV1ZUl0ZW1SZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQESEQoEbm90ZRgCIAEoCUgBiAEBQggKBl90aXRsZUIHCgVfbm90ZSJLChZGaW5pc2hRdWV1ZUl0ZW1SZXF1ZXN0Eg0KBWFzX29mGAEgASgJEhUKCGhlYWRfb2lkGAIgASgJSACIAQFCCwoJX2hlYWRfb2lkIqABCgxTZWFyY2hSZXN1bHQSDAoEa2luZBgBIAEoCRIMCgRyZXBvGAIgASgJEg4KBm51bWJlchgDIAEoBRISCgpyZXBvX21hdGNoGAQgASgJEhgKC3RpdGxlX21hdGNoGAUgASgJSACIAQESFwoKbm90ZV9tYXRjaBgGIAEoCUgBiAEBQg4KDF90aXRsZV9tYXRjaEINCgtfbm90ZV9tYXRjaCI7Cg5TZWFyY2hSZXNwb25zZRIpCgdyZXN1bHRzGAEgAygLMhgudHJlZWh1Yi52MS5TZWFyY2hSZXN1bHQiuQEKDUVycm9yUmVzcG9uc2USDQoFZXJyb3IYASABKAkSFAoHbWVzc2FnZRgCIAEoCUgAiAEBEi4KCnF1ZXVlX2l0ZW0YAyABKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbUgBiAEBEisKCGJvb2ttYXJrGAQgASgLMhQudHJlZWh1Yi52MS5Cb29rbWFya0gCiAEBQgoKCF9tZXNzYWdlQg0KC19xdWV1ZV9pdGVtQgsKCV9ib29rbWFyayIYCgpPa1Jlc3BvbnNlEgoKAm9rGAEgASgIIpwBCgtIaXN0b3J5SXRlbRIMCgRraW5kGAEgASgJEgwKBHJlcG8YAiABKAkSDgoGbnVtYmVyGAMgASgFEhIKBXRpdGxlGAQgASgJSACIAQESFwoPZmlyc3Rfdmlld2VkX2F0GAUgASgJEhYKDmxhc3Rfdmlld2VkX2F0GAYgASgJEhIKCnZpZXdfY291bnQYByABKAVCCAoGX3RpdGxlImcKE0xpc3RIaXN0b3J5UmVzcG9uc2USJgoFaXRlbXMYASADKAsyFy50cmVlaHViLnYxLkhpc3RvcnlJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQFCDgoMX25leHRfY3Vyc29yIjEKEVJlY29yZFZpZXdSZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQFCCAoGX3RpdGxlIlkKElJlY29yZFZpZXdSZXNwb25zZRIqCgRpdGVtGAEgASgLMhcudHJlZWh1Yi52MS5IaXN0b3J5SXRlbUgAiAEBEg4KBnBhdXNlZBgCIAEoCEIHCgVfaXRlbSI5Cg9IaXN0b3J5U2V0dGluZ3MSFgoOcmV0ZW50aW9uX2RheXMYASABKAUSDgoGcGF1c2VkGAIgASgIQkFaP2dpdGh1Yi5jb20vcGV0ZXJ4Y2xpL3RyZWVodWIvc2VydmVyL2dlbi9nby90cmVlaHViL3YxO3RyZWVodWJ2MWIGcHJvdG8z");
 
 /**
  * A GitHub user signed in to TreeHub. The GitHub handle (login) identifies the user.
@@ -294,6 +294,21 @@ export type Bookmark = Message<"treehub.v1.Bookmark"> & {
    * @generated from field: optional string note = 3;
    */
   note?: string | undefined;
+
+  /**
+   * see PatchItemRequest
+   *
+   * @generated from field: int32 version = 4;
+   */
+  version: number;
+
+  /**
+   * What the dashboard shows of the repository, read on GitHub by one of the user's browsers: JSON (RepoDetails in
+   * app/src/lib/storage.ts). The server doesn't look into it.
+   *
+   * @generated from field: optional string details = 5;
+   */
+  details?: string | undefined;
 };
 
 /**
@@ -322,6 +337,21 @@ export type BookmarkJson = {
    * @generated from field: optional string note = 3;
    */
   note?: string;
+
+  /**
+   * see PatchItemRequest
+   *
+   * @generated from field: int32 version = 4;
+   */
+  version?: number;
+
+  /**
+   * What the dashboard shows of the repository, read on GitHub by one of the user's browsers: JSON (RepoDetails in
+   * app/src/lib/storage.ts). The server doesn't look into it.
+   *
+   * @generated from field: optional string details = 5;
+   */
+  details?: string;
 };
 
 /**
@@ -332,8 +362,8 @@ export const BookmarkSchema: GenMessage<Bookmark, {jsonType: BookmarkJson}> = /*
   messageDesc(file_treehub_v1_api, 5);
 
 /**
- * Body of PUT /api/bookmarks/{owner}/{name}, optional. A note replaces the bookmark's note (an empty one removes it);
- * without one, the bookmark keeps its note.
+ * Body of PUT /api/bookmarks/{owner}/{name}, optional: the note of a new bookmark. Bookmarking a repository again
+ * answers the bookmark as it is.
  *
  * @generated from message treehub.v1.PutBookmarkRequest
  */
@@ -347,8 +377,8 @@ export type PutBookmarkRequest = Message<"treehub.v1.PutBookmarkRequest"> & {
 };
 
 /**
- * Body of PUT /api/bookmarks/{owner}/{name}, optional. A note replaces the bookmark's note (an empty one removes it);
- * without one, the bookmark keeps its note.
+ * Body of PUT /api/bookmarks/{owner}/{name}, optional: the note of a new bookmark. Bookmarking a repository again
+ * answers the bookmark as it is.
  *
  * @generated from message treehub.v1.PutBookmarkRequest
  */
@@ -367,6 +397,88 @@ export type PutBookmarkRequestJson = {
  */
 export const PutBookmarkRequestSchema: GenMessage<PutBookmarkRequest, {jsonType: PutBookmarkRequestJson}> = /*@__PURE__*/
   messageDesc(file_treehub_v1_api, 6);
+
+/**
+ * Body of PATCH /api/bookmarks/{owner}/{name}?version= and /api/queue/{owner}/{name}/{number}?version=: replaces the
+ * note, or removes it if empty. Returns the Bookmark or the QueueItem.
+ *
+ * Several browsers of a user may change an item. `version` is the one it had in the browser; every change of the user
+ * increases it. If the item has another version by then, nothing changes and the answer is 409 version_conflict with
+ * the current item (ErrorResponse), to decide again from it.
+ *
+ * @generated from message treehub.v1.PatchItemRequest
+ */
+export type PatchItemRequest = Message<"treehub.v1.PatchItemRequest"> & {
+  /**
+   * at most 2000 characters
+   *
+   * @generated from field: string note = 1;
+   */
+  note: string;
+};
+
+/**
+ * Body of PATCH /api/bookmarks/{owner}/{name}?version= and /api/queue/{owner}/{name}/{number}?version=: replaces the
+ * note, or removes it if empty. Returns the Bookmark or the QueueItem.
+ *
+ * Several browsers of a user may change an item. `version` is the one it had in the browser; every change of the user
+ * increases it. If the item has another version by then, nothing changes and the answer is 409 version_conflict with
+ * the current item (ErrorResponse), to decide again from it.
+ *
+ * @generated from message treehub.v1.PatchItemRequest
+ */
+export type PatchItemRequestJson = {
+  /**
+   * at most 2000 characters
+   *
+   * @generated from field: string note = 1;
+   */
+  note?: string;
+};
+
+/**
+ * Describes the message treehub.v1.PatchItemRequest.
+ * Use `create(PatchItemRequestSchema)` to create a new message.
+ */
+export const PatchItemRequestSchema: GenMessage<PatchItemRequest, {jsonType: PatchItemRequestJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 7);
+
+/**
+ * Body of POST /api/bookmarks/details: what a browser read on GitHub of at most 20 bookmarks. The latest read of each,
+ * by its "fetchedAt", is kept.
+ *
+ * @generated from message treehub.v1.SaveBookmarkDetailsRequest
+ */
+export type SaveBookmarkDetailsRequest = Message<"treehub.v1.SaveBookmarkDetailsRequest"> & {
+  /**
+   * only their repo and details matter
+   *
+   * @generated from field: repeated treehub.v1.Bookmark items = 1;
+   */
+  items: Bookmark[];
+};
+
+/**
+ * Body of POST /api/bookmarks/details: what a browser read on GitHub of at most 20 bookmarks. The latest read of each,
+ * by its "fetchedAt", is kept.
+ *
+ * @generated from message treehub.v1.SaveBookmarkDetailsRequest
+ */
+export type SaveBookmarkDetailsRequestJson = {
+  /**
+   * only their repo and details matter
+   *
+   * @generated from field: repeated treehub.v1.Bookmark items = 1;
+   */
+  items?: BookmarkJson[];
+};
+
+/**
+ * Describes the message treehub.v1.SaveBookmarkDetailsRequest.
+ * Use `create(SaveBookmarkDetailsRequestSchema)` to create a new message.
+ */
+export const SaveBookmarkDetailsRequestSchema: GenMessage<SaveBookmarkDetailsRequest, {jsonType: SaveBookmarkDetailsRequestJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 8);
 
 /**
  * @generated from message treehub.v1.ListBookmarksResponse
@@ -397,11 +509,12 @@ export type ListBookmarksResponseJson = {
  * Use `create(ListBookmarksResponseSchema)` to create a new message.
  */
 export const ListBookmarksResponseSchema: GenMessage<ListBookmarksResponse, {jsonType: ListBookmarksResponseJson}> = /*@__PURE__*/
-  messageDesc(file_treehub_v1_api, 7);
+  messageDesc(file_treehub_v1_api, 9);
 
 /**
- * A pull request in the user's review queue. Its statuses are computed by the extension
- * from GitHub data; the server only remembers what is queued and when it was last seen.
+ * A pull request in the user's review queue, with what the dashboard shows of it. The
+ * extension computes that from GitHub data (the server has no GitHub token), and saves it
+ * here for all the browsers of the user.
  *
  * @generated from message treehub.v1.QueueItem
  */
@@ -445,11 +558,42 @@ export type QueueItem = Message<"treehub.v1.QueueItem"> & {
    * @generated from field: optional string note = 6;
    */
   note?: string | undefined;
+
+  /**
+   * RFC 3339, present once the user finished their review: as of when (FinishQueueItemRequest.as_of). The extension
+   * puts the pull request back to review when something after it needs the user's attention.
+   *
+   * @generated from field: optional string finished_at = 7;
+   */
+  finishedAt?: string | undefined;
+
+  /**
+   * the head commit then, if known
+   *
+   * @generated from field: optional string finished_head_oid = 8;
+   */
+  finishedHeadOid?: string | undefined;
+
+  /**
+   * see PatchItemRequest
+   *
+   * @generated from field: int32 version = 9;
+   */
+  version: number;
+
+  /**
+   * Its state and statuses on GitHub for the user: JSON (PRState in app/src/lib/status.ts). The server doesn't look
+   * into it. Absent until a browser read the pull request.
+   *
+   * @generated from field: optional string state = 10;
+   */
+  state?: string | undefined;
 };
 
 /**
- * A pull request in the user's review queue. Its statuses are computed by the extension
- * from GitHub data; the server only remembers what is queued and when it was last seen.
+ * A pull request in the user's review queue, with what the dashboard shows of it. The
+ * extension computes that from GitHub data (the server has no GitHub token), and saves it
+ * here for all the browsers of the user.
  *
  * @generated from message treehub.v1.QueueItem
  */
@@ -493,6 +637,36 @@ export type QueueItemJson = {
    * @generated from field: optional string note = 6;
    */
   note?: string;
+
+  /**
+   * RFC 3339, present once the user finished their review: as of when (FinishQueueItemRequest.as_of). The extension
+   * puts the pull request back to review when something after it needs the user's attention.
+   *
+   * @generated from field: optional string finished_at = 7;
+   */
+  finishedAt?: string;
+
+  /**
+   * the head commit then, if known
+   *
+   * @generated from field: optional string finished_head_oid = 8;
+   */
+  finishedHeadOid?: string;
+
+  /**
+   * see PatchItemRequest
+   *
+   * @generated from field: int32 version = 9;
+   */
+  version?: number;
+
+  /**
+   * Its state and statuses on GitHub for the user: JSON (PRState in app/src/lib/status.ts). The server doesn't look
+   * into it. Absent until a browser read the pull request.
+   *
+   * @generated from field: optional string state = 10;
+   */
+  state?: string;
 };
 
 /**
@@ -500,7 +674,7 @@ export type QueueItemJson = {
  * Use `create(QueueItemSchema)` to create a new message.
  */
 export const QueueItemSchema: GenMessage<QueueItem, {jsonType: QueueItemJson}> = /*@__PURE__*/
-  messageDesc(file_treehub_v1_api, 8);
+  messageDesc(file_treehub_v1_api, 10);
 
 /**
  * @generated from message treehub.v1.ListQueueResponse
@@ -512,6 +686,20 @@ export type ListQueueResponse = Message<"treehub.v1.ListQueueResponse"> & {
    * @generated from field: repeated treehub.v1.QueueItem items = 1;
    */
   items: QueueItem[];
+
+  /**
+   * of the queue, to save a pull made from it (SaveQueueUpdatesRequest)
+   *
+   * @generated from field: int32 version = 2;
+   */
+  version: number;
+
+  /**
+   * RFC 3339, until when the changes on GitHub are in the states. Absent at first
+   *
+   * @generated from field: optional string checked_at = 3;
+   */
+  checkedAt?: string | undefined;
 };
 
 /**
@@ -524,6 +712,20 @@ export type ListQueueResponseJson = {
    * @generated from field: repeated treehub.v1.QueueItem items = 1;
    */
   items?: QueueItemJson[];
+
+  /**
+   * of the queue, to save a pull made from it (SaveQueueUpdatesRequest)
+   *
+   * @generated from field: int32 version = 2;
+   */
+  version?: number;
+
+  /**
+   * RFC 3339, until when the changes on GitHub are in the states. Absent at first
+   *
+   * @generated from field: optional string checked_at = 3;
+   */
+  checkedAt?: string;
 };
 
 /**
@@ -531,16 +733,128 @@ export type ListQueueResponseJson = {
  * Use `create(ListQueueResponseSchema)` to create a new message.
  */
 export const ListQueueResponseSchema: GenMessage<ListQueueResponse, {jsonType: ListQueueResponseJson}> = /*@__PURE__*/
-  messageDesc(file_treehub_v1_api, 9);
+  messageDesc(file_treehub_v1_api, 11);
 
 /**
- * Body of PUT /api/queue/{owner}/{name}/{number} (queues the pull request) and PATCH (only changes a queued one, else
- * 404), optional. Without a title or a note, the item keeps its own; an empty one removes it.
+ * Body of POST /api/queue/updates: what a browser read on GitHub since it listed the queue. All of it is saved in one
+ * transaction, or nothing if the queue has another version by then: 409 version_conflict, as another browser pulled
+ * meanwhile. (The version of the queue, unlike those of its items, only counts pulls.)
+ *
+ * @generated from message treehub.v1.SaveQueueUpdatesRequest
+ */
+export type SaveQueueUpdatesRequest = Message<"treehub.v1.SaveQueueUpdatesRequest"> & {
+  /**
+   * of ListQueueResponse or SaveQueueUpdatesResponse
+   *
+   * @generated from field: int32 version = 1;
+   */
+  version: number;
+
+  /**
+   * At most 20, none if nothing changed. Only their repo, number, state and title (absent: it keeps its own) matter.
+   * Those not queued anymore are left out.
+   *
+   * @generated from field: repeated treehub.v1.QueueItem items = 2;
+   */
+  items: QueueItem[];
+
+  /**
+   * RFC 3339, with the last updates of a pull: until when they contain the changes on GitHub. It never goes back.
+   *
+   * @generated from field: optional string checked_at = 3;
+   */
+  checkedAt?: string | undefined;
+};
+
+/**
+ * Body of POST /api/queue/updates: what a browser read on GitHub since it listed the queue. All of it is saved in one
+ * transaction, or nothing if the queue has another version by then: 409 version_conflict, as another browser pulled
+ * meanwhile. (The version of the queue, unlike those of its items, only counts pulls.)
+ *
+ * @generated from message treehub.v1.SaveQueueUpdatesRequest
+ */
+export type SaveQueueUpdatesRequestJson = {
+  /**
+   * of ListQueueResponse or SaveQueueUpdatesResponse
+   *
+   * @generated from field: int32 version = 1;
+   */
+  version?: number;
+
+  /**
+   * At most 20, none if nothing changed. Only their repo, number, state and title (absent: it keeps its own) matter.
+   * Those not queued anymore are left out.
+   *
+   * @generated from field: repeated treehub.v1.QueueItem items = 2;
+   */
+  items?: QueueItemJson[];
+
+  /**
+   * RFC 3339, with the last updates of a pull: until when they contain the changes on GitHub. It never goes back.
+   *
+   * @generated from field: optional string checked_at = 3;
+   */
+  checkedAt?: string;
+};
+
+/**
+ * Describes the message treehub.v1.SaveQueueUpdatesRequest.
+ * Use `create(SaveQueueUpdatesRequestSchema)` to create a new message.
+ */
+export const SaveQueueUpdatesRequestSchema: GenMessage<SaveQueueUpdatesRequest, {jsonType: SaveQueueUpdatesRequestJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 12);
+
+/**
+ * @generated from message treehub.v1.SaveQueueUpdatesResponse
+ */
+export type SaveQueueUpdatesResponse = Message<"treehub.v1.SaveQueueUpdatesResponse"> & {
+  /**
+   * the new one
+   *
+   * @generated from field: int32 version = 1;
+   */
+  version: number;
+
+  /**
+   * @generated from field: optional string checked_at = 2;
+   */
+  checkedAt?: string | undefined;
+};
+
+/**
+ * @generated from message treehub.v1.SaveQueueUpdatesResponse
+ */
+export type SaveQueueUpdatesResponseJson = {
+  /**
+   * the new one
+   *
+   * @generated from field: int32 version = 1;
+   */
+  version?: number;
+
+  /**
+   * @generated from field: optional string checked_at = 2;
+   */
+  checkedAt?: string;
+};
+
+/**
+ * Describes the message treehub.v1.SaveQueueUpdatesResponse.
+ * Use `create(SaveQueueUpdatesResponseSchema)` to create a new message.
+ */
+export const SaveQueueUpdatesResponseSchema: GenMessage<SaveQueueUpdatesResponse, {jsonType: SaveQueueUpdatesResponseJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 13);
+
+/**
+ * Body of PUT /api/queue/{owner}/{name}/{number}, optional: the title and the note of a new item. Queueing a pull
+ * request again answers the item as it is.
  *
  * @generated from message treehub.v1.PutQueueItemRequest
  */
 export type PutQueueItemRequest = Message<"treehub.v1.PutQueueItemRequest"> & {
   /**
+   * to show until a browser reads the pull request
+   *
    * @generated from field: optional string title = 1;
    */
   title?: string | undefined;
@@ -554,13 +868,15 @@ export type PutQueueItemRequest = Message<"treehub.v1.PutQueueItemRequest"> & {
 };
 
 /**
- * Body of PUT /api/queue/{owner}/{name}/{number} (queues the pull request) and PATCH (only changes a queued one, else
- * 404), optional. Without a title or a note, the item keeps its own; an empty one removes it.
+ * Body of PUT /api/queue/{owner}/{name}/{number}, optional: the title and the note of a new item. Queueing a pull
+ * request again answers the item as it is.
  *
  * @generated from message treehub.v1.PutQueueItemRequest
  */
 export type PutQueueItemRequestJson = {
   /**
+   * to show until a browser reads the pull request
+   *
    * @generated from field: optional string title = 1;
    */
   title?: string;
@@ -578,7 +894,60 @@ export type PutQueueItemRequestJson = {
  * Use `create(PutQueueItemRequestSchema)` to create a new message.
  */
 export const PutQueueItemRequestSchema: GenMessage<PutQueueItemRequest, {jsonType: PutQueueItemRequestJson}> = /*@__PURE__*/
-  messageDesc(file_treehub_v1_api, 10);
+  messageDesc(file_treehub_v1_api, 14);
+
+/**
+ * Body of PUT /api/queue/{owner}/{name}/{number}/finished?version=: what the user knew of the pull request when they
+ * finished their review. DELETE, with the version too, puts it back to review. Both return the QueueItem.
+ *
+ * @generated from message treehub.v1.FinishQueueItemRequest
+ */
+export type FinishQueueItemRequest = Message<"treehub.v1.FinishQueueItemRequest"> & {
+  /**
+   * RFC 3339, when a browser last read the pull request on GitHub: what it didn't show yet is still new to the user.
+   * Now if it is in the future.
+   *
+   * @generated from field: string as_of = 1;
+   */
+  asOf: string;
+
+  /**
+   * its head commit, as older commits may be pushed later
+   *
+   * @generated from field: optional string head_oid = 2;
+   */
+  headOid?: string | undefined;
+};
+
+/**
+ * Body of PUT /api/queue/{owner}/{name}/{number}/finished?version=: what the user knew of the pull request when they
+ * finished their review. DELETE, with the version too, puts it back to review. Both return the QueueItem.
+ *
+ * @generated from message treehub.v1.FinishQueueItemRequest
+ */
+export type FinishQueueItemRequestJson = {
+  /**
+   * RFC 3339, when a browser last read the pull request on GitHub: what it didn't show yet is still new to the user.
+   * Now if it is in the future.
+   *
+   * @generated from field: string as_of = 1;
+   */
+  asOf?: string;
+
+  /**
+   * its head commit, as older commits may be pushed later
+   *
+   * @generated from field: optional string head_oid = 2;
+   */
+  headOid?: string;
+};
+
+/**
+ * Describes the message treehub.v1.FinishQueueItemRequest.
+ * Use `create(FinishQueueItemRequestSchema)` to create a new message.
+ */
+export const FinishQueueItemRequestSchema: GenMessage<FinishQueueItemRequest, {jsonType: FinishQueueItemRequestJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 15);
 
 /**
  * A bookmark or queued pull request matching a search (GET /api/search?q=&limit=), best first: its repository, title
@@ -679,7 +1048,7 @@ export type SearchResultJson = {
  * Use `create(SearchResultSchema)` to create a new message.
  */
 export const SearchResultSchema: GenMessage<SearchResult, {jsonType: SearchResultJson}> = /*@__PURE__*/
-  messageDesc(file_treehub_v1_api, 11);
+  messageDesc(file_treehub_v1_api, 16);
 
 /**
  * @generated from message treehub.v1.SearchResponse
@@ -706,7 +1075,7 @@ export type SearchResponseJson = {
  * Use `create(SearchResponseSchema)` to create a new message.
  */
 export const SearchResponseSchema: GenMessage<SearchResponse, {jsonType: SearchResponseJson}> = /*@__PURE__*/
-  messageDesc(file_treehub_v1_api, 12);
+  messageDesc(file_treehub_v1_api, 17);
 
 /**
  * @generated from message treehub.v1.ErrorResponse
@@ -723,6 +1092,18 @@ export type ErrorResponse = Message<"treehub.v1.ErrorResponse"> & {
    * @generated from field: optional string message = 2;
    */
   message?: string | undefined;
+
+  /**
+   * With the version_conflict of an item, the item as it is now
+   *
+   * @generated from field: optional treehub.v1.QueueItem queue_item = 3;
+   */
+  queueItem?: QueueItem | undefined;
+
+  /**
+   * @generated from field: optional treehub.v1.Bookmark bookmark = 4;
+   */
+  bookmark?: Bookmark | undefined;
 };
 
 /**
@@ -740,6 +1121,18 @@ export type ErrorResponseJson = {
    * @generated from field: optional string message = 2;
    */
   message?: string;
+
+  /**
+   * With the version_conflict of an item, the item as it is now
+   *
+   * @generated from field: optional treehub.v1.QueueItem queue_item = 3;
+   */
+  queueItem?: QueueItemJson;
+
+  /**
+   * @generated from field: optional treehub.v1.Bookmark bookmark = 4;
+   */
+  bookmark?: BookmarkJson;
 };
 
 /**
@@ -747,7 +1140,7 @@ export type ErrorResponseJson = {
  * Use `create(ErrorResponseSchema)` to create a new message.
  */
 export const ErrorResponseSchema: GenMessage<ErrorResponse, {jsonType: ErrorResponseJson}> = /*@__PURE__*/
-  messageDesc(file_treehub_v1_api, 13);
+  messageDesc(file_treehub_v1_api, 18);
 
 /**
  * @generated from message treehub.v1.OkResponse
@@ -774,7 +1167,7 @@ export type OkResponseJson = {
  * Use `create(OkResponseSchema)` to create a new message.
  */
 export const OkResponseSchema: GenMessage<OkResponse, {jsonType: OkResponseJson}> = /*@__PURE__*/
-  messageDesc(file_treehub_v1_api, 14);
+  messageDesc(file_treehub_v1_api, 19);
 
 /**
  * A repository or pull request the user viewed on GitHub, recorded by the extension while signed in. Kept for the
@@ -891,7 +1284,7 @@ export type HistoryItemJson = {
  * Use `create(HistoryItemSchema)` to create a new message.
  */
 export const HistoryItemSchema: GenMessage<HistoryItem, {jsonType: HistoryItemJson}> = /*@__PURE__*/
-  messageDesc(file_treehub_v1_api, 15);
+  messageDesc(file_treehub_v1_api, 20);
 
 /**
  * @generated from message treehub.v1.ListHistoryResponse
@@ -936,7 +1329,7 @@ export type ListHistoryResponseJson = {
  * Use `create(ListHistoryResponseSchema)` to create a new message.
  */
 export const ListHistoryResponseSchema: GenMessage<ListHistoryResponse, {jsonType: ListHistoryResponseJson}> = /*@__PURE__*/
-  messageDesc(file_treehub_v1_api, 16);
+  messageDesc(file_treehub_v1_api, 21);
 
 /**
  * @generated from message treehub.v1.RecordViewRequest
@@ -963,7 +1356,7 @@ export type RecordViewRequestJson = {
  * Use `create(RecordViewRequestSchema)` to create a new message.
  */
 export const RecordViewRequestSchema: GenMessage<RecordViewRequest, {jsonType: RecordViewRequestJson}> = /*@__PURE__*/
-  messageDesc(file_treehub_v1_api, 17);
+  messageDesc(file_treehub_v1_api, 22);
 
 /**
  * @generated from message treehub.v1.RecordViewResponse
@@ -1004,7 +1397,7 @@ export type RecordViewResponseJson = {
  * Use `create(RecordViewResponseSchema)` to create a new message.
  */
 export const RecordViewResponseSchema: GenMessage<RecordViewResponse, {jsonType: RecordViewResponseJson}> = /*@__PURE__*/
-  messageDesc(file_treehub_v1_api, 18);
+  messageDesc(file_treehub_v1_api, 23);
 
 /**
  * @generated from message treehub.v1.HistorySettings
@@ -1049,5 +1442,5 @@ export type HistorySettingsJson = {
  * Use `create(HistorySettingsSchema)` to create a new message.
  */
 export const HistorySettingsSchema: GenMessage<HistorySettings, {jsonType: HistorySettingsJson}> = /*@__PURE__*/
-  messageDesc(file_treehub_v1_api, 19);
+  messageDesc(file_treehub_v1_api, 24);
 

@@ -33,14 +33,14 @@ func TestBookmarks(t *testing.T) {
 			t.Fatalf("created_at changed to %q", again.CreatedAt)
 		}
 	}
-	if got := e.bookmarkRepos(token); !sameStrings(got, []string{"octo-org/hello.world"}) {
+	if got := e.bookmarkRepos(token); !sameStrings(got, []string{"Octo-Org/Hello.World"}) {
 		t.Fatalf("bookmarks = %v", got)
 	}
 
 	// Newest first; rows created in the same second keep insertion order.
 	decode[treehubv1.Bookmark](t, e.do("PUT", "/api/bookmarks/a/one", token, ""), http.StatusOK)
 	decode[treehubv1.Bookmark](t, e.do("PUT", "/api/bookmarks/a/two", token, ""), http.StatusOK)
-	if got := e.bookmarkRepos(token); !sameStrings(got, []string{"a/two", "a/one", "octo-org/hello.world"}) {
+	if got := e.bookmarkRepos(token); !sameStrings(got, []string{"a/two", "a/one", "Octo-Org/Hello.World"}) {
 		t.Fatalf("order = %v", got)
 	}
 

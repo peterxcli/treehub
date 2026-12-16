@@ -48,6 +48,7 @@ func newHandler() (http.Handler, error) {
 	srv := &api.Server{
 		Q:        db.New(sqlDB),
 		DB:       sqlDB,
+		Transact: transactD1(cloudflare.GetBinding("DB")),
 		Sessions: sessions,
 		GitHub: &auth.GitHub{
 			ClientID:     cloudflare.Getenv("GITHUB_CLIENT_ID"),

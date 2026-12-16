@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -51,6 +52,20 @@ func validExtensionID(s string) bool {
 	}
 	for i := 0; i < len(s); i++ {
 		if s[i] < 'a' || s[i] > 'p' {
+			return false
+		}
+	}
+	return true
+}
+
+// validOid matches the hash of a git commit: 40 hexadecimal digits (SHA-1) or 64
+// (SHA-256).
+func validOid(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return false
 		}
 	}
@@ -130,6 +145,32 @@ func numberParam(r *http.Request) (int64, error) {
 		return 0, badRequest("invalid_number", errors.New("expected a pull request number between 1 and 2147483647"))
 	}
 	return n, nil
+}
+
+// versionParam returns the version of the item the change was made from.
+func versionParam(r *http.Request) (int64, error) {
+	v := r.URL.Query().Get("version")
+	if v == "0" {
+		return 0, nil // not saved yet when the user changed it
+	}
+	n, ok := parsePositive(v)
+	if !ok {
+		return 0, badRequest("invalid_request", errors.New("version must be the version of the item"))
+	}
+	return n, nil
+}
+
+// timeParam normalizes an RFC 3339 time from a browser, whose clock may be
+// ahead: it is now at the latest.
+func (s *Server) timeParam(name, value string) (string, error) {
+	t, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return "", badRequest("invalid_body", errors.New(name+" must be an RFC 3339 time"))
+	}
+	if now := s.now(); t.After(now) {
+		t = now
+	}
+	return historyTime(t), nil
 }
 
 // normalizeTitle trims a pull request title and cuts it to 300 characters;

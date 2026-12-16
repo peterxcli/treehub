@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed, onMounted, ref, watch} from 'vue';
-import type {BookmarkEntry, RepoMeta} from '../../lib/storage.ts';
+import type {BookmarkEntry, RepoDetails} from '../../lib/storage.ts';
 import {compactNumber, fullTime, parseRepository, timeAgo} from '../format.ts';
 import {busy, clock, request, state, toast} from '../store.ts';
 import NoteEditor from './NoteEditor.vue';
@@ -10,14 +10,13 @@ interface Card {
   bookmark: BookmarkEntry;
   owner: string;
   name: string;
-  meta?: RepoMeta;
+  details?: RepoDetails;
 }
 
 const cards = computed<Card[]>(() =>
   ((state.hub && state.hub.bookmarks) || []).map((bookmark) => {
     const [owner, name] = bookmark.repo.split('/');
-    const meta = state.repos && state.repos.repos[bookmark.repo.toLowerCase()];
-    return {bookmark, owner, name, meta};
+    return {bookmark, owner, name, details: bookmark.details};
   })
 );
 
@@ -26,7 +25,7 @@ const visible = computed(() => {
   const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return cards.value;
   return cards.value.filter((card) => {
-    const text = `${card.bookmark.repo} ${card.bookmark.note || ''} ${(card.meta && card.meta.description) || ''} ${(card.meta && card.meta.language && card.meta.language.name) || ''}`.toLowerCase();
+    const text = `${card.bookmark.repo} ${card.bookmark.note || ''} ${(card.details && card.details.description) || ''} ${(card.details && card.details.language && card.details.language.name) || ''}`.toLowerCase();
     return words.every((word) => text.includes(word));
   });
 });
@@ -65,10 +64,11 @@ async function add() {
   }
 }
 
-async function saveNote(card: Card, text: string) {
+async function saveNote(card: Card, text: string, was?: string): Promise<boolean> {
   const {repo} = card.bookmark;
-  const result = await request(`bookmark:${repo}`, {type: 'treehub:setNote', repo, note: text});
+  const result = await request(`bookmark:${repo}`, {type: 'treehub:setNote', repo, note: text, was});
   if (result !== undefined) toast(text ? 'Note saved.' : 'Note removed.');
+  return result !== undefined;
 }
 
 function submitOnCtrlEnter(event: KeyboardEvent) {
@@ -129,11 +129,11 @@ async function remove(card: Card) {
     <div v-if="visible.length" class="cards">
       <article v-for="card in visible" :key="card.bookmark.repo" class="card" :class="{busy: busy[`bookmark:${card.bookmark.repo}`]}">
         <header>
-          <Octicon :name="card.meta && card.meta.isPrivate ? 'lock' : card.meta && card.meta.isArchived ? 'archive' : 'repo'" class="muted" />
+          <Octicon :name="card.details && card.details.isPrivate ? 'lock' : card.details && card.details.isArchived ? 'archive' : 'repo'" class="muted" />
           <a class="repo-name" :href="`https://github.com/${card.bookmark.repo}`" target="_blank" rel="noopener">
             <span class="owner">{{ card.owner }} /</span> <strong>{{ card.name }}</strong>
           </a>
-          <span v-if="card.meta && card.meta.isArchived" class="label">Archived</span>
+          <span v-if="card.details && card.details.isArchived" class="label">Archived</span>
           <span class="card-actions">
             <button
               type="button"
@@ -156,33 +156,33 @@ async function remove(card: Card) {
             </button>
           </span>
         </header>
-        <p v-if="card.meta && card.meta.error" class="card-error">{{ card.meta.error }}</p>
-        <p v-else class="description" :class="{muted: !card.meta || !card.meta.description}">
-          {{ card.meta ? card.meta.description || 'No description' : 'Loading…' }}
+        <p v-if="card.details && card.details.error" class="card-error">{{ card.details.error }}</p>
+        <p v-else class="description" :class="{muted: !card.details || !card.details.description}">
+          {{ card.details ? card.details.description || 'No description' : 'Loading…' }}
         </p>
         <NoteEditor
           :editing="editingNote === card.bookmark.repo"
           :note="card.bookmark.note"
           :busy="busy[`bookmark:${card.bookmark.repo}`]"
+          :save="(note, was) => saveNote(card, note, was)"
           @update:editing="editingNote = $event ? card.bookmark.repo : null"
-          @save="saveNote(card, $event)"
         />
-        <footer v-if="card.meta && !card.meta.error">
-          <span v-if="card.meta.language" class="language">
-            <span class="language-color" :style="{backgroundColor: card.meta.language.color || '#8b949e'}" />
-            {{ card.meta.language.name }}
+        <footer v-if="card.details && !card.details.error">
+          <span v-if="card.details.language" class="language">
+            <span class="language-color" :style="{backgroundColor: card.details.language.color || '#8b949e'}" />
+            {{ card.details.language.name }}
           </span>
           <a :href="`https://github.com/${card.bookmark.repo}/stargazers`" target="_blank" rel="noopener" title="Stars">
-            <Octicon name="star" /> {{ compactNumber(card.meta.stars) }}
+            <Octicon name="star" /> {{ compactNumber(card.details.stars) }}
           </a>
           <a :href="`https://github.com/${card.bookmark.repo}/pulls`" target="_blank" rel="noopener" title="Open pull requests">
-            <Octicon name="git-pull-request" /> {{ compactNumber(card.meta.openPullRequests) }}
+            <Octicon name="git-pull-request" /> {{ compactNumber(card.details.openPullRequests) }}
           </a>
           <a :href="`https://github.com/${card.bookmark.repo}/issues`" target="_blank" rel="noopener" title="Open issues">
-            <Octicon name="issue-opened" /> {{ compactNumber(card.meta.openIssues) }}
+            <Octicon name="issue-opened" /> {{ compactNumber(card.details.openIssues) }}
           </a>
-          <span v-if="card.meta.pushedAt" class="muted" :title="fullTime(card.meta.pushedAt)">
-            Updated {{ timeAgo(card.meta.pushedAt, clock) }}
+          <span v-if="card.details.pushedAt" class="muted" :title="fullTime(card.details.pushedAt)">
+            Updated {{ timeAgo(card.details.pushedAt, clock) }}
           </span>
         </footer>
       </article>

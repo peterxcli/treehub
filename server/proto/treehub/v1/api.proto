@@ -51,20 +51,41 @@ message Bookmark {
   string repo = 1; // "owner/name"
   string created_at = 2; // RFC 3339
   optional string note = 3; // the user's note
+  int32 version = 4; // see PatchItemRequest
+  // What the dashboard shows of the repository, read on GitHub by one of the user's browsers: JSON (RepoDetails in
+  // app/src/lib/storage.ts). The server doesn't look into it.
+  optional string details = 5;
 }
 
-// Body of PUT /api/bookmarks/{owner}/{name}, optional. A note replaces the bookmark's note (an empty one removes it);
-// without one, the bookmark keeps its note.
+// Body of PUT /api/bookmarks/{owner}/{name}, optional: the note of a new bookmark. Bookmarking a repository again
+// answers the bookmark as it is.
 message PutBookmarkRequest {
   optional string note = 1; // at most 2000 characters
+}
+
+// Body of PATCH /api/bookmarks/{owner}/{name}?version= and /api/queue/{owner}/{name}/{number}?version=: replaces the
+// note, or removes it if empty. Returns the Bookmark or the QueueItem.
+//
+// Several browsers of a user may change an item. `version` is the one it had in the browser; every change of the user
+// increases it. If the item has another version by then, nothing changes and the answer is 409 version_conflict with
+// the current item (ErrorResponse), to decide again from it.
+message PatchItemRequest {
+  string note = 1; // at most 2000 characters
+}
+
+// Body of POST /api/bookmarks/details: what a browser read on GitHub of at most 20 bookmarks. The latest read of each,
+// by its "fetchedAt", is kept.
+message SaveBookmarkDetailsRequest {
+  repeated Bookmark items = 1; // only their repo and details matter
 }
 
 message ListBookmarksResponse {
   repeated Bookmark bookmarks = 1; // newest first
 }
 
-// A pull request in the user's review queue. Its statuses are computed by the extension
-// from GitHub data; the server only remembers what is queued and when it was last seen.
+// A pull request in the user's review queue, with what the dashboard shows of it. The
+// extension computes that from GitHub data (the server has no GitHub token), and saves it
+// here for all the browsers of the user.
 message QueueItem {
   string repo = 1; // "owner/name"
   int32 number = 2;
@@ -72,17 +93,53 @@ message QueueItem {
   string added_at = 4; // RFC 3339
   optional string last_seen_at = 5; // RFC 3339, last time the user opened the pull request
   optional string note = 6; // the user's note
+  // RFC 3339, present once the user finished their review: as of when (FinishQueueItemRequest.as_of). The extension
+  // puts the pull request back to review when something after it needs the user's attention.
+  optional string finished_at = 7;
+  optional string finished_head_oid = 8; // the head commit then, if known
+  int32 version = 9; // see PatchItemRequest
+  // Its state and statuses on GitHub for the user: JSON (PRState in app/src/lib/status.ts). The server doesn't look
+  // into it. Absent until a browser read the pull request.
+  optional string state = 10;
 }
 
 message ListQueueResponse {
   repeated QueueItem items = 1; // newest first
+  int32 version = 2; // of the queue, to save a pull made from it (SaveQueueUpdatesRequest)
+  optional string checked_at = 3; // RFC 3339, until when the changes on GitHub are in the states. Absent at first
 }
 
-// Body of PUT /api/queue/{owner}/{name}/{number} (queues the pull request) and PATCH (only changes a queued one, else
-// 404), optional. Without a title or a note, the item keeps its own; an empty one removes it.
+// Body of POST /api/queue/updates: what a browser read on GitHub since it listed the queue. All of it is saved in one
+// transaction, or nothing if the queue has another version by then: 409 version_conflict, as another browser pulled
+// meanwhile. (The version of the queue, unlike those of its items, only counts pulls.)
+message SaveQueueUpdatesRequest {
+  int32 version = 1; // of ListQueueResponse or SaveQueueUpdatesResponse
+  // At most 20, none if nothing changed. Only their repo, number, state and title (absent: it keeps its own) matter.
+  // Those not queued anymore are left out.
+  repeated QueueItem items = 2;
+  // RFC 3339, with the last updates of a pull: until when they contain the changes on GitHub. It never goes back.
+  optional string checked_at = 3;
+}
+
+message SaveQueueUpdatesResponse {
+  int32 version = 1; // the new one
+  optional string checked_at = 2;
+}
+
+// Body of PUT /api/queue/{owner}/{name}/{number}, optional: the title and the note of a new item. Queueing a pull
+// request again answers the item as it is.
 message PutQueueItemRequest {
-  optional string title = 1;
+  optional string title = 1; // to show until a browser reads the pull request
   optional string note = 2; // at most 2000 characters
+}
+
+// Body of PUT /api/queue/{owner}/{name}/{number}/finished?version=: what the user knew of the pull request when they
+// finished their review. DELETE, with the version too, puts it back to review. Both return the QueueItem.
+message FinishQueueItemRequest {
+  // RFC 3339, when a browser last read the pull request on GitHub: what it didn't show yet is still new to the user.
+  // Now if it is in the future.
+  string as_of = 1;
+  optional string head_oid = 2; // its head commit, as older commits may be pushed later
 }
 
 // A bookmark or queued pull request matching a search (GET /api/search?q=&limit=), best first: its repository, title
@@ -104,6 +161,9 @@ message SearchResponse {
 message ErrorResponse {
   string error = 1; // machine-readable code, e.g. "login_required"
   optional string message = 2;
+  // With the version_conflict of an item, the item as it is now
+  optional QueueItem queue_item = 3;
+  optional Bookmark bookmark = 4;
 }
 
 message OkResponse {

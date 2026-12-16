@@ -1,6 +1,7 @@
 // Messages that the dashboard and the content script (src/view.hub.js, src/view.credentials.js) send to the
 // background worker with chrome.runtime.sendMessage. The worker answers every request with a Reply.
 import type {CredentialProblem, ResponseInfo} from './credentials.ts';
+import type {FinishedRef} from './status.ts';
 
 export type Request =
   | {type: 'treehub:signIn'; devLogin?: string}
@@ -11,7 +12,9 @@ export type Request =
   | {type: 'treehub:refreshRepos'; force?: boolean}
   | {type: 'treehub:setBookmark'; repo: string; on: boolean; note?: string}
   | {type: 'treehub:setQueued'; repo: string; number: number; on: boolean; title?: string; seen?: boolean; note?: string}
-  | {type: 'treehub:setNote'; repo: string; number?: number; note: string}
+  | ({type: 'treehub:setFinished'; finished: boolean} & FinishedRef)
+  // `was`: the note the user changed
+  | {type: 'treehub:setNote'; repo: string; number?: number; note: string; was?: string}
   | {type: 'treehub:search'; text: string; limit?: number}
   | {type: 'treehub:queueIfCommented'; repo: string; number: number; since: string}
   | {type: 'treehub:seen'; repo: string; number: number; force?: boolean}

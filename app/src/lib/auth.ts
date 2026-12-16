@@ -6,12 +6,12 @@ import {getMe} from './api.ts';
 import type {Auth} from './storage.ts';
 
 export class AuthError extends Error {
-  constructor(
-    readonly code: string,
-    message: string
-  ) {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
     super(message);
     this.name = 'AuthError';
+    this.code = code;
   }
 }
 

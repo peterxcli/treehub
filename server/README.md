@@ -2,9 +2,9 @@
 
 A Cloudflare Worker (Go compiled with TinyGo to Wasm) and a D1 database that store, per
 GitHub user, the TreeHub extension's repository **bookmarks**, pull request **review
-queue** (with a per-PR "last seen" time) and **history** of viewed repositories and pull
-requests. Pull request statuses are computed by the extension; the server never stores
-GitHub tokens.
+queue** (with a per-PR "last seen" time and whether its review is finished) and **history** of viewed
+repositories and pull requests. It also keeps what the dashboard shows of them from GitHub: the server
+never stores GitHub tokens, so the user's browsers read GitHub, compute the statuses and save them here.
 
 | Layer | Tech |
 | --- | --- |
@@ -29,9 +29,14 @@ protojson does not work under TinyGo). The extension parses responses with proto
 | GET | `/api/me` | `MeResponse` |
 | DELETE | `/api/me` | deletes the account with its bookmarks, queue and history (cascade) → `OkResponse`; its sessions stop working, a later sign-in starts an empty account |
 | POST | `/api/logout-all` | revokes all sessions → `OkResponse` |
-| GET / PUT / DELETE | `/api/bookmarks`, `/api/bookmarks/{owner}/{name}` | list (newest first) / add (idempotent) / remove |
-| GET / PUT / DELETE | `/api/queue`, `/api/queue/{owner}/{name}/{number}` | list / add (body `PutQueueItemRequest`, optional title) / remove |
+| GET / PUT / DELETE | `/api/bookmarks`, `/api/bookmarks/{owner}/{name}` | list (newest first) / add (body `PutBookmarkRequest`, optional note; one that is there stays as it is) / remove |
+| PATCH | `/api/bookmarks/{owner}/{name}?version=` | replaces the note (body `PatchItemRequest`) → `Bookmark` |
+| POST | `/api/bookmarks/details` | saves the details read on GitHub of up to 20 bookmarks; the latest read of each is kept → `OkResponse` |
+| GET / PUT / DELETE | `/api/queue`, `/api/queue/{owner}/{name}/{number}` | list, with the version of the queue and until when it has GitHub's changes / add (body `PutQueueItemRequest`, optional title and note; one that is there stays as it is) / remove |
+| PATCH | `/api/queue/{owner}/{name}/{number}?version=` | replaces the note (body `PatchItemRequest`) → `QueueItem` |
+| POST | `/api/queue/updates` | saves a pull from GitHub: the states of up to 20 pull requests (none if nothing changed), and until when the changes on GitHub are in them → `SaveQueueUpdatesResponse` |
 | POST | `/api/queue/{owner}/{name}/{number}/seen` | sets `last_seen_at` → `QueueItem` (404 if not queued) |
+| PUT / DELETE | `/api/queue/{owner}/{name}/{number}/finished?version=` | marks the review as finished (body `FinishQueueItemRequest`: what the user knew of the pull request) / puts it back to review → `QueueItem` |
 | GET | `/api/history?limit=&cursor=&kind=` | `ListHistoryResponse`, last viewed first: `limit` 1–100 (default 50), `kind` `repo` or `pull`; pass `next_cursor` back as `cursor` for the next page |
 | PUT | `/api/history/repos/{owner}/{name}`, `/api/history/pulls/{owner}/{name}/{number}` | records a view (body `RecordViewRequest`, optional title) → `RecordViewResponse`; stores nothing and answers `paused` while paused |
 | DELETE | `/api/history/repos/{owner}/{name}`, `/api/history/pulls/{owner}/{name}/{number}` | removes one entry (idempotent) → `OkResponse` |
@@ -43,6 +48,22 @@ Errors are `ErrorResponse` (`login_required`, `invalid_request`, `invalid_repo`,
 user: 1000 bookmarks, 500 queued pull requests, and the 5000 most recently viewed history
 entries (a new one pushes out the oldest; views are never refused). History entries expire
 `retention_days` after their last view.
+
+### Several browsers
+
+The browsers of a user change the same data, rarely at the same moment. So nothing is locked: a change says
+which version it was made from, and is refused with `409 version_conflict` if there is another one by then.
+
+- **Pulls from GitHub** are made from a version of the whole queue (`ListQueueResponse.version`).
+  `POST /api/queue/updates` checks it, saves the states and moves the version in one transaction
+  (`internal/api/updates.go`), so of two browsers pulling at once, one saves everything and the other nothing. The
+  refused one lists the queue again and waits for its next pull (`pull` in `../app/src/lib/hub.ts`).
+- **Changes of the user** to a bookmark or a queued pull request are made from the version of that item
+  (`?version=N`). The answer to a refused one has the current item, for the extension to decide again from it and
+  retry (`changeItem`). Removing an item and marking it as seen don't take a version.
+
+The transaction is D1's `batch()`, as D1 has no interactive ones. There is no isolation level to pick: D1 is SQLite,
+which writes one transaction at a time, so they are always serializable, the strictest level.
 
 ## Local development
 

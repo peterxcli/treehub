@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"sort"
@@ -11,81 +12,69 @@ import (
 	treehubv1 "github.com/peterxcli/treehub/server/gen/go/treehub/v1"
 )
 
+// Two browsers change the notes of the same items, each from the version it knows.
 func TestNotes(t *testing.T) {
 	e := newTestEnv(t, Config{})
 	token := e.session("octocat", 1)
-	bookmark := func(body string) *treehubv1.Bookmark {
-		t.Helper()
-		return decode[treehubv1.Bookmark](t, e.do("PUT", "/api/bookmarks/apache/ratis", token, body), http.StatusOK)
-	}
-
-	// A bookmark keeps its note when saved without one; an empty note removes it
-	if b := bookmark(`{"note":"  Raft library  "}`); b.GetNote() != "Raft library" {
-		t.Fatalf("note = %q", b.GetNote())
-	}
-	for _, body := range []string{"", "{}", `{"note":null}`} {
-		if b := bookmark(body); b.GetNote() != "Raft library" {
-			t.Fatalf("body %q: note = %q", body, b.GetNote())
+	for _, path := range []string{"/api/bookmarks/apache/ratis", "/api/queue/apache/ozone/11302"} {
+		type item struct {
+			Note    *string
+			Version int
 		}
-	}
-	list := decode[treehubv1.ListBookmarksResponse](t, e.do("GET", "/api/bookmarks", token, ""), http.StatusOK)
-	if len(list.Bookmarks) != 1 || list.Bookmarks[0].GetNote() != "Raft library" {
-		t.Fatalf("bookmarks = %+v", list.Bookmarks)
-	}
-	if b := bookmark(`{"note":"   "}`); b.Note != nil {
-		t.Fatalf("note = %q", b.GetNote())
-	}
-	wantError(t, e.do("PUT", "/api/bookmarks/apache/ratis", token, `{"note":"`+strings.Repeat("é", 2001)+`"}`),
-		http.StatusBadRequest, "invalid_note")
-	if b := bookmark(`{"note":"` + strings.Repeat("é", 2000) + `"}`); len([]rune(b.GetNote())) != 2000 {
-		t.Fatalf("note of %d characters", len([]rune(b.GetNote())))
+		saved := func(method, target, body string) string {
+			t.Helper()
+			it := decode[item](t, e.do(method, target, token, body), http.StatusOK)
+			if it.Note == nil {
+				return fmt.Sprintf("%d none", it.Version)
+			}
+			return fmt.Sprintf("%d %s", it.Version, *it.Note)
+		}
+		at := func(version int) string { return fmt.Sprintf("%s?version=%d", path, version) }
+		want := func(got, want string) {
+			t.Helper()
+			if got != want {
+				t.Fatalf("%s: %q, want %q", path, got, want)
+			}
+		}
+
+		// Not there, then added with a note: adding it again changes nothing
+		wantError(t, e.do("PATCH", at(1), token, `{"note":"x"}`), http.StatusNotFound, "not_found")
+		want(saved("PUT", path, `{"note":"  Raft library  "}`), "1 Raft library")
+		want(saved("PUT", path, `{"note":"Other"}`), "1 Raft library")
+
+		want(saved("PATCH", at(1), `{"note":"Look again"}`), "2 Look again")
+		// From another version: refused, with the item as it is
+		for _, version := range []int{0, 1, 3} {
+			c := wantError(t, e.do("PATCH", at(version), token, `{"note":"Lost"}`), http.StatusConflict, "version_conflict")
+			note, current := c.Bookmark.GetNote(), c.Bookmark.GetVersion()
+			if c.QueueItem != nil {
+				note, current = c.QueueItem.GetNote(), c.QueueItem.Version
+			}
+			if note != "Look again" || current != 2 || (c.Bookmark == nil) == (c.QueueItem == nil) {
+				t.Fatalf("%s from version %d: %+v", path, version, c)
+			}
+		}
+		for _, version := range []string{"", "?version=", "?version=x", "?version=-1"} {
+			wantError(t, e.do("PATCH", path+version, token, `{"note":"x"}`), http.StatusBadRequest, "invalid_request")
+		}
+
+		long := strings.Repeat("é", 2000)
+		wantError(t, e.do("PATCH", at(2), token, `{"note":"`+long+`é"}`), http.StatusBadRequest, "invalid_note")
+		want(saved("PATCH", at(2), `{"note":"`+long+`"}`), "3 "+long)
+		want(saved("PATCH", at(3), `{"note":"   "}`), "4 none")
+		wantError(t, e.do("PATCH", at(4), "", `{"note":"x"}`), http.StatusUnauthorized, "login_required")
+		wantOK(t, e.do("DELETE", path, token, ""))
 	}
 
-	// A queued pull request: its title and note change independently
-	path := "/api/queue/apache/ozone/11302"
-	item := func(body string) *treehubv1.QueueItem {
-		t.Helper()
-		return decode[treehubv1.QueueItem](t, e.do("PUT", path, token, body), http.StatusOK)
+	// Every change of the user counts, whatever it is; a visit doesn't need the version
+	const path = "/api/queue/apache/ozone/11302"
+	decode[treehubv1.QueueItem](t, e.do("PUT", path, token, ""), http.StatusOK)
+	if q := decode[treehubv1.QueueItem](t, e.do("POST", path+"/seen", token, ""), http.StatusOK); q.Version != 2 {
+		t.Fatalf("seen = %+v", q)
 	}
-	if q := item(`{"title":"Refactor reads","note":"Check checksums"}`); q.GetTitle() != "Refactor reads" || q.GetNote() != "Check checksums" {
-		t.Fatalf("item = %+v", q)
+	for _, c := range [][2]string{{"PATCH", "?version=1"}, {"PUT", "/finished?version=1"}, {"DELETE", "/finished?version=1"}} {
+		wantError(t, e.do(c[0], path+c[1], token, `{"note":"x","as_of":"2026-12-16T10:00:00Z"}`), http.StatusConflict, "version_conflict")
 	}
-	if q := item(`{"title":"Refactor streaming reads"}`); q.GetNote() != "Check checksums" {
-		t.Fatalf("item = %+v", q)
-	}
-	if q := item(`{"note":"Look again"}`); q.GetTitle() != "Refactor streaming reads" || q.GetNote() != "Look again" {
-		t.Fatalf("item = %+v", q)
-	}
-	seen := decode[treehubv1.QueueItem](t, e.do("POST", path+"/seen", token, ""), http.StatusOK)
-	if seen.GetNote() != "Look again" || seen.GetTitle() != "Refactor streaming reads" {
-		t.Fatalf("seen = %+v", seen)
-	}
-	queue := decode[treehubv1.ListQueueResponse](t, e.do("GET", "/api/queue", token, ""), http.StatusOK)
-	if len(queue.Items) != 1 || queue.Items[0].GetNote() != "Look again" {
-		t.Fatalf("queue = %+v", queue.Items)
-	}
-
-	// PATCH changes a queued pull request the same way, and only a queued one
-	patch := func(body string) *treehubv1.QueueItem {
-		t.Helper()
-		return decode[treehubv1.QueueItem](t, e.do("PATCH", path, token, body), http.StatusOK)
-	}
-	if q := patch(`{"title":"  Refactor block reads  "}`); q.GetTitle() != "Refactor block reads" || q.GetNote() != "Look again" {
-		t.Fatalf("patched = %+v", q)
-	}
-	if q := patch(`{"note":""}`); q.Note != nil || q.GetTitle() != "Refactor block reads" {
-		t.Fatalf("patched = %+v", q)
-	}
-	if q := patch(""); q.GetTitle() != "Refactor block reads" || q.LastSeenAt == nil {
-		t.Fatalf("patched = %+v", q)
-	}
-	wantError(t, e.do("PATCH", path, token, `{"note":"`+strings.Repeat("x", 2001)+`"}`), http.StatusBadRequest, "invalid_note")
-	wantOK(t, e.do("DELETE", path, token, ""))
-	wantError(t, e.do("PATCH", path, token, `{"title":"Back?"}`), http.StatusNotFound, "not_found")
-	if n := e.count("SELECT COUNT(*) FROM queue_items"); n != 0 {
-		t.Fatalf("PATCH queued it again: %d items", n)
-	}
-	wantError(t, e.do("PATCH", path, "", `{"title":"x"}`), http.StatusUnauthorized, "login_required")
 }
 
 func TestSearch(t *testing.T) {
@@ -178,12 +167,15 @@ func TestSearch(t *testing.T) {
 		t.Fatalf("renamed: %q", got)
 	}
 	// Changes and removals show at once
-	put("/api/queue/apache/ozone/11314", `{"note":"Benchmark the checksum path"}`)
+	if rec := e.do("PATCH", "/api/queue/apache/ozone/11314?version=1", renamed, `{"note":"Benchmark the checksum path"}`); rec.Code != http.StatusOK {
+		t.Fatalf("PATCH: %d %s", rec.Code, rec.Body)
+	}
 	if got := keys(search(renamed, "checksum")); !strings.Contains(got, "11314") {
 		t.Fatalf("after a note: %q", got)
 	}
-	if rec := e.do("PATCH", "/api/queue/apache/ozone/11314", renamed, `{"title":"Positional reads without locks"}`); rec.Code != http.StatusOK {
-		t.Fatalf("PATCH: %d %s", rec.Code, rec.Body)
+	if rec := e.do("POST", "/api/queue/updates", renamed,
+		`{"version":0,"items":[{"repo":"apache/ozone","number":11314,"state":"{}","title":"Positional reads without locks"}]}`); rec.Code != http.StatusOK {
+		t.Fatalf("updates: %d %s", rec.Code, rec.Body)
 	}
 	if got := keys(search(renamed, "positional")); got != "queue:apache/ozone#11314" {
 		t.Fatalf("after a new title: %q", got)

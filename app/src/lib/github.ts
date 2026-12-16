@@ -1,17 +1,22 @@
-// GitHub GraphQL requests of the background worker: statuses of queued pull requests, details of bookmarks, and
-// whether the user commented on a pull request.
+// GitHub GraphQL requests of the background worker: the log of changes, statuses of queued pull requests, details of
+// bookmarks, and whether the user commented on a pull request.
 import {GITHUB_API} from '../config.ts';
 import {
+  FIRST_LOG_PAGES,
   QUERY_BATCH_SIZE,
+  buildLogQuery,
   buildQueueQuery,
   prKey,
+  readLogPages,
   readQueueResult,
   toPRState,
+  type LogPage,
+  type LogQueryData,
+  type PRRead,
   type PRRef,
-  type PRState,
   type QueueQueryResult
 } from './status.ts';
-import type {QueueEntry, RepoMeta} from './storage.ts';
+import type {RepoDetails} from './storage.ts';
 
 export class GitHubError extends Error {
   readonly status: number;
@@ -98,7 +103,7 @@ async function mapLimit<T, R>(items: T[], limit: number, task: (item: T) => Prom
   return results;
 }
 
-function chunk<T>(items: T[], size: number): T[][] {
+export function chunk<T>(items: T[], size: number): T[][] {
   const chunks: T[][] = [];
   for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
   return chunks;
@@ -111,17 +116,17 @@ function isFatal(err: unknown): boolean {
   );
 }
 
-/** Fetches the queued pull requests and computes their statuses for `me`, by {@link prKey}. */
-export async function fetchQueueStates(token: string, entries: QueueEntry[], me: string): Promise<Record<string, PRState>> {
-  const now = new Date().toISOString();
-  const states: Record<string, PRState> = {};
+/** Reads pull requests and computes their statuses for `me`, by {@link prKey}. */
+export async function fetchPullRequests(token: string, refs: PRRef[], me: string): Promise<Map<string, PRRead>> {
+  const reads = new Map<string, PRRead>();
 
-  const fetchBatch = async (batch: QueueEntry[]): Promise<void> => {
+  const fetchBatch = async (batch: PRRef[]): Promise<void> => {
+    const at = new Date().toISOString();
     try {
       const result = await graphql<QueueQueryResult['data']>(token, buildQueueQuery(batch));
       readQueueResult(batch, result as QueueQueryResult).forEach((node, index) => {
-        const entry = batch[index];
-        states[prKey(entry)] = toPRState(entry, node, {me, lastSeenAt: entry.lastSeenAt}, now);
+        const read: PRRead = 'error' in node ? {at, error: node.error} : {at, state: toPRState(node, me, at), title: node.title.trim()};
+        reads.set(prKey(batch[index]), read);
       });
     } catch (err) {
       if (isFatal(err)) throw err;
@@ -131,15 +136,31 @@ export async function fetchQueueStates(token: string, entries: QueueEntry[], me:
         await fetchBatch(batch.slice(0, half));
         await fetchBatch(batch.slice(half));
       } else {
-        const entry = batch[0];
-        states[prKey(entry)] = toPRState(entry, {error: (err as Error).message}, {me}, now);
+        reads.set(prKey(batch[0]), {at, error: (err as Error).message});
       }
     }
   };
 
   // A few requests at a time: GitHub's secondary rate limits punish bursts
-  await mapLimit(chunk(entries, QUERY_BATCH_SIZE), 3, fetchBatch);
-  return states;
+  await mapLimit(chunk(refs, QUERY_BATCH_SIZE), 3, fetchBatch);
+  return reads;
+}
+
+/**
+ * Reads the log of the pull requests of the user (the token's) since a time: when those that changed were last
+ * updated, by their lowercased URL. A request per 100, however many they follow. Undefined if it is too long.
+ */
+export async function fetchLog(token: string, since: string): Promise<Map<string, string> | undefined> {
+  const changes = new Map<string, string>();
+  let pages: LogPage[] | undefined = FIRST_LOG_PAGES;
+  while (pages && pages.length) {
+    const {data} = await graphql<LogQueryData>(token, buildLogQuery(since, pages));
+    // Moving on without a page would miss its changes for good. (Errors about single pull requests, e.g. of an
+    // organization that doesn't allow TreeHub, are fine: the token can't read those anyway.)
+    if (!data || pages.some(({log}) => !data[log])) throw new GitHubError(200, 'GitHub did not say which pull requests changed.');
+    pages = readLogPages(data, changes);
+  }
+  return pages && changes;
 }
 
 const REPO_FRAGMENT = `
@@ -168,9 +189,9 @@ interface RepoNode {
 }
 
 /** Fetches details of repositories ("owner/name"), by lowercased name. */
-export async function fetchRepos(token: string, repos: string[]): Promise<Record<string, RepoMeta>> {
+export async function fetchRepos(token: string, repos: string[]): Promise<Record<string, RepoDetails>> {
   const now = new Date().toISOString();
-  const metas: Record<string, RepoMeta> = {};
+  const metas: Record<string, RepoDetails> = {};
   await mapLimit(chunk(repos, 50), 2, async (batch) => {
     const fields = batch.map((repo, index) => {
       const [owner, name] = repo.split('/');
@@ -185,7 +206,6 @@ export async function fetchRepos(token: string, repos: string[]): Promise<Record
       const error = (result.errors || []).find((e) => e.path && e.path[0] === `r${index}`);
       metas[repo.toLowerCase()] = node
         ? {
-            repo: node.nameWithOwner,
             description: node.description,
             stars: node.stargazerCount,
             language: node.primaryLanguage,
@@ -197,7 +217,6 @@ export async function fetchRepos(token: string, repos: string[]): Promise<Record
             fetchedAt: now
           }
         : {
-            repo,
             description: null,
             stars: 0,
             language: null,

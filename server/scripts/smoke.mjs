@@ -83,7 +83,7 @@ async function main() {
     const want = {
       "access-control-allow-origin": "*",
       "access-control-allow-headers": "Authorization, Content-Type",
-      "access-control-allow-methods": "GET, PUT, POST, DELETE, OPTIONS",
+      "access-control-allow-methods": "GET, PUT, PATCH, POST, DELETE, OPTIONS",
       "access-control-max-age": "86400",
     };
     for (const [k, v] of Object.entries(want)) {
@@ -172,20 +172,65 @@ async function main() {
     check(item.repo === "octo-org/hello-world" && item.number === 42 && item.title === "Smoke test PR" && item.added_at, "PUT queue item", item);
     check(item.last_seen_at === undefined, "new item already seen", item);
     const kept = await expectJSON("PUT", path, 200, { token: session });
-    check(kept.title === "Smoke test PR", "PUT without body keeps the title", kept);
+    check(kept.title === "Smoke test PR", "PUT of a queued one keeps it as it is", kept);
     let list = await expectJSON("GET", "/api/queue", 200, { token: session });
     check((list.items || []).length === 1 && list.items[0].number === 42, "GET queue", list);
     const seen = await expectJSON("POST", `${path}/seen`, 200, { token: session });
     check(typeof seen.last_seen_at === "string" && !Number.isNaN(Date.parse(seen.last_seen_at)), "seen sets last_seen_at", seen);
     const missing = await expectJSON("POST", "/api/queue/octo-org/hello-world/43/seen", 404, { token: session });
     check(missing.error === "not_found", "seen on a missing item", missing);
+    const oid = "7eb73c20241465745ea97afd0f8baa13f7a5a6df";
+    const finished = await expectJSON("PUT", `${path}/finished?version=${seen.version}`, 200, { token: session, body: { as_of: "2026-01-02T03:04:05.678Z", head_oid: oid } });
+    check(finished.finished_at === "2026-01-02T03:04:05.678Z" && finished.finished_head_oid === oid && finished.title === "Smoke test PR", "finish", finished);
+    const badFinish = await expectJSON("PUT", `${path}/finished?version=${finished.version}`, 400, { token: session, body: { as_of: "yesterday" } });
+    check(badFinish.error === "invalid_body", "finish with a bad time", badFinish);
+    const back = await expectJSON("DELETE", `${path}/finished?version=${finished.version}`, 200, { token: session });
+    check(back.finished_at === undefined && back.finished_head_oid === undefined && back.last_seen_at === seen.last_seen_at, "put back to review", back);
+    // A change from an older version is refused, with the current item.
+    const conflict = await expectJSON("PATCH", `${path}?version=${back.version - 1}`, 409, { token: session, body: { note: "lost" } });
+    check(conflict.error === "version_conflict" && conflict.queue_item.version === back.version && !conflict.queue_item.note, "version conflict", conflict);
+    const noted = await expectJSON("PATCH", `${path}?version=${back.version}`, 200, { token: session, body: { note: "kept" } });
+    check(noted.note === "kept" && noted.version === back.version + 1, "PATCH from the current version", noted);
+    // Pulls from GitHub: of those made from the same version at once, one is saved, with all that it read.
+    await expectJSON("PUT", "/api/queue/octo-org/hello-world/44", 200, { token: session });
+    list = await expectJSON("GET", "/api/queue", 200, { token: session });
+    check(!list.version && !list.checked_at, "a queue never pulled", list);
+    const state = (browser) => JSON.stringify({ browser, title: 'a "quoted" 標題' });
+    const pull = (version, checkedAt, items) =>
+      call("POST", "/api/queue/updates", { token: session, body: { version, checked_at: checkedAt, items } });
+    const pulls = await Promise.all(
+      [0, 1, 2, 3, 4].map((browser) =>
+        pull(0, `2026-01-02T03:04:0${browser}.678Z`, [
+          { repo: "Octo-Org/hello-world", number: 42, state: state(browser), title: "Renamed" },
+          { repo: "octo-org/hello-world", number: 44, state: state(browser) },
+          { repo: "octo-org/hello-world", number: 45, state: state(browser) }, // not queued
+        ]),
+      ),
+    );
+    check(pulls.map((r) => r.status).sort().join() === "200,409,409,409,409", "pulls at once", pulls.map((r) => r.status));
+    check(pulls.every((r) => r.status === 200 || r.json.error === "version_conflict"), "refused pulls", pulls.map((r) => r.json));
+    const winner = pulls.findIndex((r) => r.status === 200);
+    const at = `2026-01-02T03:04:0${winner}.678Z`;
+    check(pulls[winner].json.version === 1 && pulls[winner].json.checked_at === at, "the saved pull", pulls[winner].json);
+    list = await expectJSON("GET", "/api/queue", 200, { token: session });
+    const saved = list.items.find((q) => q.number === 42);
+    check(list.items.length === 2 && list.items.every((q) => q.state === state(winner)), "states of one browser", list);
+    check(saved.title === "Renamed" && saved.note === "kept" && saved.version === noted.version, "a pull isn't a change of the user", saved);
+    check(list.version === 1 && list.checked_at === at, "progress in GET queue", list);
+    // Nothing changed: only the time moves.
+    const noop = await pull(1, "2026-02-02T03:04:05.678Z");
+    check(noop.status === 200 && noop.json.version === 2 && noop.json.checked_at === "2026-02-02T03:04:05.678Z", "pull without changes", noop.json);
+    // An invalid one: nothing is saved.
+    const badPull = await pull(2, "2026-03-02T03:04:05.678Z", [{ repo: "octo-org/hello-world", number: 44, state: "{" }]);
+    check(badPull.status === 400 && badPull.json.error === "invalid_body", "invalid pull", badPull.json);
+    await expectJSON("DELETE", "/api/queue/octo-org/hello-world/44", 200, { token: session });
     const del = await expectJSON("DELETE", path, 200, { token: session });
     check(del.ok === true, "DELETE queue item", del);
     list = await expectJSON("GET", "/api/queue", 200, { token: session });
     check((list.items || []).length === 0, "queue item still listed after DELETE", list);
     const badNumber = await expectJSON("PUT", "/api/queue/octo-org/hello-world/0", 400, { token: session });
     check(badNumber.error === "invalid_number", "invalid number", badNumber);
-    ok("queue PUT / GET / seen / DELETE (+ title keep, 404, validation)");
+    ok("queue PUT / GET / seen / finished / updates / DELETE (+ versions, pulls at once, 404, validation)");
   }
 
   // History. Timestamps come from the Worker's clock, so two quick views may

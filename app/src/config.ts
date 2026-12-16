@@ -12,8 +12,11 @@ export const DEV_LOGIN = env.VITE_TREEHUB_DEV_LOGIN === 'true';
 
 export const GITHUB_API = 'https://api.github.com';
 
-/** How often queued pull requests are refreshed in the background. */
-export const REFRESH_MINUTES = 15;
+/**
+ * How long to wait between two automatic refreshes of the review queue: each time a random time in between, so that
+ * the browsers of a user don't keep refreshing at the same moment.
+ */
+export const REFRESH_MINUTES = {min: 10, max: 20};
 
-/** Opening the dashboard refreshes statuses older than this. */
+/** Automatic refreshes only ask GitHub when the last one, of any browser, is older than this. */
 export const STALE_MS = 2 * 60 * 1000;

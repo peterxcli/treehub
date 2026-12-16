@@ -2,7 +2,7 @@
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import logo from '../../../icons/icon48.png';
 import {STALE_MS} from '../config.ts';
-import {needsAttention, prKey} from '../lib/status.ts';
+import {needsAttention} from '../lib/status.ts';
 import AccountMenu from './components/AccountMenu.vue';
 import BookmarksView from './components/BookmarksView.vue';
 import CredentialProblemCard from './components/CredentialProblemCard.vue';
@@ -44,16 +44,10 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 const account = computed(() => state.auth && state.auth.account);
-const queueCount = computed(() => (state.hub ? state.hub.queue.length : 0));
+// Those to review
+const queueCount = computed(() => (state.hub ? state.hub.queue.filter((entry) => !entry.finishedAt).length : 0));
 const bookmarkCount = computed(() => (state.hub ? state.hub.bookmarks.length : 0));
-const attentionCount = computed(() => {
-  const {hub, statuses, auth} = state;
-  if (!hub || !statuses || !auth || statuses.login !== auth.account.login) return 0;
-  return hub.queue.filter((entry) => {
-    const pr = statuses.states[prKey(entry)];
-    return !!pr && needsAttention(pr);
-  }).length;
-});
+const attentionCount = computed(() => (state.hub ? state.hub.queue.filter(needsAttention).length : 0));
 
 /** Brings statuses up to date when the page is opened or shown again. */
 function refreshIfStale() {

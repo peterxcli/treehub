@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -57,6 +58,7 @@ func newTestEnv(t *testing.T, cfg Config) *testEnv {
 	e.srv = &Server{
 		Q:        db.New(e.db),
 		DB:       e.db,
+		Transact: transactSQLite(e.db),
 		Sessions: sessions,
 		GitHub:   &auth.GitHub{ClientID: "client-id", ClientSecret: "client-secret", HTTP: &http.Client{Transport: e.github}},
 		Cfg:      cfg,
@@ -64,6 +66,56 @@ func newTestEnv(t *testing.T, cfg Config) *testEnv {
 	}
 	e.h = e.srv.Handler()
 	return e
+}
+
+// transactSQLite does what D1's batch() does in the Worker (cmd/worker/transact_js.go).
+func transactSQLite(sqldb *sql.DB) db.Transactor {
+	return func(ctx context.Context, statements []db.Statement) ([]json.RawMessage, error) {
+		tx, err := sqldb.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+		if err != nil {
+			return nil, err
+		}
+		defer tx.Rollback()
+		results := make([]json.RawMessage, len(statements))
+		for i, statement := range statements {
+			if results[i], err = queryJSON(ctx, tx, statement); err != nil {
+				return nil, err
+			}
+		}
+		return results, tx.Commit()
+	}
+}
+
+func queryJSON(ctx context.Context, tx *sql.Tx, statement db.Statement) (json.RawMessage, error) {
+	rows, err := tx.QueryContext(ctx, statement.Query, statement.Args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	columns, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	all := []map[string]any{}
+	for rows.Next() {
+		values := make([]any, len(columns))
+		into := make([]any, len(columns))
+		for i := range values {
+			into[i] = &values[i]
+		}
+		if err := rows.Scan(into...); err != nil {
+			return nil, err
+		}
+		row := map[string]any{}
+		for i, column := range columns {
+			row[column] = values[i]
+		}
+		all = append(all, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return json.Marshal(all)
 }
 
 func openTestDB(t *testing.T) *sql.DB {

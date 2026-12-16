@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {fetchQueueStates} from '../app/src/lib/github.ts';
+import {fetchLog, fetchPullRequests} from '../app/src/lib/github.ts';
 import {prKey, type PRNode, type PRRef, type QueueQueryResult} from '../app/src/lib/status.ts';
 
 const fixture: {refs: PRRef[]; result: QueueQueryResult} = JSON.parse(
@@ -41,19 +41,57 @@ const entries = [11314, 11321, 10183, 11325, 10765].map(entry);
 
 test('fetches the queue in one aliased query and computes statuses for the handle', async () => {
   const queries = mockGitHub();
-  const states = await fetchQueueStates('token', entries, 'peterxcli');
+  const states = await fetchPullRequests('token', entries, 'peterxcli');
   assert.deepEqual(queries, [[11314, 11321, 10183, 11325, 10765]]);
-  assert.equal(states[prKey(entry(11314))].statuses[0].key, 'review_requested');
-  assert.equal(states[prKey(entry(10765))].state, 'closed');
+  const read = states.get(prKey(entry(11314)))!;
+  assert.ok('state' in read);
+  assert.equal(read.title, nodes.get(11314)!.title);
+  assert.equal(read.state.statuses[0].key, 'review_requested');
+});
+
+test('reads all the pages of the log, only of the searches that have more', async () => {
+  const queries: string[] = [];
+  const url = (n: number) => `https://github.com/apache/ozone/pull/${n}`;
+  const log = (from: number, count: number, total = count) => ({
+    issueCount: total,
+    pageInfo: {hasNextPage: from + count < total, endCursor: `cursor:${from + count}`},
+    nodes: Array.from({length: count}, (_, i) => ({url: url(from + i), updatedAt: '2026-12-16T10:00:00Z'}))
+  });
+  let answers: object[] = [
+    {data: {involved: log(0, 100, 250), reviewed: log(0, 3), requested: log(900, 1)}},
+    {data: {involved: log(100, 100, 250)}},
+    // An organization doesn't allow TreeHub: the token can't read its pull request, the rest is there
+    {data: {involved: {...log(200, 50, 250), nodes: [null, ...log(201, 49).nodes]}}, errors: [{message: 'No access'}]}
+  ];
+  globalThis.fetch = (async (_url: string, init: {body: string}) => {
+    queries.push(JSON.parse(init.body).query);
+    return Response.json(answers.shift());
+  }) as typeof fetch;
+  const changes = (await fetchLog('token', '2026-12-16T09:00:00.000Z'))!;
+  assert.equal(changes.size, 250);
+  assert.ok(changes.has(url(0)) && !changes.has(url(200)) && changes.has(url(249)) && changes.has(url(900)));
+  assert.deepEqual(queries.map((q) => [...q.matchAll(/(\w+): search/g)].map((m) => m[1]).join()), [
+    'involved,reviewed,requested',
+    'involved',
+    'involved'
+  ]);
+  assert.match(queries[2], /after: "cursor:200"/);
+
+  answers = [{data: {involved: log(0, 100, 1001), reviewed: log(0, 0), requested: log(0, 0)}}];
+  assert.equal(await fetchLog('token', '2026-12-16T09:00:00.000Z'), undefined);
+  // A search failed: moving on would miss its changes
+  answers = [{data: {involved: log(0, 1), reviewed: null, requested: log(0, 0)}, errors: [{message: 'Timeout'}]}];
+  await assert.rejects(fetchLog('token', '2026-12-16T09:00:00.000Z'), /which pull requests changed/);
 });
 
 test('a query GitHub fails to run is split until the failing pull request is alone', async () => {
   const queries = mockGitHub({failing: [10183]});
-  const states = await fetchQueueStates('token', entries, 'peterxcli');
-  assert.equal(states[prKey(entry(10183))].error, TIMEOUT);
+  const states = await fetchPullRequests('token', entries, 'peterxcli');
+  const failed = states.get(prKey(entry(10183)))!;
+  assert.equal('error' in failed && failed.error, TIMEOUT);
   for (const number of [11314, 11321, 11325, 10765]) {
-    assert.equal(states[prKey(entry(number))].error, undefined, `#${number}`);
-    assert.ok(states[prKey(entry(number))].statuses.length, `#${number}`);
+    const read = states.get(prKey(entry(number)))!;
+    assert.ok('state' in read && read.state.statuses.length, `#${number}`);
   }
   // 5 -> 3 + 2 -> (2 + 1) + 2
   assert.deepEqual(queries, [
@@ -67,11 +105,11 @@ test('a query GitHub fails to run is split until the failing pull request is alo
 
 test('rate limits and rejected tokens stop the refresh instead of splitting', async () => {
   let queries = mockGitHub({status: 403, body: {message: 'API rate limit exceeded for user ID 1.'}});
-  await assert.rejects(fetchQueueStates('token', entries, 'peterxcli'), /rate limit/);
+  await assert.rejects(fetchPullRequests('token', entries, 'peterxcli'), /rate limit/);
   assert.equal(queries.length, 1);
 
   queries = mockGitHub({status: 401, body: {message: 'Bad credentials'}});
-  await assert.rejects(fetchQueueStates('token', entries, 'peterxcli'), /sign in again/);
+  await assert.rejects(fetchPullRequests('token', entries, 'peterxcli'), /sign in again/);
   assert.equal(queries.length, 1);
 });
 

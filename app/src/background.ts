@@ -1,24 +1,31 @@
 // Background service worker: answers requests of the dashboard and the sidebar (lib/messages.ts), refreshes the
 // review queue periodically and shows how many pull requests need attention on the toolbar icon.
-import {REFRESH_MINUTES} from './config.ts';
+import {REFRESH_MINUTES, STALE_MS} from './config.ts';
 import * as hub from './lib/hub.ts';
 import type {Reply, Request} from './lib/messages.ts';
-import {load} from './lib/storage.ts';
 
-const ALARM = 'treehub.refresh';
+const TIMER = 'treehub.refresh';
 const DASHBOARD = chrome.runtime.getURL('dashboard.html');
 
-async function ensureAlarm(): Promise<void> {
-  if (!(await chrome.alarms.get(ALARM))) {
-    await chrome.alarms.create(ALARM, {periodInMinutes: REFRESH_MINUTES, delayInMinutes: 1});
+/** Starts the wait for the next automatic refresh over, for another random time. */
+async function restartTimer(): Promise<void> {
+  const {min, max} = REFRESH_MINUTES;
+  await chrome.alarms.create(TIMER, {delayInMinutes: min + Math.random() * (max - min)});
+}
+
+/** Refreshes the review queue, then waits for the next time, however it went. */
+async function refresh(ifOlderThanMs?: number): Promise<void> {
+  // Already now, in case the browser stops this worker meanwhile
+  await restartTimer();
+  try {
+    await hub.pull({ifOlderThanMs});
+  } finally {
+    await restartTimer();
   }
 }
 
-async function refreshAll(): Promise<void> {
-  const {auth} = await load();
-  if (!auth) return;
-  await hub.sync();
-  await hub.refreshStatuses();
+function autoRefresh(): void {
+  refresh(STALE_MS).catch((err) => console.warn('[TreeHub] refresh failed:', err));
 }
 
 /** Focuses the dashboard if it is open, else opens it. */
@@ -45,8 +52,7 @@ async function handle(request: Request): Promise<unknown> {
     case 'treehub:sync':
       return hub.sync();
     case 'treehub:refresh':
-      if (request.ifOlderThanMs !== undefined) return hub.refreshIfOlderThan(request.ifOlderThanMs);
-      return refreshAll();
+      return refresh(request.ifOlderThanMs);
     case 'treehub:refreshRepos':
       return hub.refreshRepos(request.force);
     case 'treehub:setBookmark':
@@ -57,8 +63,13 @@ async function handle(request: Request): Promise<unknown> {
         seen: request.seen,
         note: request.note
       });
+    case 'treehub:setFinished':
+      return hub.setFinished(
+        {repo: request.repo, number: request.number, asOf: request.asOf, headOid: request.headOid},
+        request.finished
+      );
     case 'treehub:setNote':
-      return hub.setNote({repo: request.repo, number: request.number}, request.note);
+      return hub.setNote({repo: request.repo, number: request.number}, request.note, request.was);
     case 'treehub:search':
       return hub.search(request.text, request.limit);
     case 'treehub:queueIfCommented':
@@ -113,15 +124,15 @@ chrome.action.onClicked.addListener(() => {
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === ALARM) refreshAll().catch((err) => console.warn('[TreeHub] refresh failed:', err));
+  if (alarm.name === TIMER) autoRefresh();
 });
 
 chrome.runtime.onInstalled.addListener(() => {
-  void ensureAlarm();
   void hub.updateBadge();
+  autoRefresh();
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  void ensureAlarm();
   void hub.updateBadge();
+  autoRefresh();
 });

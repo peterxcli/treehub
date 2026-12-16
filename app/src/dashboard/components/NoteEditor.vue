@@ -6,11 +6,17 @@ import Octicon from './Octicon.vue';
 
 const MAX_LENGTH = 2000;
 
-const props = defineProps<{note?: string; busy?: boolean}>();
-const emit = defineEmits<{save: [note: string]}>();
+const props = defineProps<{
+  note?: string;
+  busy?: boolean;
+  /** Saves the note, given the one it was when the editing started. Resolves whether it did. */
+  save: (note: string, was?: string) => Promise<boolean>;
+}>();
 const editing = defineModel<boolean>('editing', {default: false});
 
 const draft = ref('');
+// The note changed here: another tab or browser may change it meanwhile
+let was: string | undefined;
 const textarea = ref<HTMLTextAreaElement | null>(null);
 const expanded = ref(false);
 // Long notes show their first lines until expanded
@@ -20,17 +26,23 @@ watch(
   editing,
   async (on) => {
     if (!on) return;
-    draft.value = props.note || '';
+    draft.value = was = props.note || '';
     await nextTick();
     textarea.value?.focus();
   },
   {immediate: true}
 );
 
-function save() {
-  editing.value = false;
+async function submit() {
+  if (props.busy) return;
   const note = draft.value.trim();
-  if (note !== (props.note || '')) emit('save', note);
+  if (note === was) {
+    editing.value = false;
+    return;
+  }
+  // Stays open, with what was typed, if it fails: saving again then replaces the note there is now
+  if (await props.save(note, was)) editing.value = false;
+  else was = undefined;
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -39,18 +51,19 @@ function onKeydown(event: KeyboardEvent) {
     editing.value = false;
   } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
     event.preventDefault();
-    save();
+    void submit();
   }
 }
 </script>
 
 <template>
-  <form v-if="editing" class="note-form" @submit.prevent="save">
+  <form v-if="editing" class="note-form" @submit.prevent="submit">
     <textarea
       ref="textarea"
       v-model="draft"
       rows="3"
       :maxlength="MAX_LENGTH"
+      :readonly="busy"
       placeholder="A note for yourself: why you follow it, what to check… You can search notes."
       aria-label="Note"
       @keydown="onKeydown"

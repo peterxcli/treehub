@@ -110,8 +110,52 @@ func (q *Queries) DeleteUser(ctx context.Context, githubID int64) error {
 	return err
 }
 
+const finishQueueItem = `-- name: FinishQueueItem :one
+UPDATE queue_items SET finished_at = ?, finished_head_oid = ?, version = version + 1
+WHERE login = ? AND repo = ? AND number = ? AND version = ?
+RETURNING login, repo, number, title, added_at, last_seen_at, note, note_terms, title_terms, finished_at, finished_head_oid, state, version
+`
+
+type FinishQueueItemParams struct {
+	FinishedAt      *string
+	FinishedHeadOid *string
+	Login           string
+	Repo            string
+	Number          int64
+	Version         int64
+}
+
+// Finishing again replaces both (see migrations/0004_finished.sql).
+func (q *Queries) FinishQueueItem(ctx context.Context, arg FinishQueueItemParams) (QueueItem, error) {
+	row := q.db.QueryRowContext(ctx, finishQueueItem,
+		arg.FinishedAt,
+		arg.FinishedHeadOid,
+		arg.Login,
+		arg.Repo,
+		arg.Number,
+		arg.Version,
+	)
+	var i QueueItem
+	err := row.Scan(
+		&i.Login,
+		&i.Repo,
+		&i.Number,
+		&i.Title,
+		&i.AddedAt,
+		&i.LastSeenAt,
+		&i.Note,
+		&i.NoteTerms,
+		&i.TitleTerms,
+		&i.FinishedAt,
+		&i.FinishedHeadOid,
+		&i.State,
+		&i.Version,
+	)
+	return i, err
+}
+
 const getBookmark = `-- name: GetBookmark :one
-SELECT login, repo, created_at, note, note_terms FROM bookmarks WHERE login = ? AND repo = ?
+SELECT login, repo, created_at, note, note_terms, details, version FROM bookmarks WHERE login = ? AND repo = ?
 `
 
 type GetBookmarkParams struct {
@@ -128,12 +172,14 @@ func (q *Queries) GetBookmark(ctx context.Context, arg GetBookmarkParams) (Bookm
 		&i.CreatedAt,
 		&i.Note,
 		&i.NoteTerms,
+		&i.Details,
+		&i.Version,
 	)
 	return i, err
 }
 
 const getQueueItem = `-- name: GetQueueItem :one
-SELECT login, repo, number, title, added_at, last_seen_at, note, note_terms, title_terms FROM queue_items WHERE login = ? AND repo = ? AND number = ?
+SELECT login, repo, number, title, added_at, last_seen_at, note, note_terms, title_terms, finished_at, finished_head_oid, state, version FROM queue_items WHERE login = ? AND repo = ? AND number = ?
 `
 
 type GetQueueItemParams struct {
@@ -155,6 +201,10 @@ func (q *Queries) GetQueueItem(ctx context.Context, arg GetQueueItemParams) (Que
 		&i.Note,
 		&i.NoteTerms,
 		&i.TitleTerms,
+		&i.FinishedAt,
+		&i.FinishedHeadOid,
+		&i.State,
+		&i.Version,
 	)
 	return i, err
 }
@@ -162,7 +212,7 @@ func (q *Queries) GetQueueItem(ctx context.Context, arg GetQueueItemParams) (Que
 const getUserByGithubID = `-- name: GetUserByGithubID :one
 
 
-SELECT login, github_id, name, avatar_url, token_version, created_at, last_login_at, history_retention_days, history_paused FROM users WHERE github_id = ?
+SELECT login, github_id, name, avatar_url, token_version, created_at, last_login_at, history_retention_days, history_paused, queue_version, queue_checked_at FROM users WHERE github_id = ?
 `
 
 // Queries compiled by sqlc (see sqlc.yaml). Engine: SQLite (Cloudflare D1).
@@ -181,12 +231,14 @@ func (q *Queries) GetUserByGithubID(ctx context.Context, githubID int64) (User, 
 		&i.LastLoginAt,
 		&i.HistoryRetentionDays,
 		&i.HistoryPaused,
+		&i.QueueVersion,
+		&i.QueueCheckedAt,
 	)
 	return i, err
 }
 
 const getUserByLogin = `-- name: GetUserByLogin :one
-SELECT login, github_id, name, avatar_url, token_version, created_at, last_login_at, history_retention_days, history_paused FROM users WHERE login = ?
+SELECT login, github_id, name, avatar_url, token_version, created_at, last_login_at, history_retention_days, history_paused, queue_version, queue_checked_at FROM users WHERE login = ?
 `
 
 func (q *Queries) GetUserByLogin(ctx context.Context, login string) (User, error) {
@@ -202,6 +254,89 @@ func (q *Queries) GetUserByLogin(ctx context.Context, login string) (User, error
 		&i.LastLoginAt,
 		&i.HistoryRetentionDays,
 		&i.HistoryPaused,
+		&i.QueueVersion,
+		&i.QueueCheckedAt,
+	)
+	return i, err
+}
+
+const insertBookmark = `-- name: InsertBookmark :one
+INSERT INTO bookmarks (login, repo, note, note_terms) VALUES (?, ?, ?, ?)
+ON CONFLICT (login, repo) DO NOTHING
+RETURNING login, repo, created_at, note, note_terms, details, version
+`
+
+type InsertBookmarkParams struct {
+	Login     string
+	Repo      string
+	Note      *string
+	NoteTerms *string
+}
+
+// No row when it is bookmarked already. note_terms is the note as the search indexes it (see
+// migrations/0003_notes.sql).
+func (q *Queries) InsertBookmark(ctx context.Context, arg InsertBookmarkParams) (Bookmark, error) {
+	row := q.db.QueryRowContext(ctx, insertBookmark,
+		arg.Login,
+		arg.Repo,
+		arg.Note,
+		arg.NoteTerms,
+	)
+	var i Bookmark
+	err := row.Scan(
+		&i.Login,
+		&i.Repo,
+		&i.CreatedAt,
+		&i.Note,
+		&i.NoteTerms,
+		&i.Details,
+		&i.Version,
+	)
+	return i, err
+}
+
+const insertQueueItem = `-- name: InsertQueueItem :one
+INSERT INTO queue_items (login, repo, number, title, title_terms, note, note_terms) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (login, repo, number) DO NOTHING
+RETURNING login, repo, number, title, added_at, last_seen_at, note, note_terms, title_terms, finished_at, finished_head_oid, state, version
+`
+
+type InsertQueueItemParams struct {
+	Login      string
+	Repo       string
+	Number     int64
+	Title      *string
+	TitleTerms *string
+	Note       *string
+	NoteTerms  *string
+}
+
+// No row when it is queued already. *_terms are the texts as the search indexes them (see migrations/0003_notes.sql).
+func (q *Queries) InsertQueueItem(ctx context.Context, arg InsertQueueItemParams) (QueueItem, error) {
+	row := q.db.QueryRowContext(ctx, insertQueueItem,
+		arg.Login,
+		arg.Repo,
+		arg.Number,
+		arg.Title,
+		arg.TitleTerms,
+		arg.Note,
+		arg.NoteTerms,
+	)
+	var i QueueItem
+	err := row.Scan(
+		&i.Login,
+		&i.Repo,
+		&i.Number,
+		&i.Title,
+		&i.AddedAt,
+		&i.LastSeenAt,
+		&i.Note,
+		&i.NoteTerms,
+		&i.TitleTerms,
+		&i.FinishedAt,
+		&i.FinishedHeadOid,
+		&i.State,
+		&i.Version,
 	)
 	return i, err
 }
@@ -224,7 +359,7 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) error {
 
 const listBookmarks = `-- name: ListBookmarks :many
 
-SELECT login, repo, created_at, note, note_terms FROM bookmarks WHERE login = ? ORDER BY created_at DESC, rowid DESC
+SELECT login, repo, created_at, note, note_terms, details, version FROM bookmarks WHERE login = ? ORDER BY created_at DESC, rowid DESC
 `
 
 // ---------- bookmarks ----------
@@ -244,6 +379,8 @@ func (q *Queries) ListBookmarks(ctx context.Context, login string) ([]Bookmark, 
 			&i.CreatedAt,
 			&i.Note,
 			&i.NoteTerms,
+			&i.Details,
+			&i.Version,
 		); err != nil {
 			return nil, err
 		}
@@ -379,7 +516,7 @@ func (q *Queries) ListHistoryAfter(ctx context.Context, arg ListHistoryAfterPara
 
 const listQueueItems = `-- name: ListQueueItems :many
 
-SELECT login, repo, number, title, added_at, last_seen_at, note, note_terms, title_terms FROM queue_items WHERE login = ? ORDER BY added_at DESC, rowid DESC
+SELECT login, repo, number, title, added_at, last_seen_at, note, note_terms, title_terms, finished_at, finished_head_oid, state, version FROM queue_items WHERE login = ? ORDER BY added_at DESC, rowid DESC
 `
 
 // ---------- review queue ----------
@@ -402,6 +539,10 @@ func (q *Queries) ListQueueItems(ctx context.Context, login string) ([]QueueItem
 			&i.Note,
 			&i.NoteTerms,
 			&i.TitleTerms,
+			&i.FinishedAt,
+			&i.FinishedHeadOid,
+			&i.State,
+			&i.Version,
 		); err != nil {
 			return nil, err
 		}
@@ -418,9 +559,9 @@ func (q *Queries) ListQueueItems(ctx context.Context, login string) ([]QueueItem
 
 const markQueueItemSeen = `-- name: MarkQueueItemSeen :one
 UPDATE queue_items
-SET last_seen_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+SET last_seen_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), version = version + 1
 WHERE login = ? AND repo = ? AND number = ?
-RETURNING login, repo, number, title, added_at, last_seen_at, note, note_terms, title_terms
+RETURNING login, repo, number, title, added_at, last_seen_at, note, note_terms, title_terms, finished_at, finished_head_oid, state, version
 `
 
 type MarkQueueItemSeenParams struct {
@@ -429,6 +570,7 @@ type MarkQueueItemSeenParams struct {
 	Number int64
 }
 
+// Whatever the version: the latest visit counts.
 func (q *Queries) MarkQueueItemSeen(ctx context.Context, arg MarkQueueItemSeenParams) (QueueItem, error) {
 	row := q.db.QueryRowContext(ctx, markQueueItemSeen, arg.Login, arg.Repo, arg.Number)
 	var i QueueItem
@@ -442,6 +584,10 @@ func (q *Queries) MarkQueueItemSeen(ctx context.Context, arg MarkQueueItemSeenPa
 		&i.Note,
 		&i.NoteTerms,
 		&i.TitleTerms,
+		&i.FinishedAt,
+		&i.FinishedHeadOid,
+		&i.State,
+		&i.Version,
 	)
 	return i, err
 }
@@ -569,9 +715,45 @@ func (q *Queries) RenameUser(ctx context.Context, arg RenameUserParams) error {
 	return err
 }
 
+const setBookmarkNote = `-- name: SetBookmarkNote :one
+UPDATE bookmarks SET note = ?, note_terms = ?, version = version + 1
+WHERE login = ? AND repo = ? AND version = ?
+RETURNING login, repo, created_at, note, note_terms, details, version
+`
+
+type SetBookmarkNoteParams struct {
+	Note      *string
+	NoteTerms *string
+	Login     string
+	Repo      string
+	Version   int64
+}
+
+// Here and below, no row when the row has another version (see migrations/0005_server_state.sql).
+func (q *Queries) SetBookmarkNote(ctx context.Context, arg SetBookmarkNoteParams) (Bookmark, error) {
+	row := q.db.QueryRowContext(ctx, setBookmarkNote,
+		arg.Note,
+		arg.NoteTerms,
+		arg.Login,
+		arg.Repo,
+		arg.Version,
+	)
+	var i Bookmark
+	err := row.Scan(
+		&i.Login,
+		&i.Repo,
+		&i.CreatedAt,
+		&i.Note,
+		&i.NoteTerms,
+		&i.Details,
+		&i.Version,
+	)
+	return i, err
+}
+
 const setHistorySettings = `-- name: SetHistorySettings :one
 UPDATE users SET history_retention_days = ?, history_paused = ? WHERE github_id = ?
-RETURNING login, github_id, name, avatar_url, token_version, created_at, last_login_at, history_retention_days, history_paused
+RETURNING login, github_id, name, avatar_url, token_version, created_at, last_login_at, history_retention_days, history_paused, queue_version, queue_checked_at
 `
 
 type SetHistorySettingsParams struct {
@@ -593,6 +775,51 @@ func (q *Queries) SetHistorySettings(ctx context.Context, arg SetHistorySettings
 		&i.LastLoginAt,
 		&i.HistoryRetentionDays,
 		&i.HistoryPaused,
+		&i.QueueVersion,
+		&i.QueueCheckedAt,
+	)
+	return i, err
+}
+
+const setQueueItemNote = `-- name: SetQueueItemNote :one
+UPDATE queue_items SET note = ?, note_terms = ?, version = version + 1
+WHERE login = ? AND repo = ? AND number = ? AND version = ?
+RETURNING login, repo, number, title, added_at, last_seen_at, note, note_terms, title_terms, finished_at, finished_head_oid, state, version
+`
+
+type SetQueueItemNoteParams struct {
+	Note      *string
+	NoteTerms *string
+	Login     string
+	Repo      string
+	Number    int64
+	Version   int64
+}
+
+func (q *Queries) SetQueueItemNote(ctx context.Context, arg SetQueueItemNoteParams) (QueueItem, error) {
+	row := q.db.QueryRowContext(ctx, setQueueItemNote,
+		arg.Note,
+		arg.NoteTerms,
+		arg.Login,
+		arg.Repo,
+		arg.Number,
+		arg.Version,
+	)
+	var i QueueItem
+	err := row.Scan(
+		&i.Login,
+		&i.Repo,
+		&i.Number,
+		&i.Title,
+		&i.AddedAt,
+		&i.LastSeenAt,
+		&i.Note,
+		&i.NoteTerms,
+		&i.TitleTerms,
+		&i.FinishedAt,
+		&i.FinishedHeadOid,
+		&i.State,
+		&i.Version,
 	)
 	return i, err
 }
@@ -603,7 +830,7 @@ SET name = ?,
     avatar_url = ?,
     last_login_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 WHERE github_id = ?
-RETURNING login, github_id, name, avatar_url, token_version, created_at, last_login_at, history_retention_days, history_paused
+RETURNING login, github_id, name, avatar_url, token_version, created_at, last_login_at, history_retention_days, history_paused, queue_version, queue_checked_at
 `
 
 type TouchUserLoginParams struct {
@@ -625,6 +852,8 @@ func (q *Queries) TouchUserLogin(ctx context.Context, arg TouchUserLoginParams) 
 		&i.LastLoginAt,
 		&i.HistoryRetentionDays,
 		&i.HistoryPaused,
+		&i.QueueVersion,
+		&i.QueueCheckedAt,
 	)
 	return i, err
 }
@@ -648,36 +877,25 @@ func (q *Queries) TrimHistory(ctx context.Context, arg TrimHistoryParams) error 
 	return err
 }
 
-const updateQueueItem = `-- name: UpdateQueueItem :one
-UPDATE queue_items SET
-  title = COALESCE(?1, title),
-  title_terms = COALESCE(?2, title_terms),
-  note = COALESCE(?3, note),
-  note_terms = COALESCE(?4, note_terms)
-WHERE login = ?5 AND repo = ?6 AND number = ?7
-RETURNING login, repo, number, title, added_at, last_seen_at, note, note_terms, title_terms
+const unfinishQueueItem = `-- name: UnfinishQueueItem :one
+UPDATE queue_items SET finished_at = NULL, finished_head_oid = NULL, version = version + 1
+WHERE login = ? AND repo = ? AND number = ? AND version = ?
+RETURNING login, repo, number, title, added_at, last_seen_at, note, note_terms, title_terms, finished_at, finished_head_oid, state, version
 `
 
-type UpdateQueueItemParams struct {
-	Title      *string
-	TitleTerms *string
-	Note       *string
-	NoteTerms  *string
-	Login      string
-	Repo       string
-	Number     int64
+type UnfinishQueueItemParams struct {
+	Login   string
+	Repo    string
+	Number  int64
+	Version int64
 }
 
-// Like UpsertQueueItem for an item that must be queued already: it never adds back one removed meanwhile.
-func (q *Queries) UpdateQueueItem(ctx context.Context, arg UpdateQueueItemParams) (QueueItem, error) {
-	row := q.db.QueryRowContext(ctx, updateQueueItem,
-		arg.Title,
-		arg.TitleTerms,
-		arg.Note,
-		arg.NoteTerms,
+func (q *Queries) UnfinishQueueItem(ctx context.Context, arg UnfinishQueueItemParams) (QueueItem, error) {
+	row := q.db.QueryRowContext(ctx, unfinishQueueItem,
 		arg.Login,
 		arg.Repo,
 		arg.Number,
+		arg.Version,
 	)
 	var i QueueItem
 	err := row.Scan(
@@ -690,91 +908,10 @@ func (q *Queries) UpdateQueueItem(ctx context.Context, arg UpdateQueueItemParams
 		&i.Note,
 		&i.NoteTerms,
 		&i.TitleTerms,
-	)
-	return i, err
-}
-
-const upsertBookmark = `-- name: UpsertBookmark :one
-INSERT INTO bookmarks (login, repo, note, note_terms) VALUES (?, ?, ?, ?)
-ON CONFLICT (login, repo) DO UPDATE SET
-  repo = excluded.repo,
-  note = COALESCE(excluded.note, bookmarks.note),
-  note_terms = COALESCE(excluded.note_terms, bookmarks.note_terms)
-RETURNING login, repo, created_at, note, note_terms
-`
-
-type UpsertBookmarkParams struct {
-	Login     string
-	Repo      string
-	Note      *string
-	NoteTerms *string
-}
-
-// An existing row keeps its created_at; the spelling of the repo follows the request. A NULL note keeps the row's
-// note, ” clears it (and reads as no note). note_terms is the note as the search indexes it (see
-// migrations/0003_notes.sql).
-func (q *Queries) UpsertBookmark(ctx context.Context, arg UpsertBookmarkParams) (Bookmark, error) {
-	row := q.db.QueryRowContext(ctx, upsertBookmark,
-		arg.Login,
-		arg.Repo,
-		arg.Note,
-		arg.NoteTerms,
-	)
-	var i Bookmark
-	err := row.Scan(
-		&i.Login,
-		&i.Repo,
-		&i.CreatedAt,
-		&i.Note,
-		&i.NoteTerms,
-	)
-	return i, err
-}
-
-const upsertQueueItem = `-- name: UpsertQueueItem :one
-INSERT INTO queue_items (login, repo, number, title, title_terms, note, note_terms) VALUES (?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (login, repo, number) DO UPDATE SET
-  repo = excluded.repo,
-  title = COALESCE(excluded.title, queue_items.title),
-  title_terms = COALESCE(excluded.title_terms, queue_items.title_terms),
-  note = COALESCE(excluded.note, queue_items.note),
-  note_terms = COALESCE(excluded.note_terms, queue_items.note_terms)
-RETURNING login, repo, number, title, added_at, last_seen_at, note, note_terms, title_terms
-`
-
-type UpsertQueueItemParams struct {
-	Login      string
-	Repo       string
-	Number     int64
-	Title      *string
-	TitleTerms *string
-	Note       *string
-	NoteTerms  *string
-}
-
-// A NULL title or note keeps the row's (a bare PUT never erases them); a note of ” clears it (and reads as no
-// note). *_terms are the texts as the search indexes them (see migrations/0003_notes.sql).
-func (q *Queries) UpsertQueueItem(ctx context.Context, arg UpsertQueueItemParams) (QueueItem, error) {
-	row := q.db.QueryRowContext(ctx, upsertQueueItem,
-		arg.Login,
-		arg.Repo,
-		arg.Number,
-		arg.Title,
-		arg.TitleTerms,
-		arg.Note,
-		arg.NoteTerms,
-	)
-	var i QueueItem
-	err := row.Scan(
-		&i.Login,
-		&i.Repo,
-		&i.Number,
-		&i.Title,
-		&i.AddedAt,
-		&i.LastSeenAt,
-		&i.Note,
-		&i.NoteTerms,
-		&i.TitleTerms,
+		&i.FinishedAt,
+		&i.FinishedHeadOid,
+		&i.State,
+		&i.Version,
 	)
 	return i, err
 }

@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import {computed, ref, watch} from 'vue';
-import {STATUS_FILTER_LABELS, STATUS_ORDER, needsAttention, prKey, type PRState, type StatusKey} from '../../lib/status.ts';
+import {
+  STATUS_FILTER_LABELS,
+  STATUS_ORDER,
+  currentStatuses,
+  needsAttention,
+  prKey,
+  type Status,
+  type StatusKey
+} from '../../lib/status.ts';
 import type {QueueEntry} from '../../lib/storage.ts';
 import {fullTime, parsePullRequest, timeAgo} from '../format.ts';
 import {busy, clock, request, state, toast} from '../store.ts';
@@ -8,19 +16,21 @@ import CredentialProblemCard from './CredentialProblemCard.vue';
 import Octicon from './Octicon.vue';
 import QueueRow from './QueueRow.vue';
 
-type Scope = 'attention' | 'open' | 'done' | 'all';
+type Scope = 'attention' | 'review' | 'finished' | 'all';
 type Sort = 'activity' | 'updated' | 'added' | 'repo';
 
 interface Row {
   key: string;
   entry: QueueEntry;
-  state?: PRState;
+  statuses: Status[];
 }
 
+// Whether the user finished their review decides, not whether the pull request is merged. What needs attention is
+// always among those to review.
 const SCOPES: Array<{id: Scope; label: string}> = [
   {id: 'attention', label: 'Needs attention'},
-  {id: 'open', label: 'Open'},
-  {id: 'done', label: 'Done'},
+  {id: 'review', label: 'To review'},
+  {id: 'finished', label: 'Finished'},
   {id: 'all', label: 'All'}
 ];
 
@@ -46,27 +56,19 @@ const remember = (key: string, value: string) => {
   }
 };
 
-const statuses = computed(() => {
-  const {auth, statuses} = state;
-  return auth && statuses && statuses.login === auth.account.login ? statuses : undefined;
-});
-
 const rows = computed<Row[]>(() =>
-  ((state.hub && state.hub.queue) || []).map((entry) => {
-    const key = prKey(entry);
-    return {key, entry, state: statuses.value && statuses.value.states[key]};
-  })
+  ((state.hub && state.hub.queue) || []).map((entry) => ({key: prKey(entry), entry, statuses: currentStatuses(entry)}))
 );
+const checkedAt = computed(() => state.hub && state.hub.checkedAt);
 
 function inScope(row: Row, scope: Scope): boolean {
-  const pr = row.state;
   switch (scope) {
     case 'attention':
-      return !!pr && needsAttention(pr);
-    case 'open':
-      return !pr || !!pr.error || pr.state === 'open' || pr.state === 'draft';
-    case 'done':
-      return !!pr && !pr.error && (pr.state === 'merged' || pr.state === 'closed');
+      return needsAttention(row.entry);
+    case 'review':
+      return !row.entry.finishedAt;
+    case 'finished':
+      return !!row.entry.finishedAt;
     default:
       return true;
   }
@@ -76,12 +78,12 @@ const counts = computed(() =>
   Object.fromEntries(SCOPES.map(({id}) => [id, rows.value.filter((row) => inScope(row, id)).length])) as Record<Scope, number>
 );
 
-// Until a scope is picked, show what needs attention, or else everything open
-const chosenScope = ref<Scope | null>(remembered('treehub.queue.scope') as Scope | null);
-const scope = computed<Scope>(() => chosenScope.value || (counts.value.attention ? 'attention' : 'open'));
+// Until a scope is picked, show what needs attention, or else everything to review
+const chosenScope = ref(remembered('treehub.queue.tab') as Scope | null);
+const scope = computed<Scope>(() => chosenScope.value || (counts.value.attention ? 'attention' : 'review'));
 function setScope(id: Scope) {
   chosenScope.value = id;
-  remember('treehub.queue.scope', id);
+  remember('treehub.queue.tab', id);
 }
 
 const sort = ref<Sort>((remembered('treehub.queue.sort') as Sort | null) || 'activity');
@@ -90,7 +92,7 @@ watch(sort, (value) => remember('treehub.queue.sort', value));
 // Statuses that rows must all have
 const filters = ref<StatusKey[]>([]);
 const scoped = computed(() => rows.value.filter((row) => inScope(row, scope.value)));
-const hasStatus = (row: Row, key: StatusKey) => !!row.state && row.state.statuses.some((status) => status.key === key);
+const hasStatus = (row: Row, key: StatusKey) => row.statuses.some((status) => status.key === key);
 
 const available = computed(() =>
   STATUS_ORDER.map((key) => ({key, label: STATUS_FILTER_LABELS[key], count: scoped.value.filter((row) => hasStatus(row, key)).length}))
@@ -104,10 +106,8 @@ function toggleFilter(key: StatusKey) {
 /** Latest time something happened on the pull request that TreeHub knows of. */
 function activity(row: Row): number {
   const times = [row.entry.addedAt];
-  if (row.state) {
-    times.push(row.state.updatedAt);
-    for (const status of row.state.statuses) if (status.at) times.push(status.at);
-  }
+  if (row.entry.state) times.push(row.entry.state.updatedAt);
+  for (const status of row.statuses) if (status.at) times.push(status.at);
   return Math.max(...times.map((time) => Date.parse(time) || 0));
 }
 
@@ -116,7 +116,7 @@ const visible = computed(() => {
   const by = sort.value;
   return list.sort((a, b) => {
     if (by === 'activity') {
-      const attention = Number(!!b.state && needsAttention(b.state)) - Number(!!a.state && needsAttention(a.state));
+      const attention = Number(needsAttention(b.entry)) - Number(needsAttention(a.entry));
       return attention || activity(b) - activity(a);
     }
     if (by === 'updated') return activity(b) - activity(a);
@@ -136,8 +136,10 @@ async function add() {
     toast('Enter the URL of a pull request, or owner/repo#123.', {error: true});
     return;
   }
-  if (rows.value.some((row) => row.key === prKey(pr))) {
-    toast(`${pr.repo}#${pr.number} is already in your queue.`);
+  const queued = rows.value.find((row) => row.key === prKey(pr));
+  if (queued) {
+    if (queued.entry.finishedAt) await putBack(queued);
+    else toast(`${pr.repo}#${pr.number} is already in your queue.`);
     // Keeps a note typed for it, to put it there
     if (!note.value.trim()) input.value = '';
     return;
@@ -158,10 +160,11 @@ async function add() {
   }
 }
 
-async function saveNote(row: Row, text: string) {
+async function saveNote(row: Row, text: string, was?: string): Promise<boolean> {
   const {repo, number} = row.entry;
-  const result = await request(`row:${row.key}`, {type: 'treehub:setNote', repo, number, note: text});
+  const result = await request(`row:${row.key}`, {type: 'treehub:setNote', repo, number, note: text, was});
   if (result !== undefined) toast(text ? 'Note saved.' : 'Note removed.');
+  return result !== undefined;
 }
 
 function submitOnCtrlEnter(event: KeyboardEvent) {
@@ -172,12 +175,31 @@ function submitOnCtrlEnter(event: KeyboardEvent) {
 }
 
 async function remove(row: Row) {
-  const {repo, number, title, note} = row.entry;
+  const {repo, number, title, note, finishedAt, finishedHeadOid} = row.entry;
   const result = await request(`row:${row.key}`, {type: 'treehub:setQueued', repo, number, on: false});
   if (result === undefined) return;
-  toast(`Removed ${repo}#${number} from your queue.`, {
-    action: {label: 'Undo', run: () => void request('undo', {type: 'treehub:setQueued', repo, number, on: true, title, note})}
+  const undo = async () => {
+    const restored = await request('undo', {type: 'treehub:setQueued', repo, number, on: true, title, note});
+    // Finished as it was
+    if (restored === undefined || !finishedAt) return;
+    await request('undo', {type: 'treehub:setFinished', repo, number, asOf: finishedAt, headOid: finishedHeadOid, finished: true});
+  };
+  toast(`Removed ${repo}#${number} from your queue.`, {action: {label: 'Undo', run: () => void undo()}});
+}
+
+async function finish(row: Row) {
+  const {repo, number} = row.entry;
+  const result = await request(`row:${row.key}`, {type: 'treehub:setFinished', repo, number, finished: true});
+  if (result === undefined) return;
+  toast(`Finished reviewing ${repo}#${number}.`, {
+    action: {label: 'Undo', run: () => void request('undo', {type: 'treehub:setFinished', repo, number, finished: false})}
   });
+}
+
+async function putBack(row: Row) {
+  const {repo, number} = row.entry;
+  const result = await request(`row:${row.key}`, {type: 'treehub:setFinished', repo, number, finished: false});
+  if (result !== undefined) toast(`${repo}#${number} is back to review.`);
 }
 
 async function markSeen(row: Row) {
@@ -197,8 +219,8 @@ async function refresh() {
         <h1>Review queue</h1>
         <p class="muted">
           Pull requests you are following, with what changed for you.
-          <template v-if="statuses && statuses.refreshedAt">
-            Updated <time :datetime="statuses.refreshedAt" :title="fullTime(statuses.refreshedAt)">{{ timeAgo(statuses.refreshedAt, clock) }}</time>.
+          <template v-if="checkedAt">
+            Updated <time :datetime="checkedAt" :title="fullTime(checkedAt)">{{ timeAgo(checkedAt, clock) }}</time>.
           </template>
         </p>
       </div>
@@ -233,12 +255,12 @@ async function refresh() {
       />
     </form>
 
-    <CredentialProblemCard v-if="statuses && statuses.problem" :problem="statuses.problem">
+    <CredentialProblemCard v-if="state.refreshFailure && state.refreshFailure.problem" :problem="state.refreshFailure.problem">
       <button type="button" class="btn" :disabled="busy.refresh" @click="refresh">Retry</button>
     </CredentialProblemCard>
-    <div v-else-if="statuses && statuses.error" class="flash flash-error">
+    <div v-else-if="state.refreshFailure" class="flash flash-error">
       <Octicon name="alert" />
-      <span>{{ statuses.error }}</span>
+      <span>{{ state.refreshFailure.error }}</span>
       <button type="button" class="btn btn-sm" :disabled="busy.refresh" @click="refresh">Retry</button>
     </div>
 
@@ -286,11 +308,13 @@ async function refresh() {
           v-for="row in visible"
           :key="row.key"
           :entry="row.entry"
-          :state="row.state"
+          :statuses="row.statuses"
           :busy="busy[`row:${row.key}`]"
+          :save-note="(note, was) => saveNote(row, note, was)"
           @remove="remove(row)"
           @seen="markSeen(row)"
-          @note="saveNote(row, $event)"
+          @finish="finish(row)"
+          @unfinish="putBack(row)"
         />
       </ul>
       <div v-else class="blankslate">
@@ -302,6 +326,18 @@ async function refresh() {
           <Octicon name="check-circle" :size="32" class="success" />
           <h2>You are all caught up</h2>
           <p>Nothing in your queue needs your attention right now.</p>
+        </template>
+        <template v-else-if="scope === 'review'">
+          <Octicon name="check-circle" :size="32" class="success" />
+          <h2>Nothing left to review</h2>
+          <p>You finished reviewing every pull request of your queue.</p>
+        </template>
+        <template v-else-if="scope === 'finished'">
+          <h2>Nothing finished yet</h2>
+          <p>
+            Click <Octicon name="check-circle" /> on a pull request once you are done reviewing it, merged or not. It comes
+            back by itself if you get a review request, a reply or a mention, or if commits are pushed after your review.
+          </p>
         </template>
         <template v-else>
           <h2>Nothing here</h2>

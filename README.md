@@ -52,7 +52,19 @@ Click the bookmark icon in the sidebar to bookmark the current repository. It tu
 
 ### Review queue
 
-On a pull request, click the review icon in the sidebar to follow it (bold when queued). TreeHub then tracks, for you, independent statuses of each queued pull request: review requested, new commits since your review, replies to your review comments (and who replied), when you were last mentioned, updates since you last looked, approved, approved by you, your other reviews, changes requested, checks, merge conflicts, draft, ready for review, merged and closed. Queued pull requests are refreshed every 15 minutes, and the toolbar icon counts those that need your attention.
+On a pull request, click the review icon in the sidebar to follow it (bold when queued). TreeHub then tracks, for you, independent statuses of each queued pull request: review requested, new commits since your review, replies to your review comments (and who replied), when you were last mentioned, updates since you last looked, approved, approved by you, your other reviews, changes requested, checks, merge conflicts, draft, ready for review, merged and closed. Queued pull requests are refreshed every 10 to 20 minutes, and the toolbar icon counts those that need your attention.
+
+Pull requests stay under "To review" in the dashboard, and can need your attention, until you say you are finished with them, even once they are merged or closed. Finish one with its check button, whatever its state on GitHub: it moves to "Finished". It comes back by itself when you get a review request, a reply or a mention, or when commits are pushed after your review; other activity, like merging it, leaves it there. You can also put it back yourself, from the dashboard or with the review icon on the pull request.
+
+The queue follows GitHub like a replica follows a log. The TreeHub server keeps what the dashboard shows of each pull request, and until when GitHub's changes are in it. A refresh, automatic or with the Refresh button, goes on from there:
+
+1. The browser gets the latest from the TreeHub server, perhaps from a refresh of your other browser.
+2. It searches GitHub for your pull requests that changed since then, and reads those of your queue again. It also reads the ones to review, as their checks and merge conflicts can change without showing in the search. Finished pull requests, and those nobody updated for 3 months, are only read when the search finds them. The search finds pull requests you took part in or were asked to review: one you only follow keeps showing what was last read once you finish it, until you open it.
+3. It saves what changed on the server, with the new time, all at once. If nothing changed, only the time moves.
+
+If another browser saved a refresh in between, the server refuses the second one: that browser shows what the first one saved, and waits for its next refresh. Each browser waits a random time between 10 and 20 minutes, so they rarely meet. Your browsers do the reading, as the server has no access to GitHub: while none is open, nothing is refreshed.
+
+Your own changes, like finishing a review, are made again by themselves if another browser changed the same pull request meanwhile. If both changed a note, TreeHub asks you which to keep.
 
 A pull request you comment on or review joins your queue by itself, to follow the replies: after you post on a pull request page, TreeHub asks GitHub whether you commented (it never reads what you type). Switch it off in the settings ("Add pull requests I comment on to my review queue").
 
@@ -106,7 +118,7 @@ Pin or unpin the sidebar with <kbd>⌘</kbd>+<kbd>⇧</kbd>+<kbd>s</kbd> (macOS)
 
 ## Privacy
 
-Without signing in, TreeHub talks only to GitHub and collects nothing. When you sign in, the TreeHub server keeps your GitHub handle and profile, your bookmarks, your queued pull requests and when you last opened them, and your notes on them; your GitHub token stays in your browser (the server only passes it on when you sign in, and when it renews a token that GitHub made expire), and statuses are computed there. See the [privacy policy](PRIVACY.md).
+Without signing in, TreeHub talks only to GitHub and collects nothing. When you sign in, the TreeHub server keeps your GitHub handle and profile, your bookmarks, your queued pull requests, when you last opened them and when you finished reviewing them, your notes on them, and what the dashboard shows of them from GitHub (titles, statuses, details of the repositories), private ones included; your GitHub token stays in your browser (the server only passes it on when you sign in, and when it renews a token that GitHub made expire), which reads GitHub and computes the statuses. See the [privacy policy](PRIVACY.md).
 
 ## Development
 

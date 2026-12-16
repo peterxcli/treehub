@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed, ref} from 'vue';
-import {needsAttention, type PRState} from '../../lib/status.ts';
+import {needsAttention, type Status} from '../../lib/status.ts';
 import type {QueueEntry} from '../../lib/storage.ts';
 import {fullTime, timeAgo} from '../format.ts';
 import type {OcticonName} from '../icons.ts';
@@ -9,19 +9,29 @@ import NoteEditor from './NoteEditor.vue';
 import Octicon from './Octicon.vue';
 import StatusChip from './StatusChip.vue';
 
-const props = defineProps<{entry: QueueEntry; state?: PRState; busy?: boolean}>();
-const emit = defineEmits<{remove: []; seen: []; note: [note: string]}>();
+const props = defineProps<{
+  entry: QueueEntry;
+  statuses: Status[];
+  busy?: boolean;
+  saveNote: (note: string, was?: string) => Promise<boolean>;
+}>();
+const emit = defineEmits<{remove: []; seen: []; finish: []; unfinish: []}>();
 const editingNote = ref(false);
 
-const url = computed(() => (props.state && props.state.url) || `https://github.com/${props.entry.repo}/pull/${props.entry.number}`);
-const title = computed(() => (props.state && props.state.title) || props.entry.title || `Pull request #${props.entry.number}`);
-const attention = computed(() => !!props.state && needsAttention(props.state));
+const state = computed(() => props.entry.state);
+const url = computed(() => (state.value && state.value.url) || `https://github.com/${props.entry.repo}/pull/${props.entry.number}`);
+const title = computed(() => props.entry.title || `Pull request #${props.entry.number}`);
+const attention = computed(() => needsAttention(props.entry));
+// Nothing asks for attention anymore on a finished one
+const chips = computed<Status[]>(() =>
+  props.entry.finishedAt ? props.statuses.map((status) => ({...status, attention: false})) : props.statuses
+);
 
 const stateIcon = computed<{icon: OcticonName; label: string; className: string}>(() => {
-  const state = props.state;
-  if (!state) return {icon: 'git-pull-request', label: 'Loading', className: 'pending'};
-  if (state.error) return {icon: 'alert', label: 'Unavailable', className: 'error'};
-  switch (state.state) {
+  const pr = state.value;
+  if (!pr) return {icon: 'git-pull-request', label: 'Loading', className: 'pending'};
+  if (pr.error) return {icon: 'alert', label: 'Unavailable', className: 'error'};
+  switch (pr.state) {
     case 'draft':
       return {icon: 'git-pull-request-draft', label: 'Draft', className: 'draft'};
     case 'merged':
@@ -55,11 +65,11 @@ const stateIcon = computed<{icon: OcticonName; label: string; className: string}
         <span class="sep">·</span>
         <span :title="fullTime(entry.lastSeenAt)">{{ entry.lastSeenAt ? `seen ${timeAgo(entry.lastSeenAt, clock)}` : 'not opened yet' }}</span>
       </div>
-      <div v-if="state && state.statuses.length" class="chips">
-        <StatusChip v-for="status in state.statuses" :key="status.key" :status="status" />
+      <div v-if="chips.length" class="chips">
+        <StatusChip v-for="status in chips" :key="status.key" :status="status" />
       </div>
       <p v-if="state && state.error" class="pr-error">{{ state.error }}</p>
-      <NoteEditor v-model:editing="editingNote" :note="entry.note" :busy="busy" @save="emit('note', $event)" />
+      <NoteEditor v-model:editing="editingNote" :note="entry.note" :busy="busy" :save="saveNote" />
     </div>
     <div class="pr-actions">
       <button
@@ -72,9 +82,32 @@ const stateIcon = computed<{icon: OcticonName; label: string; className: string}
       >
         <Octicon name="note" />
       </button>
-      <button type="button" class="icon-button" title="Mark as seen" aria-label="Mark as seen" @click="emit('seen')">
-        <Octicon name="eye" />
+      <button
+        v-if="entry.finishedAt"
+        type="button"
+        class="icon-button"
+        title="Put back to review"
+        aria-label="Put back to review"
+        :disabled="busy"
+        @click="emit('unfinish')"
+      >
+        <Octicon name="reply" />
       </button>
+      <template v-else>
+        <button type="button" class="icon-button" title="Mark as seen" aria-label="Mark as seen" @click="emit('seen')">
+          <Octicon name="eye" />
+        </button>
+        <button
+          type="button"
+          class="icon-button"
+          title="Finish the review"
+          aria-label="Finish the review"
+          :disabled="busy"
+          @click="emit('finish')"
+        >
+          <Octicon name="check-circle" />
+        </button>
+      </template>
       <button
         type="button"
         class="icon-button danger"

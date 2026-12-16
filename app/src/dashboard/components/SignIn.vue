@@ -40,11 +40,11 @@ function devSignIn() {
     <ul class="facts">
       <li><Octicon name="person" /> Your GitHub handle identifies you, and TreeHub computes statuses for it.</li>
       <li>
-        <Octicon name="bookmark" /> The TreeHub server keeps your bookmarks, your queued pull requests and when you last
-        opened them, so they follow you across browsers.
+        <Octicon name="bookmark" /> The TreeHub server keeps your bookmarks and your queued pull requests, with their
+        statuses, so they follow you across browsers.
       </li>
       <li>
-        <Octicon name="lock" /> Your GitHub token stays in this browser: statuses are computed here, straight from GitHub.
+        <Octicon name="lock" /> Your GitHub token stays in this browser, which reads GitHub and computes the statuses.
       </li>
     </ul>
     <form v-if="DEV_LOGIN" class="dev-signin" @submit.prevent="devSignIn">

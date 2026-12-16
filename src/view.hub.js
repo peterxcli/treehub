@@ -17,7 +17,8 @@ const HUB_FLASH_ACTION_MS = 12000;
  * worker when a queued pull request is looked at, which settles its replies, mentions and updates, and which
  * repositories and pull requests the user opens, for their history. When the user was signed out without asking
  * (e.g. the session expired), a notice in the sidebar says so. Bookmarking a repository or queueing a pull request
- * offers to add a note to it. A pull request the user comments on joins the queue (view.comment-watch.js), unless
+ * offers to add a note to it. A pull request the user finished reviewing stays in the queue, but its toggle is off and
+ * puts it back to review. A pull request the user comments on joins the queue (view.comment-watch.js), unless
  * switched off in the settings.
  */
 class HubView {
@@ -179,9 +180,11 @@ class HubView {
       off: 'Bookmark this repository',
       signedOut: 'Sign in with GitHub to bookmark this repository'
     });
-    this._renderToggle(this.$queue, !!this.pull, this._isQueued(this.pull), {
+    this._renderToggle(this.$queue, !!this.pull, this._isQueued(this.pull) && !this._isFinished(this.pull), {
       on: 'Remove from your review queue',
-      off: 'Add to your review queue',
+      off: this._isFinished(this.pull)
+        ? 'You finished this review. Put it back in your review queue'
+        : 'Add to your review queue',
       signedOut: 'Sign in with GitHub to add this pull request to your review queue'
     });
   }
@@ -197,8 +200,13 @@ class HubView {
     return !!(lower && this.hub && this.hub.bookmarks.some((bookmark) => bookmark.repo.toLowerCase() === lower));
   }
 
+  /** Whether the pull request is in the queue, to review or finished. */
   _isQueued(pull) {
     return !!(pull && this.hub && this.hub.queue.some((item) => this._samePull(item, pull)));
+  }
+
+  _isFinished(pull) {
+    return !!(pull && this.hub && this.hub.queue.some((item) => item.finishedAt && this._samePull(item, pull)));
   }
 
   _samePull(a, b) {
@@ -220,6 +228,11 @@ class HubView {
         await this._send({type: 'treehub:signIn'});
         await this._load();
         on = true; // what the click asked for
+      }
+
+      if (kind === 'queue' && this._isFinished(target)) {
+        await this._send({type: 'treehub:setFinished', repo: target.repo, number: target.number, finished: false});
+        return;
       }
 
       if (kind === 'bookmark') {
@@ -250,6 +263,8 @@ class HubView {
   /** Offers to add a note to what was just bookmarked ({repo}) or queued ({repo, number}). */
   _openNotePrompt(target) {
     this._noteTarget = target;
+    // Unless it was there already, with a note from another browser
+    this._noteWas = '';
     this.$notePrompt
       .find('.treehub-note-prompt-title')
       .text(target.number ? `Added #${target.number} to your review queue` : `Bookmarked ${target.repo}`);
@@ -270,10 +285,12 @@ class HubView {
     if (!note) return this._closeNotePrompt();
     this.$notePrompt.find('button').prop('disabled', true);
     try {
-      await this._send(Object.assign({type: 'treehub:setNote', note}, target));
+      await this._send(Object.assign({type: 'treehub:setNote', note, was: this._noteWas}, target));
       if (this._noteTarget === target) this._closeNotePrompt();
     } catch (err) {
       this.$notePrompt.find('button').prop('disabled', false);
+      // Saving again replaces the note there is now
+      this._noteWas = undefined;
       this._fail(err);
     }
   }

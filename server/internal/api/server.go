@@ -64,7 +64,9 @@ func (c Config) maxHistoryItems() int64 {
 type Server struct {
 	Q *db.Queries
 	// DB is the database of Q, for what sqlc doesn't generate (the search, see search.go)
-	DB       *sql.DB
+	DB *sql.DB
+	// Transact runs statements on it in one transaction (D1 has no interactive ones)
+	Transact db.Transactor
 	Sessions *auth.Sessions
 	GitHub   *auth.GitHub
 	Cfg      Config
@@ -101,14 +103,19 @@ func (s *Server) Handler() http.Handler {
 	rt.handle("POST", "/api/github/token", s.authed(jsonEndpoint(s.refreshGitHubToken)))
 
 	rt.handle("GET", "/api/bookmarks", s.authed(jsonEndpoint(s.listBookmarks)))
+	rt.handle("POST", "/api/bookmarks/details", s.authed(jsonEndpoint(s.saveBookmarkDetails)))
 	rt.handle("PUT", "/api/bookmarks/{owner}/{name}", s.authed(jsonEndpoint(s.putBookmark)))
+	rt.handle("PATCH", "/api/bookmarks/{owner}/{name}", s.authed(jsonEndpoint(s.patchBookmark)))
 	rt.handle("DELETE", "/api/bookmarks/{owner}/{name}", s.authed(jsonEndpoint(s.deleteBookmark)))
 
 	rt.handle("GET", "/api/queue", s.authed(jsonEndpoint(s.listQueue)))
+	rt.handle("POST", "/api/queue/updates", s.authed(jsonEndpoint(s.saveQueueUpdates)))
 	rt.handle("PUT", "/api/queue/{owner}/{name}/{number}", s.authed(jsonEndpoint(s.putQueueItem)))
 	rt.handle("PATCH", "/api/queue/{owner}/{name}/{number}", s.authed(jsonEndpoint(s.patchQueueItem)))
 	rt.handle("DELETE", "/api/queue/{owner}/{name}/{number}", s.authed(jsonEndpoint(s.deleteQueueItem)))
 	rt.handle("POST", "/api/queue/{owner}/{name}/{number}/seen", s.authed(jsonEndpoint(s.markQueueItemSeen)))
+	rt.handle("PUT", "/api/queue/{owner}/{name}/{number}/finished", s.authed(jsonEndpoint(s.finishQueueItem)))
+	rt.handle("DELETE", "/api/queue/{owner}/{name}/{number}/finished", s.authed(jsonEndpoint(s.unfinishQueueItem)))
 
 	rt.handle("GET", "/api/search", s.authed(jsonEndpoint(s.search)))
 
@@ -220,14 +227,18 @@ const maxJSONBody = 64 << 10
 // readJSON decodes an optional JSON body: an empty body leaves v untouched.
 // (On Workers a request without a body has a nil Body.)
 func readJSON(r *http.Request, v any) error {
+	return readJSONUpTo(r, v, maxJSONBody)
+}
+
+func readJSONUpTo(r *http.Request, v any, limit int) error {
 	if r.Body == nil {
 		return nil
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxJSONBody+1))
+	body, err := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
 	if err != nil {
 		return err
 	}
-	if len(body) > maxJSONBody {
+	if len(body) > limit {
 		return errors.New("body too large")
 	}
 	if len(bytes.TrimSpace(body)) == 0 {
@@ -248,13 +259,16 @@ func userProto(u *db.User) *treehubv1.User {
 }
 
 func bookmarkProto(b db.Bookmark) *treehubv1.Bookmark {
-	return &treehubv1.Bookmark{Repo: b.Repo, CreatedAt: b.CreatedAt, Note: nonEmpty(b.Note)}
+	return &treehubv1.Bookmark{
+		Repo: b.Repo, CreatedAt: b.CreatedAt, Note: b.Note, Version: int32(b.Version), Details: b.Details,
+	}
 }
 
 func queueItemProto(q db.QueueItem) *treehubv1.QueueItem {
 	return &treehubv1.QueueItem{
-		Repo: q.Repo, Number: int32(q.Number), Title: nonEmpty(q.Title), AddedAt: q.AddedAt, LastSeenAt: q.LastSeenAt,
-		Note: nonEmpty(q.Note),
+		Repo: q.Repo, Number: int32(q.Number), Title: q.Title, AddedAt: q.AddedAt, LastSeenAt: q.LastSeenAt,
+		Note: q.Note, FinishedAt: q.FinishedAt, FinishedHeadOid: q.FinishedHeadOid,
+		Version: int32(q.Version), State: q.State,
 	}
 }
 

@@ -59,8 +59,7 @@ func terms(text *string) *string {
 	return &t
 }
 
-// noteParam validates the note of a request: nil keeps the item's note, ""
-// removes it.
+// noteParam validates the note of a request: an empty one is none.
 func noteParam(note *string) (*string, error) {
 	if note == nil {
 		return nil, nil
@@ -69,16 +68,10 @@ func noteParam(note *string) (*string, error) {
 	if utf8.RuneCountInString(n) > maxNoteLength {
 		return nil, badRequest("invalid_note", fmt.Errorf("a note has at most %d characters", maxNoteLength))
 	}
-	return &n, nil
-}
-
-// nonEmpty is a stored note or title as the API returns it: none for ""
-// (removed; NULL in an upsert would keep the old one).
-func nonEmpty(text *string) *string {
-	if text == nil || *text == "" {
-		return nil
+	if n == "" {
+		return nil, nil
 	}
-	return text
+	return &n, nil
 }
 
 // ftsQuery turns what the user typed into an FTS5 query: every word must

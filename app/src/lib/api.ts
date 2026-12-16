@@ -5,6 +5,7 @@ import {API_URL} from '../config.ts';
 import {
   BookmarkSchema,
   ErrorResponseSchema,
+  FinishQueueItemRequestSchema,
   GitHubTokenSchema,
   HistorySettingsSchema,
   ListBookmarksResponseSchema,
@@ -12,37 +13,53 @@ import {
   ListQueueResponseSchema,
   MeResponseSchema,
   OkResponseSchema,
+  PatchItemRequestSchema,
   PutBookmarkRequestSchema,
   PutQueueItemRequestSchema,
   QueueItemSchema,
   RecordViewRequestSchema,
   RecordViewResponseSchema,
   RefreshSessionResponseSchema,
+  SaveBookmarkDetailsRequestSchema,
+  SaveQueueUpdatesRequestSchema,
+  SaveQueueUpdatesResponseSchema,
   SearchResponseSchema,
   type Bookmark,
   type HistoryItem,
   type QueueItem,
   type User
 } from '../gen/treehub/v1/api_pb.ts';
-import type {Account, BookmarkEntry, HistoryEntry, HistorySettings, QueueEntry} from './storage.ts';
-import type {PRRef} from './status.ts';
+import type {Account, BookmarkEntry, HistoryEntry, HistorySettings, QueueEntry, RepoDetails} from './storage.ts';
+import type {FinishedRef, PRRef, PRState} from './status.ts';
 
 export class ApiError extends Error {
   /** The request, and the server's own message, to explain the error (lib/credentials.ts). */
   request?: {method: string; url: string; serverMessage?: string};
+  readonly status: number;
+  readonly code: string;
 
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string
-  ) {
+  constructor(status: number, code: string, message: string) {
     super(message);
     this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
   }
 
   /** The session is missing, expired or was revoked: the user has to sign in again. */
   get isAuthError(): boolean {
     return this.status === 401;
+  }
+}
+
+/** Another browser made changes since the version a change was made from: nothing was changed. */
+export class ConflictError extends ApiError {
+  /** The item as it is now, when the change was one of an item. */
+  readonly current?: QueueEntry | BookmarkEntry;
+
+  constructor(current?: QueueEntry | BookmarkEntry) {
+    super(409, 'version_conflict', 'This was changed in another browser meanwhile. Please try again.');
+    this.name = 'ConflictError';
+    this.current = current;
   }
 }
 
@@ -77,6 +94,10 @@ async function call<T extends DescMessage>(
   if (!response.ok) {
     const error =
       json && typeof json === 'object' ? fromJson(ErrorResponseSchema, json, {ignoreUnknownFields: true}) : null;
+    if (error && error.error === 'version_conflict') {
+      const {queueItem, bookmark} = error;
+      throw new ConflictError(queueItem ? toQueueEntry(queueItem) : bookmark && toBookmarkEntry(bookmark));
+    }
     const code = (error && error.error) || `http_${response.status}`;
     const failure = new ApiError(
       response.status,
@@ -115,7 +136,13 @@ export function toAccount(user: User): Account {
 }
 
 export function toBookmarkEntry(bookmark: Bookmark): BookmarkEntry {
-  return {repo: bookmark.repo, createdAt: bookmark.createdAt, note: bookmark.note};
+  return {
+    repo: bookmark.repo,
+    createdAt: bookmark.createdAt,
+    note: bookmark.note,
+    version: bookmark.version,
+    details: bookmark.details && JSON.parse(bookmark.details)
+  };
 }
 
 export function toQueueEntry(item: QueueItem): QueueEntry {
@@ -125,7 +152,11 @@ export function toQueueEntry(item: QueueItem): QueueEntry {
     title: item.title,
     addedAt: item.addedAt,
     lastSeenAt: item.lastSeenAt,
-    note: item.note
+    note: item.note,
+    finishedAt: item.finishedAt,
+    finishedHeadOid: item.finishedHeadOid,
+    version: item.version,
+    state: item.state && JSON.parse(item.state)
   };
 }
 
@@ -177,25 +208,69 @@ export async function listBookmarks(session: string): Promise<BookmarkEntry[]> {
   return bookmarks.map(toBookmarkEntry);
 }
 
-/** Bookmarks a repository; a note replaces its note ('' removes it), without one it keeps its note. */
+/** Bookmarks a repository, with a note. Returns the bookmark as it is if it is there already. */
 export async function putBookmark(session: string, repo: string, note?: string): Promise<BookmarkEntry> {
-  const body =
-    note === undefined
-      ? undefined
-      : toJson(PutBookmarkRequestSchema, create(PutBookmarkRequestSchema, {note}), {useProtoFieldName: true});
+  const body = toJson(PutBookmarkRequestSchema, create(PutBookmarkRequestSchema, {note}), {useProtoFieldName: true});
   return toBookmarkEntry(await call(BookmarkSchema, 'PUT', `/api/bookmarks/${repoPath(repo)}`, session, body));
+}
+
+/**
+ * Replaces the note of a bookmark ('' removes it). This and the other changes made from a version throw a
+ * ConflictError, with the item as it is now, when it has another one.
+ */
+export async function setBookmarkNote(session: string, repo: string, version: number, note: string): Promise<BookmarkEntry> {
+  const body = toJson(PatchItemRequestSchema, create(PatchItemRequestSchema, {note}), {useProtoFieldName: true});
+  return toBookmarkEntry(await call(BookmarkSchema, 'PATCH', `/api/bookmarks/${repoPath(repo)}?version=${version}`, session, body));
 }
 
 export async function deleteBookmark(session: string, repo: string): Promise<void> {
   await call(OkResponseSchema, 'DELETE', `/api/bookmarks/${repoPath(repo)}`, session);
 }
 
-export async function listQueue(session: string): Promise<QueueEntry[]> {
-  const {items} = await call(ListQueueResponseSchema, 'GET', '/api/queue', session);
-  return items.map(toQueueEntry);
+/** The most items saved per request. */
+export const SAVE_BATCH_SIZE = 20;
+
+/** Saves what was read on GitHub of bookmarked repositories; the latest read of each is kept. */
+export async function saveBookmarkDetails(session: string, items: Array<{repo: string; details: RepoDetails}>): Promise<void> {
+  const request = create(SaveBookmarkDetailsRequestSchema, {
+    items: items.map(({repo, details}) => ({repo, details: JSON.stringify(details)}))
+  });
+  const body = toJson(SaveBookmarkDetailsRequestSchema, request, {useProtoFieldName: true});
+  await call(OkResponseSchema, 'POST', '/api/bookmarks/details', session, body);
 }
 
-/** Queues a pull request; a title or a note replace its own ('' removes the note), else it keeps them. */
+/** The version of the queue, which counts its pulls, and until when the changes on GitHub are in it. */
+export interface QueueProgress {
+  version: number;
+  checkedAt?: string;
+}
+
+export async function listQueue(session: string): Promise<QueueProgress & {queue: QueueEntry[]}> {
+  const {items, version, checkedAt} = await call(ListQueueResponseSchema, 'GET', '/api/queue', session);
+  return {queue: items.map(toQueueEntry), version, checkedAt};
+}
+
+/** What a pull read of a pull request. Without a title, it keeps its own. */
+export interface QueueUpdate extends PRRef {
+  state: PRState;
+  title?: string;
+}
+
+/**
+ * Saves what was pulled from GitHub since the queue was at `from.version`: all of it, or nothing and a ConflictError
+ * when another browser saved a pull since. `from.checkedAt` comes with the last part of a pull.
+ */
+export async function saveQueueUpdates(session: string, from: QueueProgress, updates: QueueUpdate[]): Promise<QueueProgress> {
+  const request = create(SaveQueueUpdatesRequestSchema, {
+    ...from,
+    items: updates.map(({repo, number, title, state}) => ({repo, number, title, state: JSON.stringify(state)}))
+  });
+  const body = toJson(SaveQueueUpdatesRequestSchema, request, {useProtoFieldName: true});
+  const {version, checkedAt} = await call(SaveQueueUpdatesResponseSchema, 'POST', '/api/queue/updates', session, body);
+  return {version, checkedAt};
+}
+
+/** Queues a pull request, with a title and a note. Returns the item as it is if it is there already. */
 export async function putQueueItem(session: string, ref: PRRef, title?: string, note?: string): Promise<QueueEntry> {
   const body = toJson(PutQueueItemRequestSchema, create(PutQueueItemRequestSchema, {title, note}), {
     useProtoFieldName: true
@@ -203,14 +278,10 @@ export async function putQueueItem(session: string, ref: PRRef, title?: string, 
   return toQueueEntry(await call(QueueItemSchema, 'PUT', `/api/queue/${prPath(ref)}`, session, body));
 }
 
-/** Changes the title or the note of a queued pull request, never queueing it again: 404 when it isn't queued. */
-export async function updateQueueItem(
-  session: string,
-  ref: PRRef,
-  changes: {title?: string; note?: string}
-): Promise<QueueEntry> {
-  const body = toJson(PutQueueItemRequestSchema, create(PutQueueItemRequestSchema, changes), {useProtoFieldName: true});
-  return toQueueEntry(await call(QueueItemSchema, 'PATCH', `/api/queue/${prPath(ref)}`, session, body));
+/** Replaces the note of a queued pull request ('' removes it). */
+export async function setQueueItemNote(session: string, ref: PRRef, version: number, note: string): Promise<QueueEntry> {
+  const body = toJson(PatchItemRequestSchema, create(PatchItemRequestSchema, {note}), {useProtoFieldName: true});
+  return toQueueEntry(await call(QueueItemSchema, 'PATCH', `/api/queue/${prPath(ref)}?version=${version}`, session, body));
 }
 
 /**
@@ -247,6 +318,19 @@ export async function deleteQueueItem(session: string, ref: PRRef): Promise<void
 /** Records that the user just looked at the pull request. */
 export async function markSeen(session: string, ref: PRRef): Promise<QueueEntry> {
   return toQueueEntry(await call(QueueItemSchema, 'POST', `/api/queue/${prPath(ref)}/seen`, session));
+}
+
+/** Marks a queued pull request as finished (404 when it isn't queued). */
+export async function finishQueueItem(session: string, ref: FinishedRef, version: number): Promise<QueueEntry> {
+  const body = toJson(FinishQueueItemRequestSchema, create(FinishQueueItemRequestSchema, {asOf: ref.asOf, headOid: ref.headOid}), {
+    useProtoFieldName: true
+  });
+  return toQueueEntry(await call(QueueItemSchema, 'PUT', `/api/queue/${prPath(ref)}/finished?version=${version}`, session, body));
+}
+
+/** Puts a finished pull request back to review (404 when it isn't queued). */
+export async function unfinishQueueItem(session: string, ref: PRRef, version: number): Promise<QueueEntry> {
+  return toQueueEntry(await call(QueueItemSchema, 'DELETE', `/api/queue/${prPath(ref)}/finished?version=${version}`, session));
 }
 
 // ---------- History ----------
