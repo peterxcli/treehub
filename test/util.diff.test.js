@@ -14,7 +14,8 @@ function load(...files) {
 }
 
 const {
-  parsePatch, mergeFileWithPatch, patchToRows, describeRowRange, changeRuns, splitLines, splitHtmlLines,
+  parsePatch, mergeFileWithPatch, patchToRows, describeRowRange, changeRuns, changeBlocks, splitRows,
+  splitLines, splitHtmlLines,
   matchLines, matchRows, findCommentTarget, findThreadLine
 } = load('src/util.diff.js');
 const {timeAgo, sha256Hex, splitName, pastHalfLife, describeCommentRefusal, parsePullCommits} =
@@ -149,6 +150,24 @@ test('changeRuns groups consecutive added or deleted rows, the marks of the mini
   // Hunk headers are rows too
   assert.deepEqual(runs(patchToRows(parsePatch(patch))), ['del:2-3', 'add:4-4', 'add:10-11']);
   assert.deepEqual(runs(mergeFileWithPatch(['a', 'b'], [])), []);
+});
+
+test('changeBlocks joins runs next to each other', () => {
+  const blocks = (...runs) => local(changeBlocks(runs.map(([from, to]) => ({type: 'add', from, to}))));
+  assert.deepEqual(blocks(), []);
+  assert.deepEqual(blocks([2, 3], [4, 4], [6, 8]), [{from: 2, to: 4}, {from: 6, to: 8}]);
+});
+
+test('splitRows puts deleted lines next to the added lines that follow them', () => {
+  const split = (types) => {
+    const rows = [...types].map((type) => ({type: {'-': 'del', '+': 'add', '@': 'hunk'}[type] || 'ctx'}));
+    return local(splitRows(rows)).map(({left, right}) => `${left ?? ''}|${right ?? ''}`);
+  };
+  assert.deepEqual(split(' --+ '), ['0|0', '1|3', '2|', '4|4']);
+  assert.deepEqual(split('@-++'), ['0|0', '1|2', '|3']);
+  // Deleted lines after added ones start again below
+  assert.deepEqual(split('+-+-'), ['|0', '1|2', '3|']);
+  assert.deepEqual(split(''), []);
 });
 
 test('splitLines drops the trailing newline only', () => {

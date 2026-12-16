@@ -1224,9 +1224,9 @@ html.treehub-ff-opened {
 .treehub-ff-dialog {
   display: flex;
   flex-direction: column;
-  width: 1280px;
-  max-width: calc(~'100vw - 48px');
-  height: calc(~'100vh - 48px');
+  // Leaves an edge of the backdrop, to click to close
+  width: calc(~'100% - 24px');
+  height: calc(~'100% - 24px');
   overflow: hidden;
   background-color: @bg;
   border-radius: 12px;
@@ -1295,10 +1295,6 @@ html.treehub-ff-opened {
   }
 }
 
-.treehub-ff-spacer {
-  flex: 1;
-}
-
 .treehub-ff-link {
   color: var(--fgColor-accent, #0969da);
   font-size: 12px;
@@ -1306,6 +1302,51 @@ html.treehub-ff-opened {
 
   &:empty {
     display: none;
+  }
+}
+
+.treehub-ff-nav,
+.treehub-ff-layout {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+
+  &[hidden] {
+    display: none;
+  }
+
+  .treehub-ff-nav-count {
+    margin-right: 4px;
+    color: @fg-muted;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  button {
+    padding: 5px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: @fg-muted;
+    line-height: 0;
+    cursor: pointer;
+
+    &:hover {
+      background-color: @bg-hover;
+    }
+
+    &[aria-disabled='true'] {
+      background: none;
+      opacity: 0.4;
+      cursor: default;
+    }
+
+    &[aria-pressed='true'] {
+      background-color: @bg-hover;
+      color: @fg;
+    }
   }
 }
 
@@ -1386,6 +1427,17 @@ html.treehub-ff-opened {
     background-color: var(--bgColor-danger-emphasis, #cf222e);
   }
 
+  // Side by side like the lines
+  &.treehub-ff-minimap--split {
+    .treehub-ff-minimap-marks .treehub-ff-minimap-del {
+      right: 7px;
+    }
+
+    .treehub-ff-minimap-marks .treehub-ff-minimap-add {
+      left: 12px;
+    }
+  }
+
   // Conversations have their own lane
   .treehub-ff-minimap-marks .treehub-ff-minimap-thread {
     right: auto;
@@ -1412,17 +1464,23 @@ html.treehub-ff-opened {
   }
 }
 
+// Takes the space left in the header. The hint wraps to a second line, out of view, when it doesn't fit entirely.
 .treehub-ff-hint {
-  // Makes room for the name of the file first
-  flex-shrink: 1000;
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  height: 18px;
   overflow: hidden;
-  text-overflow: ellipsis;
   color: @fg-muted;
   font-size: 12px;
+  line-height: 18px;
   white-space: nowrap;
 
-  @media (max-width: 900px) {
-    display: none;
+  &::before {
+    content: '';
+    width: 1px;
+    height: 18px;
   }
 }
 
@@ -1471,21 +1529,26 @@ html.treehub-ff-opened {
     user-select: none;
   }
 
+  // The classes of the type are on the row, and on the cells in the split view
   .treehub-ff-add {
-    .treehub-ff-code {
+    .treehub-ff-code,
+    &.treehub-ff-code {
       background-color: var(--diffBlob-additionLine-bgColor, #dafbe1);
     }
-    .treehub-ff-num {
+    .treehub-ff-num,
+    &.treehub-ff-num {
       background-color: var(--diffBlob-additionNum-bgColor, #aceebb);
       color: @fg;
     }
   }
 
   .treehub-ff-del {
-    .treehub-ff-code {
+    .treehub-ff-code,
+    &.treehub-ff-code {
       background-color: var(--diffBlob-deletionLine-bgColor, #ffebe9);
     }
-    .treehub-ff-num {
+    .treehub-ff-num,
+    &.treehub-ff-num {
       background-color: var(--diffBlob-deletionNum-bgColor, #ffcecb);
       color: @fg;
     }
@@ -1497,7 +1560,7 @@ html.treehub-ff-opened {
   }
 
   // Line numbers select lines (view.full-file.js)
-  .treehub-ff-row:not(.treehub-ff-hunk) > .treehub-ff-num {
+  .treehub-ff-row:not(.treehub-ff-hunk) > .treehub-ff-num:not(.treehub-ff-empty) {
     cursor: pointer;
 
     &:hover {
@@ -1505,16 +1568,19 @@ html.treehub-ff-opened {
     }
   }
 
-  .treehub-ff-row.treehub-ff-selected {
-    > .treehub-ff-code,
-    > .treehub-ff-num {
-      background-color: var(--bgColor-attention-muted, #fff8c5);
-      color: @fg;
-    }
+  // The change gone to last
+  .treehub-ff-row.treehub-ff-current > .treehub-ff-num:first-child {
+    box-shadow: inset 3px 0 0 var(--borderColor-accent-emphasis, #0969da);
+  }
 
-    > .treehub-ff-num:first-child {
-      box-shadow: inset 3px 0 0 var(--borderColor-attention-emphasis, #9a6700);
-    }
+  .treehub-ff-row > .treehub-ff-selected {
+    background-color: var(--bgColor-attention-muted, #fff8c5);
+    color: @fg;
+  }
+
+  .treehub-ff-row > .treehub-ff-num.treehub-ff-selected:first-child,
+  .treehub-ff-split > .treehub-ff-num.treehub-ff-selected {
+    box-shadow: inset 3px 0 0 var(--borderColor-attention-emphasis, #9a6700);
   }
 
   .treehub-ff-add-comment {
@@ -1549,6 +1615,51 @@ html.treehub-ff-opened {
     font-size: 13px;
     line-height: 1.5;
     white-space: normal;
+  }
+}
+
+// The old lines on the left, the new ones on the right
+.treehub-ff-table--split {
+  table-layout: fixed;
+
+  .treehub-ff-split > .treehub-ff-num {
+    width: auto;
+    min-width: 0;
+  }
+
+  .treehub-ff-split > .treehub-ff-num.treehub-ff-new {
+    border-left: 1px solid @border-muted;
+  }
+
+  .treehub-ff-split > .treehub-ff-empty {
+    background-color: var(--diffBlob-emptyLine-bgColor, @bg-muted);
+  }
+
+  // The button of the side pointed at
+  .treehub-ff-row:hover .treehub-ff-add-comment {
+    display: none;
+  }
+
+  .treehub-ff-row > .treehub-ff-code:hover > .treehub-ff-add-comment,
+  .treehub-ff-row > .treehub-ff-num:hover + .treehub-ff-code > .treehub-ff-add-comment {
+    display: inline-flex;
+  }
+
+  &[data-text-side='old'] .treehub-ff-new,
+  &[data-text-side='new'] .treehub-ff-old {
+    user-select: none;
+  }
+
+  // On the side of their line, where half of the dialog is enough
+  @media (min-width: 1100px) {
+    .treehub-ff-on-old > td {
+      padding-right: calc(~'50% + 16px');
+      padding-left: 16px;
+    }
+
+    .treehub-ff-on-new > td {
+      padding-left: calc(~'50% + 16px');
+    }
   }
 }
 

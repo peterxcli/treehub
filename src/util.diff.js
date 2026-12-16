@@ -303,6 +303,51 @@ function changeRuns(rows) {
 }
 
 /**
+ * Joins runs of changeRuns() next to each other, e.g. deleted lines and those that replace them: the changes to go
+ * through one by one.
+ * @param {!Array<{from: number, to: number}>} runs
+ * @return {!Array<{from: number, to: number}>}
+ */
+function changeBlocks(runs) {
+  const blocks = [];
+  runs.forEach(({from, to}) => {
+    const last = blocks[blocks.length - 1];
+    if (last && last.to === from - 1) last.to = to;
+    else blocks.push({from, to});
+  });
+  return blocks;
+}
+
+/**
+ * Pairs the rows of mergeFileWithPatch() or patchToRows() for a split view: deleted lines on the left, next to the
+ * added lines that follow them on the right, and unchanged lines on both sides.
+ * @return {!Array<{left: ?number, right: ?number}>} indexes of rows, null where a side has no line
+ */
+function splitRows(rows) {
+  const lines = [];
+  let left = [];
+  let right = [];
+  const flush = () => {
+    for (let i = 0; i < Math.max(left.length, right.length); i++) {
+      lines.push({left: left[i] ?? null, right: right[i] ?? null});
+    }
+    left = [];
+    right = [];
+  };
+  rows.forEach(({type}, index) => {
+    if (type === 'add') {
+      right.push(index);
+      return;
+    }
+    if (type !== 'del' || right.length) flush();
+    if (type === 'del') left.push(index);
+    else lines.push({left: index, right: index});
+  });
+  flush();
+  return lines;
+}
+
+/**
  * Splits text into lines, dropping the empty line produced by a trailing newline.
  * @param {string} text
  */

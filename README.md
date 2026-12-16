@@ -20,7 +20,7 @@ Only the files a pull request (or commit) changes, with additions and deletions 
 
 ### View full file
 
-A "View full" button on each pull request diff shows the entire file with its changes, syntax highlighting and conversations. Click line numbers to select lines (Shift+click or drag for a range), then comment on them or copy their permalink. In long files, a minimap beside the file marks where the changes and conversations are: click or drag it to scroll there.
+A "View full" button on each pull request diff shows the entire file with its changes, syntax highlighting and conversations. Click line numbers to select lines (Shift+click or drag for a range), then comment on them or copy their permalink. In long files, a minimap beside the file marks where the changes and conversations are: click or drag it to scroll there. The buttons at the top go to the previous or next change (or press P and N), and to the top or bottom of the file (Home and End). Next to them, choose between a unified and a split view.
 
 It also works on the changes of one commit, or of a range of commits, picked on the "Files changed" page. Your comments go on the same lines in the latest diff of the pull request; when a line changed since, the comment is posted on the file, with a link to the line you commented on.
 
