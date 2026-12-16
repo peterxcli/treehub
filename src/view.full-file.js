@@ -23,13 +23,28 @@ const FULL_FILE_TOOLS = [
 const FULL_FILE_SHORTCUTS = {b: 'bold', i: 'italic', e: 'code', k: 'link'};
 // The least height of the thumb of the minimap, to grab it in long files
 const FULL_FILE_MIN_THUMB = 24;
+// Where to go in the file: [target, icon, label, key]
+const FULL_FILE_NAV = [
+  ['top', 'moveToTop', 'Go to the top', 'Home'],
+  ['prev', 'chevronUp', 'Previous change', 'P'],
+  ['next', 'chevronDown', 'Next change', 'N'],
+  ['bottom', 'moveToBottom', 'Go to the bottom', 'End']
+];
+// How to show the changes: [layout, icon, label]
+const FULL_FILE_LAYOUTS = [
+  ['unified', 'rows', 'Unified view'],
+  ['split', 'columns', 'Split view']
+];
+// What stays in view above a change too high for the dialog
+const FULL_FILE_CHANGE_MARGIN = 60;
 
 /**
  * Adds a "View full" button to each diff of the pull request "Files changed" page, be it of all changes, a commit or
  * a range of commits. It opens a dialog showing the entire file with its changes, where comments can be added to any
  * line (those of older commits are placed in the latest changes of the pull request, _describeRange). Clicking line
  * numbers selects lines (Shift+click or drag for a range) to comment on them or copy their permalink. A minimap next to
- * the file shows where its changes and conversations are.
+ * the file shows where its changes and conversations are, buttons and keys go through the changes.
+ * The changes are shown in a unified or a split view (_layOut).
  */
 class FullFileView {
   constructor(adapter) {
@@ -53,6 +68,8 @@ class FullFileView {
         if (this._selection) this._clearSelection();
         else this.close();
       });
+    // While capturing, to come before GitHub's own shortcuts
+    window.addEventListener('keydown', (event) => this._onNavKey(event), true);
     // Dragging over line numbers to select lines can end anywhere
     $(window).on('mouseup', () => (this._dragging = false));
   }
@@ -110,6 +127,7 @@ class FullFileView {
 
     const repo = {username: pull.username, reponame: pull.reponame, pullNumber: pull.pullNumber};
     const token = await treehub.getAccessToken();
+    this._split = !!(await extStore.get(STORE.VIEW_FULL_SPLIT));
     const request = (this._request = {});
     this._show();
 
@@ -227,8 +245,23 @@ class FullFileView {
       '<div class="treehub-ff-header">' +
       '<span class="treehub-ff-title"></span><span class="treehub-ff-stats"></span>' +
       '<span class="treehub-ff-commits"></span>' +
-      '<span class="treehub-ff-spacer"></span>' +
-      '<span class="treehub-ff-hint">Click line numbers to select lines, Shift+click for a range</span>' +
+      '<span class="treehub-ff-hint">' +
+      '<span>Click line numbers to select lines, Shift+click for a range</span></span>' +
+      '<div class="treehub-ff-layout" role="group" aria-label="Layout" hidden>' +
+      FULL_FILE_LAYOUTS.map(
+        ([layout, icon, label]) =>
+          `<button type="button" data-layout="${layout}" aria-label="${label}" title="${label}">` +
+          `${octicon(icon)}</button>`
+      ).join('') +
+      '</div>' +
+      '<div class="treehub-ff-nav" role="group" aria-label="Go to" hidden>' +
+      '<span class="treehub-ff-nav-count" aria-live="polite"></span>' +
+      FULL_FILE_NAV.map(
+        ([target, icon, label, key]) =>
+          `<button type="button" data-go="${target}" aria-label="${label}" title="${label} (${key})">` +
+          `${octicon(icon)}</button>`
+      ).join('') +
+      '</div>' +
       '<a class="treehub-ff-link" target="_blank" rel="noopener"></a>' +
       `<button type="button" class="treehub-ff-close" aria-label="Close">${octicon('x')}</button>` +
       '</div>' +
@@ -250,21 +283,33 @@ class FullFileView {
         if (event.target === event.currentTarget) this.close();
       })
       .on('click', '.treehub-ff-close', () => this.close())
+      .on('click', '.treehub-ff-nav button', (event) => this._go(event.currentTarget.dataset.go))
+      .on('click', '.treehub-ff-layout button', (event) => {
+        this._changeLayout(event.currentTarget.dataset.layout === 'split');
+      })
       .on('click', '.treehub-ff-add-comment', (event) => {
-        const index = +$(event.currentTarget).closest('tr').attr('data-index');
+        const index = this._indexOfCell(event.currentTarget.closest('td'));
         this._openForm(index, index);
       })
       .on('mousedown', '.treehub-ff-row:not(.treehub-ff-hunk) > .treehub-ff-num', (event) => {
-        if (event.button !== 0) return;
+        const index = this._indexOfCell(event.currentTarget);
+        if (event.button !== 0 || index == null) return;
         event.preventDefault(); // selects lines, not text
-        const index = +$(event.currentTarget).parent().attr('data-index');
         this._select(event.shiftKey && this._selection ? this._selection.anchor : index, index);
-        this._dragging = true;
+        // On the side it starts from, in the split view
+        this._dragging = event.currentTarget.classList.contains('treehub-ff-old') ? 'old' : 'new';
       })
       .on('mouseover', '.treehub-ff-row:not(.treehub-ff-hunk)', (event) => {
-        if (this._dragging && this._selection) this._select(this._selection.anchor, +event.currentTarget.dataset.index);
+        if (!this._dragging || !this._selection) return;
+        const index = this._indexOfRow(event.currentTarget, this._dragging);
+        if (index != null) this._select(this._selection.anchor, index);
       })
-      .on('mouseover', '.treehub-ff-row:not(.treehub-ff-hunk) > .treehub-ff-num', (event) => {
+      .on('mousedown', '.treehub-ff-split > .treehub-ff-code', (event) => {
+        // Selecting text stays on one side
+        const side = event.currentTarget.classList.contains('treehub-ff-old') ? 'old' : 'new';
+        $(event.currentTarget).closest('table').attr('data-text-side', side);
+      })
+      .on('mouseover', '.treehub-ff-row:not(.treehub-ff-hunk) > .treehub-ff-num:not(.treehub-ff-empty)', (event) => {
         // Set on hover only, big files have many line numbers
         event.currentTarget.title = 'Select this line. Shift+click or drag to select several lines.';
       })
@@ -395,21 +440,26 @@ class FullFileView {
       (threadsByLine[key] = threadsByLine[key] || []).push(thread);
     });
 
-    const code = this._highlight(file.filename, content, rows);
-    const html = rows.map((row, index) => {
-      let rowHtml = this._renderRow(row, index, code[index]);
+    this._rows = rows;
+    this._code = this._highlight(file.filename, content, rows);
+    this._runs = changeRuns(rows);
+    this._changes = changeBlocks(this._runs);
+
+    const threadRows = [];
+    rows.forEach((row, index) => {
       const threads = [
         ...(row.oldNo && row.type !== 'add' && row.type !== 'hunk' ? threadsByLine[`L${row.oldNo}`] || [] : []),
         ...(row.newNo && row.type !== 'del' && row.type !== 'hunk' ? threadsByLine[`R${row.newNo}`] || [] : [])
       ];
-      threads.forEach((thread) => (rowHtml += this._renderThread(thread)));
-      return rowHtml;
+      threads.forEach((thread) => threadRows.push($(this._renderThread(thread)).attr('data-at', index)[0]));
     });
 
     const $body = this.$modal.find('.treehub-ff-body');
-    $body.html(`<table class="treehub-ff-table"><tbody>${html.join('')}</tbody></table>`);
-    this._rows = rows;
-    this._code = code;
+    $body.html('<table class="treehub-ff-table"></table>');
+    // With lines on one side only, there's nothing to split
+    const splittable = rows.some((row) => row.oldNo) && rows.some((row) => row.newNo);
+    this.$modal.find('.treehub-ff-layout').prop('hidden', !splittable);
+    this._layOut(splittable && this._split, threadRows);
     // Permalinks of the conversations that GitHub left as links (the links stay if the files can't be loaded)
     $body.find('.treehub-ff-comment-body.markdown-body').each((index, el) => {
       this._showSnippets(el).catch(() => {});
@@ -428,13 +478,7 @@ class FullFileView {
     // Before scrolling: showing the minimap narrows the file, which moves its lines
     this._startMinimap();
 
-    // Center the first change, scrolling only the dialog
-    const firstChange = $body.find('.treehub-ff-add, .treehub-ff-del')[0];
-    if (firstChange) {
-      const body = $body[0];
-      const top = firstChange.getBoundingClientRect().top - body.getBoundingClientRect().top;
-      body.scrollTop += top - body.clientHeight / 2;
-    }
+    this._startNav();
   }
 
   /** The rows of an entire file with its changes. Without its diff, its lines before the changes are unknown. */
@@ -489,6 +533,132 @@ class FullFileView {
     return range;
   }
 
+  /**
+   * Shows the rows in a unified view or in a split one, where a row of the table has a line of each side.
+   * @param {boolean} split
+   * @param {!Array<!Element>} extras the conversations and comment forms, after the row in their data-at
+   */
+  _layOut(split, extras) {
+    const table = this.$modal.find('.treehub-ff-table')[0];
+    this._isSplit = split;
+    table.classList.toggle('treehub-ff-table--split', split);
+    this.$modal.find('.treehub-ff-minimap').toggleClass('treehub-ff-minimap--split', split);
+    this.$modal.find('.treehub-ff-layout button').each((i, el) => {
+      el.setAttribute('aria-pressed', String((el.dataset.layout === 'split') === split));
+    });
+
+    const lines = split ? splitRows(this._rows) : this._rows.map((row, index) => ({left: index, right: index}));
+    if (split) {
+      const digits = String(this._rows.reduce((most, row) => Math.max(most, row.oldNo, row.newNo), 0)).length;
+      const columns = `<col style="width: max(40px, calc(${digits}ch + 20px))"><col>`;
+      table.innerHTML = `<colgroup>${columns}${columns}</colgroup>` +
+        `<tbody>${lines.map((line) => this._renderSplitRow(line)).join('')}</tbody>`;
+    } else {
+      table.innerHTML =
+        `<tbody>${this._rows.map((row, index) => this._renderRow(row, index, this._code[index])).join('')}</tbody>`;
+    }
+
+    // The row of the table of each of this._rows, and the last one of each change
+    const els = table.tBodies[0].children;
+    const lineOf = [];
+    lines.forEach(({left, right}, line) => [left, right].forEach((index) => index != null && (lineOf[index] = line)));
+    this._rowEls = lineOf.map((line) => els[line]);
+    this._changes.forEach((change) => {
+      change.end = els[lineOf.slice(change.from, change.to + 1).reduce((most, line) => Math.max(most, line))];
+    });
+
+    extras.forEach((el) => {
+      const index = +el.dataset.at;
+      let last = this._rowEls[index];
+      while (last.nextElementSibling && last.nextElementSibling.dataset.at) last = last.nextElementSibling;
+      this._placeExtra(el, index);
+      last.after(el);
+    });
+  }
+
+  /** Fits a conversation or a comment form to the layout: across the table, or on the side of its line. */
+  _placeExtra(el, index) {
+    const deleted = this._rows[index].type === 'del';
+    el.dataset.at = index;
+    el.firstElementChild.colSpan = this._isSplit ? 4 : 3;
+    el.classList.toggle('treehub-ff-on-old', this._isSplit && deleted);
+    el.classList.toggle('treehub-ff-on-new', this._isSplit && !deleted);
+  }
+
+  /** Changes the layout, and keeps it for the next files. What's in view stays, with its comment forms. */
+  _changeLayout(split) {
+    if (split === this._isSplit || !this._rowEls) return;
+    this._split = split;
+    extStore.set(STORE.VIEW_FULL_SPLIT, split);
+
+    const body = this.$modal.find('.treehub-ff-body')[0];
+    const {top, bottom} = body.getBoundingClientRect();
+    const boundsOf = (index) => this._rowEls[index].getBoundingClientRect();
+    const change = this._change;
+    const inView = change == null ? null : boundsOf(this._changes[change].from);
+    const kept = inView && inView.top >= top && inView.top < bottom
+      ? this._changes[change].from
+      : Math.max(this._rowEls.findIndex((el) => el.getBoundingClientRect().bottom > top), 0);
+    const offset = boundsOf(kept).top;
+
+    this._clearSelection();
+    const tableRows = [...this.$modal.find('.treehub-ff-table')[0].tBodies[0].children];
+    this._layOut(split, tableRows.filter((el) => el.dataset.at));
+    this._markChange(change);
+    // First: the minimap narrows the file, which moves its lines
+    this._updateMinimap();
+    body.scrollTop += boundsOf(kept).top - offset;
+    this._updateNav();
+  }
+
+  /**
+   * The line shown by a row of the table, on a side ("old" or "new") in the split view.
+   * @return {?number} index of this._rows, null if the side has no line there
+   */
+  _indexOfRow(el, side) {
+    const index = this._isSplit ? el.dataset[side] : el.dataset.index;
+    return index ? +index : null;
+  }
+
+  _indexOfCell(cell) {
+    return this._indexOfRow(cell.parentElement, cell.classList.contains('treehub-ff-old') ? 'old' : 'new');
+  }
+
+  /** The cells of a line: those of its side in the split view, of both sides when it's unchanged. */
+  _cellsOf(index) {
+    const cells = [...this._rowEls[index].children];
+    const {type} = this._rows[index];
+    if (!this._isSplit || (type !== 'add' && type !== 'del')) return cells;
+    return type === 'del' ? cells.slice(0, 2) : cells.slice(2);
+  }
+
+  _renderSplitRow({left, right}) {
+    if (left === right && this._rows[left].type === 'hunk') {
+      return (
+        `<tr class="treehub-ff-row treehub-ff-split treehub-ff-hunk" data-old="${left}" data-new="${left}">` +
+        `<td class="treehub-ff-num"></td><td class="treehub-ff-code" colspan="3">${this._code[left]}</td></tr>`
+      );
+    }
+    const cells = (index, side) => {
+      if (index == null) {
+        return (
+          `<td class="treehub-ff-num treehub-ff-${side} treehub-ff-empty"></td>` +
+          `<td class="treehub-ff-code treehub-ff-${side} treehub-ff-empty"></td>`
+        );
+      }
+      const row = this._rows[index];
+      const classes = `treehub-ff-${side} treehub-ff-${row.type}`;
+      return (
+        `<td class="treehub-ff-num ${classes}">${(side === 'old' ? row.oldNo : row.newNo) || ''}</td>` +
+        `<td class="treehub-ff-code ${classes}">${this._renderCode(row, this._code[index])}</td>`
+      );
+    };
+    return (
+      `<tr class="treehub-ff-row treehub-ff-split" data-old="${left ?? ''}" data-new="${right ?? ''}">` +
+      `${cells(left, 'old')}${cells(right, 'new')}</tr>`
+    );
+  }
+
   _renderRow(row, index, code) {
     if (row.type === 'hunk') {
       return (
@@ -497,15 +667,20 @@ class FullFileView {
       );
     }
 
-    const marker = row.type === 'add' ? '+' : row.type === 'del' ? '-' : ' ';
     return (
       `<tr class="treehub-ff-row treehub-ff-${row.type}" data-index="${index}">` +
       `<td class="treehub-ff-num">${row.oldNo || ''}</td>` +
       `<td class="treehub-ff-num">${row.newNo || ''}</td>` +
-      '<td class="treehub-ff-code">' +
+      `<td class="treehub-ff-code">${this._renderCode(row, code)}</td></tr>`
+    );
+  }
+
+  _renderCode(row, code) {
+    const marker = row.type === 'add' ? '+' : row.type === 'del' ? '-' : ' ';
+    return (
       '<button type="button" class="treehub-ff-add-comment" aria-label="Add a comment">' +
       `${octicon('plus', 12)}</button>` +
-      `<span class="treehub-ff-marker">${marker}</span>${code}</td></tr>`
+      `<span class="treehub-ff-marker">${marker}</span>${code}`
     );
   }
 
@@ -530,7 +705,7 @@ class FullFileView {
       : '';
 
     return (
-      '<tr class="treehub-ff-thread-row"><td colspan="3">' +
+      '<tr class="treehub-ff-thread-row"><td>' +
       `<div class="treehub-ff-thread${thread.resolved ? ' treehub-ff-thread--resolved' : ''}">` +
       comments +
       `<div class="treehub-ff-thread-footer">${link}` +
@@ -546,15 +721,15 @@ class FullFileView {
   _startMinimap() {
     const body = this.$modal.find('.treehub-ff-body')[0];
     const map = this.$modal.find('.treehub-ff-minimap')[0];
-    // In the order of this._rows
-    this._rowEls = [...body.querySelectorAll('.treehub-ff-row')];
-    this._runs = changeRuns(this._rows);
 
     // Lines move when they wrap differently and when conversations, forms or previews come and go
     this._minimapObserver = new window.ResizeObserver(() => this._scheduleMinimap());
     this._minimapObserver.observe(body);
     this._minimapObserver.observe(body.querySelector('.treehub-ff-table'));
-    body.addEventListener('scroll', () => this._moveMinimapThumb(), {passive: true});
+    body.addEventListener('scroll', () => {
+      this._moveMinimapThumb();
+      this._updateNav();
+    }, {passive: true});
 
     // Where the pointer holds the part in view, from its center (null when it doesn't)
     let grab = null;
@@ -591,7 +766,7 @@ class FullFileView {
   _stopMinimap() {
     if (this._minimapObserver) this._minimapObserver.disconnect();
     if (this._minimapFrame) window.cancelAnimationFrame(this._minimapFrame);
-    this._minimapObserver = this._minimapFrame = this._rowEls = null;
+    this._minimapObserver = this._minimapFrame = this._rowEls = this._changes = this._nav = null;
   }
 
   _scheduleMinimap() {
@@ -599,6 +774,7 @@ class FullFileView {
     this._minimapFrame = window.requestAnimationFrame(() => {
       this._minimapFrame = null;
       this._updateMinimap();
+      this._updateNav();
     });
   }
 
@@ -654,6 +830,113 @@ class FullFileView {
     thumb.style.transform = `translateY(${top}px)`;
   }
 
+  /** Shows the buttons to go through the changes of the file, and the first change. */
+  _startNav() {
+    this._change = null;
+    this.$modal.find('.treehub-ff-nav').prop('hidden', false);
+    if (this._changes.length) this._showChange(0);
+    else this._updateNav();
+  }
+
+  /** N and P, Home and End, unless typing. */
+  _onNavKey(event) {
+    if (!this.$modal || !this._rowEls || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    const item = FULL_FILE_NAV.find(([, , , key]) => key.toLowerCase() === String(event.key).toLowerCase());
+    if (!item || event.isComposing || $(event.target).is('input, textarea, select, [contenteditable]')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    this._go(item[0]);
+  }
+
+  /** @param {string} target "top", "prev", "next" or "bottom" */
+  _go(target) {
+    if (!this._nav || this._nav[target] == null) return;
+    if (target === 'prev' || target === 'next') {
+      this._showChange(this._nav[target]);
+      return;
+    }
+    const body = this.$modal.find('.treehub-ff-body')[0];
+    this._markChange(null);
+    body.scrollTop = this._nav[target];
+    this._updateNav();
+  }
+
+  /** Scrolls to a change (index of this._changes), centered if it fits. */
+  _showChange(index) {
+    const body = this.$modal.find('.treehub-ff-body')[0];
+    const {top, bottom} = this._changeBounds(index);
+    const above = Math.max((body.clientHeight - (bottom - top)) / 2, FULL_FILE_CHANGE_MARGIN);
+    this._markChange(index);
+    body.scrollTop += top - body.getBoundingClientRect().top - above;
+    this._updateNav();
+  }
+
+  /** Marks the change gone to, as several can be in view. */
+  _markChange(index) {
+    const toggle = (change, marked) => {
+      if (change == null) return;
+      const {from, to} = this._changes[change];
+      this._rowEls.slice(from, to + 1).forEach((el) => el.classList.toggle('treehub-ff-current', marked));
+    };
+    toggle(this._change, false);
+    toggle(index, true);
+    this._change = index;
+  }
+
+  _changeBounds(index) {
+    const {from, end} = this._changes[index];
+    return {top: this._rowEls[from].getBoundingClientRect().top, bottom: end.getBoundingClientRect().bottom};
+  }
+
+  /**
+   * Updates where the buttons go: from the change gone to last while it's in view, else from the part in view.
+   */
+  _updateNav() {
+    if (!this.$modal || !this._rowEls || !this._changes) return;
+    const body = this.$modal.find('.treehub-ff-body')[0];
+    const view = body.getBoundingClientRect();
+    if (this._change != null) {
+      const {top, bottom} = this._changeBounds(this._change);
+      if (bottom <= view.top || top >= view.bottom) this._markChange(null);
+    }
+
+    const count = this._changes.length;
+    const end = Math.max(body.scrollHeight - body.clientHeight, 0);
+    let prev;
+    let next;
+    if (this._change != null) {
+      prev = this._change - 1;
+      next = this._change + 1;
+    } else {
+      // Here is the top of the view at the top of the file, its bottom at the bottom, and in proportion between: the
+      // changes in view at the ends aren't skipped
+      const here = view.top + (end ? (body.scrollTop / end) * body.clientHeight : 0);
+      next = 0;
+      for (let beyond = count; next < beyond;) {
+        const middle = (next + beyond) >> 1;
+        if (this._changeBounds(middle).top >= here - 1) beyond = middle;
+        else next = middle + 1;
+      }
+      prev = next - 1;
+    }
+
+    // Changes (indexes) and scroll positions, null where there's nowhere to go
+    this._nav = {
+      top: body.scrollTop > 0 ? 0 : null,
+      prev: prev >= 0 ? prev : null,
+      next: next < count ? next : null,
+      bottom: body.scrollTop < end - 1 ? end : null
+    };
+    const $nav = this.$modal.find('.treehub-ff-nav');
+    // Not the disabled property: the focused button would then swallow the keys
+    $nav.find('button').each((i, el) => el.setAttribute('aria-disabled', String(this._nav[el.dataset.go] == null)));
+    const label = this._change != null
+      ? `${this._change + 1} of ${count}`
+      : count ? `${count} ${count === 1 ? 'change' : 'changes'}` : '';
+    const $count = $nav.find('.treehub-ff-nav-count');
+    if ($count.text() !== label) $count.text(label);
+  }
+
   /**
    * Selects rows anchor..focus (indexes of this._rows) and shows the actions on them next to the focus row.
    */
@@ -661,18 +944,17 @@ class FullFileView {
     this._selection = {anchor, focus};
     const from = Math.min(anchor, focus);
     const to = Math.max(anchor, focus);
-    this.$modal.find('.treehub-ff-row').each((i, el) => {
-      const index = +el.dataset.index;
-      el.classList.toggle('treehub-ff-selected', index >= from && index <= to);
-    });
+    this.$modal.find('.treehub-ff-selected').removeClass('treehub-ff-selected');
+    for (let index = from; index <= to; index++) {
+      this._cellsOf(index).forEach((cell) => cell.classList.add('treehub-ff-selected'));
+    }
 
     const {text, multiple} = this._rangeLabel(describeRowRange(this._rows, from, to));
     this.$selectionBar.find('.treehub-ff-sel-label').text(`${multiple ? 'Lines' : 'Line'} ${text}`);
     this.$selectionBar.find('.treehub-ff-sel-copy span').text('Copy permalink');
 
     const body = this.$modal.find('.treehub-ff-body')[0];
-    const row = this.$modal.find(`.treehub-ff-row[data-index="${focus}"]`)[0];
-    const top = row.getBoundingClientRect().bottom - body.getBoundingClientRect().top + body.scrollTop;
+    const top = this._rowEls[focus].getBoundingClientRect().bottom - body.getBoundingClientRect().top + body.scrollTop;
     this.$selectionBar.css('top', top + 2).prop('hidden', false);
   }
 
@@ -761,7 +1043,7 @@ class FullFileView {
     const {token, part, pull} = this._context;
     if (!pull.file) return;
 
-    let $anchor = this.$modal.find(`.treehub-ff-row[data-index="${to}"]`);
+    let $anchor = $(this._rowEls[to]);
     while ($anchor.next().is('.treehub-ff-thread-row, .treehub-ff-form-row')) {
       const $next = $anchor.next();
       if ($next.is('.treehub-ff-form-row') && +$next.attr('data-from') === from && +$next.attr('data-to') === to) {
@@ -785,7 +1067,7 @@ class FullFileView {
 
     const $form = $(
       `<tr class="treehub-ff-form-row" data-from="${from}" data-to="${to}">` +
-      '<td colspan="3"><div class="treehub-ff-form">' +
+      '<td><div class="treehub-ff-form">' +
       '<div class="treehub-ff-form-title"></div>' +
       this._renderEditor(this._canSuggest(range)) +
       '<div class="treehub-ff-form-error"></div>' +
@@ -796,6 +1078,7 @@ class FullFileView {
       '</div></div></td></tr>'
     );
     $form.data('range', range).find('.treehub-ff-form-title').text(title);
+    this._placeExtra($form[0], to);
     $anchor.after($form);
     $form.find('textarea').focus();
 
@@ -820,8 +1103,12 @@ class FullFileView {
     if (selection && selection.from === +$form.attr('data-from') && selection.to === +$form.attr('data-to')) {
       this._clearSelection();
     }
-    if ($replacement) $form.replaceWith($replacement);
-    else $form.remove();
+    if ($replacement) {
+      this._placeExtra($replacement[0], +$form.attr('data-to'));
+      $form.replaceWith($replacement);
+    } else {
+      $form.remove();
+    }
   }
 
   async _submit($form, asReview) {
