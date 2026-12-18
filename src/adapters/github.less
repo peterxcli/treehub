@@ -1206,6 +1206,13 @@
 //
 html.treehub-ff-opened {
   overflow: hidden;
+
+  // The browser's search (Ctrl+F) finds what the dialog shows, not the page behind it. From Chrome 135; a rule rather
+  // than the inert attribute, which GitHub sets and removes itself, also covers what is added to the page meanwhile.
+  > body > :not(.treehub-ff-backdrop),
+  .treehub-ff-hint {
+    interactivity: inert;
+  }
 }
 
 .treehub-ff-backdrop {
