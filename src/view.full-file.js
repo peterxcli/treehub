@@ -1593,6 +1593,7 @@ function loadHighlighter() {
   if (!window.hljs && typeof window['highlight.js'] === 'function') {
     try {
       window['highlight.js']();
+      window.hljs.registerLanguage('protobuf', protobufLanguage);
     } catch (ignored) {}
   }
   return window.hljs || null;
