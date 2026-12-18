@@ -283,6 +283,8 @@ test('pulls of a browser wait for each other', async () => {
 
 test('what was pulled while the user changed an item stays', async () => {
   await hub.pull();
+  // A later read is one of a later millisecond
+  await settle();
   onGitHub(11314, 0, {title: 'Renamed'});
   const old = structuredClone(row(11314));
   // The server answers with the item as it was before the pull
