@@ -4,6 +4,7 @@ import logo from '../../../icons/icon48.png';
 import {STALE_MS} from '../config.ts';
 import {needsAttention} from '../lib/status.ts';
 import AccountMenu from './components/AccountMenu.vue';
+import ActivityView from './components/ActivityView.vue';
 import BookmarksView from './components/BookmarksView.vue';
 import CredentialProblemCard from './components/CredentialProblemCard.vue';
 import HistoryView from './components/HistoryView.vue';
@@ -14,12 +15,12 @@ import SignIn from './components/SignIn.vue';
 import Toasts from './components/Toasts.vue';
 import {init, loaded, problem, request, state} from './store.ts';
 
-type View = 'queue' | 'bookmarks' | 'history' | 'search';
-const VIEW_TITLES: Record<View, string> = {queue: 'Review queue', bookmarks: 'Bookmarks', history: 'History', search: 'Search'};
-// #queue, #bookmarks, #history, #search?q=…
+const VIEW_TITLES = {queue: 'Review queue', bookmarks: 'Bookmarks', activity: 'Activity', history: 'History', search: 'Search'};
+type View = keyof typeof VIEW_TITLES;
+// #queue, #bookmarks, #activity, #history, #search?q=…
 const readView = (): View => {
   const hash = location.hash.slice(1).split('?')[0];
-  return hash === 'bookmarks' || hash === 'history' || hash === 'search' ? hash : 'queue';
+  return Object.hasOwn(VIEW_TITLES, hash) ? (hash as View) : 'queue';
 };
 const readQuery = () => new URLSearchParams(location.hash.split('?')[1] || '').get('q') || '';
 const view = ref<View>(readView());
@@ -104,6 +105,10 @@ watch(
         Bookmarks
         <span class="count">{{ bookmarkCount }}</span>
       </a>
+      <a href="#activity" :class="{selected: view === 'activity'}" :aria-current="view === 'activity' ? 'page' : undefined">
+        <Octicon name="git-commit" />
+        Activity
+      </a>
       <a href="#history" :class="{selected: view === 'history'}" :aria-current="view === 'history' ? 'page' : undefined">
         <Octicon name="history" />
         History
@@ -121,6 +126,7 @@ watch(
     <template v-if="loaded">
       <SignIn v-if="!account" />
       <BookmarksView v-else-if="view === 'bookmarks'" />
+      <ActivityView v-else-if="view === 'activity'" />
       <HistoryView v-else-if="view === 'history'" />
       <SearchView v-else-if="view === 'search'" :query="query" @query="setQuery" />
       <QueueView v-else />

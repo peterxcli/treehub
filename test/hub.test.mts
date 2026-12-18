@@ -1,10 +1,12 @@
 // The background worker against a fake TreeHub server, which counts the pulls of the queue and the changes of each
-// item as the real one (server/internal/api), and a fake GitHub. "Another browser" changes the server directly.
+// item as the real one (server/internal/api), and keeps the activity as it does, and a fake GitHub. "Another browser"
+// changes the server directly.
 import test, {beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {labelOf, type ActivityEntry, type CommitNode, type GitHubEvent} from '../app/src/lib/activity.ts';
 import {prKey, type PRNode, type PRRef, type QueueQueryResult} from '../app/src/lib/status.ts';
-import type {Hub, QueueEntry, RefreshFailure} from '../app/src/lib/storage.ts';
+import type {ActivityStatus, Hub, QueueEntry, RefreshFailure} from '../app/src/lib/storage.ts';
 
 const fixture: {refs: PRRef[]; result: QueueQueryResult} = JSON.parse(
   readFileSync(new URL('./fixtures/queue-apache-ozone.json', import.meta.url), 'utf8')
@@ -39,6 +41,68 @@ let logs: number; // read from GitHub
 let meanwhile: Array<{pattern: RegExp; change: () => void}>;
 let logLength: number | undefined; // told by GitHub, if not the real one
 
+// The activity. On GitHub: the pages of the user's events, the commits and the pull request of what they pushed (by
+// its head), and the pull requests that ask for their review. On the server: the entries, and how far they go.
+let events: GitHubEvent[][];
+let pushed: Map<string, {history: CommitNode[]; pull?: object}>;
+let asked: object[];
+let activity: {items: Map<string, {id: string; at: string; details: string}>; status: {checked_at?: string; from?: string; paused: boolean}};
+let eventReads: string[]; // the pages read from GitHub
+let detailReads: string[]; // what was read to complete the events: heads, and numbers of pull requests
+let askedSince: string[]; // from when the reviews asked were read
+let saves: Array<{ids: string[]; until?: string}>; // on the server
+
+function answerActivity(method: string, path: string, body: Record<string, any>): [number, object] {
+  const {items, status} = activity;
+  if (path === '/api/activity/status') {
+    if (method === 'PUT') {
+      if (status.paused && !body.paused) status.from = ago(0);
+      status.paused = !!body.paused;
+    }
+  } else if (method === 'GET') {
+    return [200, {items: [...items.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), status}];
+  } else if (method === 'DELETE') {
+    items.clear();
+    status.from = ago(0);
+  } else if (!status.paused) {
+    saves.push({ids: (body.items || []).map((item: {id: string}) => item.id), until: body.checked_at});
+    for (const item of body.items || []) {
+      if (!items.has(item.id) && Date.parse(item.at) >= Date.parse(status.from || '2000-01-01')) items.set(item.id, item);
+    }
+    status.checked_at = body.checked_at || status.checked_at;
+  }
+  return [200, status];
+}
+
+/** A page of the user's events, with an ETag that changes with the first one. */
+function listEvents(url: URL, init: RequestInit): Response {
+  const page = url.searchParams.get('page')!;
+  const etag = `"${events[0].map(({id}) => id).join()}"`;
+  if (new Headers(init.headers).get('If-None-Match') === etag) {
+    eventReads.push(`${page} unchanged`);
+    return new Response(null, {status: 304});
+  }
+  eventReads.push(page);
+  return Response.json(events[Number(page) - 1] || [], {headers: {etag}});
+}
+
+function answerDetails(query: string): object {
+  const fields = query.split(/\n {2}(?=d\d+: )/).slice(1);
+  return {
+    data: Object.fromEntries(
+      fields.map((field, index) => {
+        const number = field.match(/pullRequest\(number: (\d+)\)/);
+        const head = number ? '' : field.match(/expression: "([^"]+)"/)![1];
+        detailReads.push(number ? `#${number[1]}` : head);
+        if (number) return [`d${index}`, {pullRequest: {title: `Title of ${number[1]}`}}];
+        const commits = pushed.get(head);
+        const object = commits && {associatedPullRequests: {nodes: commits.pull ? [commits.pull] : []}, history: {nodes: commits.history}};
+        return [`d${index}`, object ? {object} : null];
+      })
+    )
+  };
+}
+
 const key = (repo: string, number: number) => `${repo.toLowerCase()}#${number}`;
 const row = (number: number, repo = REPO) => rows.get(key(repo, number))!;
 const change = (number: number, fields: object, repo = REPO) =>
@@ -57,6 +121,7 @@ function answer(method: string, url: URL, body: Record<string, any>): [number, o
   ];
   const version = url.searchParams.get('version');
   const path = url.pathname;
+  if (path.startsWith('/api/activity')) return answerActivity(method, path, body);
   if (path === '/api/queue') {
     return [200, {items: [...rows.values()].filter((r) => r.number), version: queueVersion, checked_at: checkedAt}];
   }
@@ -107,6 +172,12 @@ function answerGitHub(query: string): object {
     const none = {issueCount: 0, pageInfo: {hasNextPage: false}, nodes: []};
     return {data: {involved: {...none, issueCount: logLength ?? nodes.length, nodes}, reviewed: none, requested: none}};
   }
+  if (query.includes('TreeHubAsked')) {
+    askedSince.push(query.match(/updated:>=([^"\\ ]+)/)![1]);
+    const none = {pageInfo: {hasNextPage: false}, nodes: []};
+    return {data: {requested: {...none, nodes: asked}, reviewed: none}};
+  }
+  if (query.includes('TreeHubActivity')) return answerDetails(query);
   if (query.includes('TreeHubRepos')) {
     return {data: {r0: {description: 'Scalable storage', stargazerCount: 9, pushedAt: null, isPrivate: false, isArchived: false,
       primaryLanguage: null, pullRequests: {totalCount: 1}, issues: {totalCount: 2}}}};
@@ -119,9 +190,12 @@ function answerGitHub(query: string): object {
 globalThis.fetch = (async (input: string, init: RequestInit) => {
   const url = new URL(input);
   const body = init.body ? JSON.parse(init.body as string) : {};
-  if (url.hostname === 'api.github.com') return Response.json(answerGitHub(body.query));
+  if (url.hostname === 'api.github.com') {
+    return url.pathname === '/graphql' ? Response.json(answerGitHub(body.query)) : listEvents(url, init);
+  }
   const request = `${init.method} ${url.pathname}${url.search}`;
-  requests.push(request);
+  // Those of the queue and the bookmarks
+  if (!url.pathname.startsWith('/api/activity')) requests.push(request);
   const index = meanwhile.findIndex(({pattern}) => pattern.test(request));
   if (index >= 0) meanwhile.splice(index, 1)[0].change();
   const [status, json] = answer(init.method!, url, body);
@@ -169,6 +243,14 @@ beforeEach(async () => {
   checkedAt = undefined;
   github = new Map();
   rows = new Map();
+  events = [[]];
+  pushed = new Map();
+  asked = [];
+  activity = {items: new Map(), status: {paused: false}};
+  eventReads = [];
+  detailReads = [];
+  askedSince = [];
+  saves = [];
   storage = {
     'treehub.auth': {
       session: 'x',
@@ -437,4 +519,184 @@ test('a failure of GitHub is told, and leaves what the server has', async () => 
   assert.ok(entry(11314).state!.statuses.length);
   await hub.pull();
   assert.equal(storage['treehub.refresh_failure'], undefined);
+});
+
+// ---------- Activity ----------
+
+const MINUTE = 60 * 1000;
+const ME = 'peterxcli';
+const FORK = 'peterxcli/ozone';
+let lastEvent = 0;
+/** Something the user did on GitHub, some time ago. */
+const did = (type: string, msAgo: number, payload: object, repo = REPO): GitHubEvent =>
+  ({id: String(++lastEvent), type, created_at: ago(msAgo), repo: {name: repo}, payload});
+const pushOf = (msAgo: number, branch: string, before: string, head: string) =>
+  did('PushEvent', msAgo, {ref: `refs/heads/${branch}`, before, head}, FORK);
+const approval = (msAgo: number, number: number) =>
+  did('PullRequestReviewEvent', msAgo, {action: 'created', review: {id: msAgo, state: 'approved', html_url: 'review'}, pull_request: {number}});
+const by = (login: string, oid: string): CommitNode =>
+  ({oid, messageHeadline: `Commit ${oid}`, committedDate: ago(DAY), author: {user: {login}}, committer: {user: {login}}});
+const askedBy = (login: string, msAgo: number, number: number) => ({
+  number,
+  title: 'Asked',
+  url: `https://github.com/${REPO}/pull/${number}`,
+  repository: {nameWithOwner: REPO},
+  timelineItems: {nodes: [{id: `RRE_${number}`, createdAt: ago(msAgo), actor: {login}, requestedReviewer: {login: ME}}]}
+});
+/** Stars, which the activity leaves out. */
+const stars = (count: number) => Array.from({length: count}, () => did('WatchEvent', 2 * DAY, {action: 'started'}));
+
+/** The activity as the dashboard lists it, the latest first. */
+async function listed(): Promise<string[]> {
+  const {entries} = await hub.listActivity({});
+  return entries.map((e: ActivityEntry) => `${e.repo}${e.number ? `#${e.number}` : ''} ${e.title ? `${e.title}: ` : ''}${labelOf(e)}`);
+}
+const forgetReads = () => {
+  eventReads = [];
+  detailReads = [];
+  askedSince = [];
+  saves = [];
+};
+
+test('the activity is read on GitHub along with the queue, and saved for all browsers', async () => {
+  events = [[
+    approval(5 * MINUTE, 11321),
+    pushOf(10 * MINUTE, 'fix', 'c1', 'c3'),
+    // The fork brought up to date: the commits of others
+    pushOf(20 * MINUTE, 'master', 'm1', 'm2'),
+    did('PullRequestEvent', 30 * MINUTE, {action: 'labeled', number: 11314, pull_request: {number: 11314}}),
+    ...stars(40)
+  ]];
+  pushed.set('c3', {
+    history: [by(ME, 'c3'), by(ME, 'c2'), by(ME, 'c1')],
+    pull: {number: 11314, title: 'Fix it', headRefName: 'fix', repository: {nameWithOwner: REPO}}
+  });
+  pushed.set('m2', {history: [by('hubot', 'm2'), by('hubot', 'm1')]});
+  asked = [askedBy('hubot', 15 * MINUTE, 10183), askedBy('hubot', 40 * DAY, 11325)];
+
+  await hub.pull();
+  assert.deepEqual(await listed(), [
+    'apache/ozone#11321 Title of 11321: Approved',
+    'apache/ozone#11314 Fix it: Pushed 2 commits',
+    'apache/ozone#10183 Asked: hubot asked for your review'
+  ]);
+  // All that GitHub tells: the events until a page without any, and the reviews asked in the last 30 days
+  assert.deepEqual(eventReads, ['1', '2']);
+  assert.deepEqual(detailReads.sort(), ['#11321', 'c3', 'm2']);
+  assert.ok(Math.abs(Date.parse(askedSince[0]) - (Date.now() - 30 * DAY)) < MINUTE);
+  // The oldest first, and until when with them
+  assert.equal(saves.length, 1);
+  assert.deepEqual(saves[0].ids.map((id) => id.split(':')[0]), ['asked', 'event', 'event']);
+  const until = activity.status.checked_at;
+  assert.ok(until && until === saves[0].until);
+  // The queue was pulled as ever
+  assert.equal(shown().queueVersion, 1);
+
+  // Nothing new on GitHub: only how far it goes is saved
+  forgetReads();
+  await hub.pull();
+  assert.deepEqual([eventReads, detailReads, saves.map(({ids}) => ids)], [['1 unchanged'], [], [[]]]);
+  assert.ok(Date.parse(activity.status.checked_at!) > Date.parse(until!));
+  // GitHub's search may find a change late
+  assert.equal(Date.parse(askedSince[0]), Math.floor((Date.parse(until!) - 10 * MINUTE) / 1000) * 1000);
+
+  // Something new: only that is read, and no page after one that ends with what was read already
+  events[0].unshift(did('IssueCommentEvent', 0, {action: 'created', issue: {number: 11314, title: 'Fix it', pull_request: {}}, comment: {html_url: 'comment'}}));
+  events.push([approval(3 * DAY, 11325)]);
+  forgetReads();
+  await hub.pull();
+  assert.deepEqual([eventReads, detailReads, saves.map(({ids}) => ids.length)], [['1'], [], [1]]);
+  assert.equal((await listed())[0], 'apache/ozone#11314 Fix it: Commented');
+
+  // Another browser reads all the events again, and the server keeps one of each
+  delete storage['treehub.activity_seen'];
+  forgetReads();
+  await hub.pull();
+  assert.deepEqual([eventReads, saves.map(({ids}) => ids.length)], [['1', '2', '3'], [4]]);
+  assert.deepEqual(await listed(), [
+    'apache/ozone#11314 Fix it: Commented',
+    'apache/ozone#11321 Title of 11321: Approved',
+    'apache/ozone#11314 Fix it: Pushed 2 commits',
+    'apache/ozone#10183 Asked: hubot asked for your review',
+    'apache/ozone#11325 Title of 11325: Approved'
+  ]);
+
+  // Pulls of a few pull requests, or soon after another, leave it alone
+  forgetReads();
+  await hub.pull({refs: [ref(11314)]});
+  await hub.pull({ifOlderThanMs: 60 * 1000});
+  assert.deepEqual([eventReads, saves], [[], []]);
+});
+
+test('the dashboard refreshes the activity, pauses it and clears it', async () => {
+  events = [[approval(5 * MINUTE, 11321)]];
+  const first: ActivityStatus = await hub.refreshActivity();
+  assert.equal(first.checkedAt, activity.status.checked_at);
+  assert.deepEqual(await listed(), ['apache/ozone#11321 Title of 11321: Approved']);
+  // The queue isn't pulled for it
+  assert.equal(storage['treehub.hub'], undefined);
+  // Just read
+  forgetReads();
+  assert.deepEqual(await hub.refreshActivity(60 * 1000), first);
+  assert.deepEqual(eventReads, []);
+
+  // Paused: GitHub isn't read
+  assert.equal((await hub.setActivityPaused(true)).paused, true);
+  events[0].unshift(approval(0, 11314));
+  await settle();
+  await hub.pull();
+  assert.equal((await hub.refreshActivity()).paused, true);
+  assert.deepEqual([eventReads, saves], [[], []]);
+  // Resumed: what happened meanwhile stays out, without reading more about it
+  const resumed: ActivityStatus = await hub.setActivityPaused(false);
+  assert.ok(resumed.from);
+  await settle();
+  events[0].unshift(approval(0, 10183));
+  await hub.refreshActivity();
+  assert.deepEqual([eventReads, detailReads], [['1', '2'], ['#10183']]);
+  assert.deepEqual(await listed(), ['apache/ozone#10183 Title of 10183: Approved', 'apache/ozone#11321 Title of 11321: Approved']);
+
+  // Cleared: GitHub still tells it all, to any browser, and it doesn't come back
+  await settle();
+  await hub.clearActivity();
+  delete storage['treehub.activity_seen'];
+  forgetReads();
+  await hub.refreshActivity();
+  assert.deepEqual([eventReads, detailReads, await listed()], [['1', '2'], [], []]);
+});
+
+test('the queue and the activity do not wait for each other to work', async () => {
+  events = [[approval(5 * MINUTE, 11321)]];
+  const {fetch} = globalThis;
+  const failing = (pattern: RegExp, method = 'GET') => {
+    globalThis.fetch = (async (input: string, init: RequestInit) =>
+      pattern.test(input) && (init.method || 'GET') === method
+        ? new Response('{"message":"Server Error"}', {status: 500})
+        : fetch(input, init)) as typeof fetch;
+  };
+  // GitHub fails to list the events
+  failing(/\/events/);
+  await hub.pull();
+  assert.equal(storage['treehub.refresh_failure'], undefined);
+  assert.equal(shown().queueVersion, 1);
+  assert.equal(activity.status.checked_at, undefined);
+  // The dashboard is told when it asks
+  await assert.rejects(hub.refreshActivity(), /Server Error/);
+
+  // The server fails to save the queue
+  failing(/\/api\/queue\/updates/, 'POST');
+  onGitHub(11314, 0);
+  await hub.pull();
+  assert.ok(storage['treehub.refresh_failure']);
+  assert.deepEqual(await listed(), ['apache/ozone#11321 Title of 11321: Approved']);
+
+  // The server fails to save the activity: what was read is read again the next time
+  events[0].unshift(approval(0, 11314));
+  forgetReads();
+  failing(/\/api\/activity$/, 'POST');
+  await assert.rejects(hub.refreshActivity(), /HTTP 500/);
+  globalThis.fetch = fetch;
+  await hub.refreshActivity();
+  assert.deepEqual([eventReads, detailReads], [['1', '2', '1', '2'], ['#11314', '#11314']]);
+  assert.equal((await listed()).length, 2);
 });

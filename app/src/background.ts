@@ -98,6 +98,14 @@ async function handle(request: Request): Promise<unknown> {
       return hub.getHistorySettings();
     case 'treehub:setHistorySettings':
       return hub.setHistorySettings({retentionDays: request.retentionDays, paused: request.paused});
+    case 'treehub:listActivity':
+      return hub.listActivity({limit: request.limit, cursor: request.cursor});
+    case 'treehub:refreshActivity':
+      return hub.refreshActivity(request.ifOlderThanMs);
+    case 'treehub:clearActivity':
+      return hub.clearActivity();
+    case 'treehub:setActivityPaused':
+      return hub.setActivityPaused(request.paused);
   }
   throw new Error(`Unknown request: ${(request as {type?: string}).type}`);
 }

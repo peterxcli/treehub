@@ -17,7 +17,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file treehub/v1/api.proto.
  */
 export const file_treehub_v1_api: GenFile = /*@__PURE__*/
-  fileDesc("ChR0cmVlaHViL3YxL2FwaS5wcm90bxIKdHJlZWh1Yi52MSKEAQoEVXNlchINCgVsb2dpbhgBIAEoCRIVCglnaXRodWJfaWQYAiABKANCAjABEhEKBG5hbWUYAyABKAlIAIgBARIXCgphdmF0YXJfdXJsGAQgASgJSAGIAQESEgoKY3JlYXRlZF9hdBgFIAEoCUIHCgVfbmFtZUINCgtfYXZhdGFyX3VybCIsCgpNZVJlc3BvbnNlEh4KBHVzZXIYASABKAsyEC50cmVlaHViLnYxLlVzZXIiKQoWUmVmcmVzaFNlc3Npb25SZXNwb25zZRIPCgdzZXNzaW9uGAEgASgJIjIKGVJlZnJlc2hHaXRIdWJUb2tlblJlcXVlc3QSFQoNcmVmcmVzaF90b2tlbhgBIAEoCSK9AQoLR2l0SHViVG9rZW4SFAoMYWNjZXNzX3Rva2VuGAEgASgJEhcKCmV4cGlyZXNfYXQYAiABKAlIAIgBARIaCg1yZWZyZXNoX3Rva2VuGAMgASgJSAGIAQESJQoYcmVmcmVzaF90b2tlbl9leHBpcmVzX2F0GAQgASgJSAKIAQFCDQoLX2V4cGlyZXNfYXRCEAoOX3JlZnJlc2hfdG9rZW5CGwoZX3JlZnJlc2hfdG9rZW5fZXhwaXJlc19hdCJ7CghCb29rbWFyaxIMCgRyZXBvGAEgASgJEhIKCmNyZWF0ZWRfYXQYAiABKAkSEQoEbm90ZRgDIAEoCUgAiAEBEg8KB3ZlcnNpb24YBCABKAUSFAoHZGV0YWlscxgFIAEoCUgBiAEBQgcKBV9ub3RlQgoKCF9kZXRhaWxzIjAKElB1dEJvb2ttYXJrUmVxdWVzdBIRCgRub3RlGAEgASgJSACIAQFCBwoFX25vdGUiIAoQUGF0Y2hJdGVtUmVxdWVzdBIMCgRub3RlGAEgASgJIkEKGlNhdmVCb29rbWFya0RldGFpbHNSZXF1ZXN0EiMKBWl0ZW1zGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayJAChVMaXN0Qm9va21hcmtzUmVzcG9uc2USJwoJYm9va21hcmtzGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayKwAgoJUXVldWVJdGVtEgwKBHJlcG8YASABKAkSDgoGbnVtYmVyGAIgASgFEhIKBXRpdGxlGAMgASgJSACIAQESEAoIYWRkZWRfYXQYBCABKAkSGQoMbGFzdF9zZWVuX2F0GAUgASgJSAGIAQESEQoEbm90ZRgGIAEoCUgCiAEBEhgKC2ZpbmlzaGVkX2F0GAcgASgJSAOIAQESHgoRZmluaXNoZWRfaGVhZF9vaWQYCCABKAlIBIgBARIPCgd2ZXJzaW9uGAkgASgFEhIKBXN0YXRlGAogASgJSAWIAQFCCAoGX3RpdGxlQg8KDV9sYXN0X3NlZW5fYXRCBwoFX25vdGVCDgoMX2ZpbmlzaGVkX2F0QhQKEl9maW5pc2hlZF9oZWFkX29pZEIICgZfc3RhdGUicgoRTGlzdFF1ZXVlUmVzcG9uc2USJAoFaXRlbXMYASADKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbRIPCgd2ZXJzaW9uGAIgASgFEhcKCmNoZWNrZWRfYXQYAyABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJ4ChdTYXZlUXVldWVVcGRhdGVzUmVxdWVzdBIPCgd2ZXJzaW9uGAEgASgFEiQKBWl0ZW1zGAIgAygLMhUudHJlZWh1Yi52MS5RdWV1ZUl0ZW0SFwoKY2hlY2tlZF9hdBgDIAEoCUgAiAEBQg0KC19jaGVja2VkX2F0IlMKGFNhdmVRdWV1ZVVwZGF0ZXNSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgFEhcKCmNoZWNrZWRfYXQYAiABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJPChNQdXRRdWV1ZUl0ZW1SZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQESEQoEbm90ZRgCIAEoCUgBiAEBQggKBl90aXRsZUIHCgVfbm90ZSJLChZGaW5pc2hRdWV1ZUl0ZW1SZXF1ZXN0Eg0KBWFzX29mGAEgASgJEhUKCGhlYWRfb2lkGAIgASgJSACIAQFCCwoJX2hlYWRfb2lkIqABCgxTZWFyY2hSZXN1bHQSDAoEa2luZBgBIAEoCRIMCgRyZXBvGAIgASgJEg4KBm51bWJlchgDIAEoBRISCgpyZXBvX21hdGNoGAQgASgJEhgKC3RpdGxlX21hdGNoGAUgASgJSACIAQESFwoKbm90ZV9tYXRjaBgGIAEoCUgBiAEBQg4KDF90aXRsZV9tYXRjaEINCgtfbm90ZV9tYXRjaCI7Cg5TZWFyY2hSZXNwb25zZRIpCgdyZXN1bHRzGAEgAygLMhgudHJlZWh1Yi52MS5TZWFyY2hSZXN1bHQiuQEKDUVycm9yUmVzcG9uc2USDQoFZXJyb3IYASABKAkSFAoHbWVzc2FnZRgCIAEoCUgAiAEBEi4KCnF1ZXVlX2l0ZW0YAyABKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbUgBiAEBEisKCGJvb2ttYXJrGAQgASgLMhQudHJlZWh1Yi52MS5Cb29rbWFya0gCiAEBQgoKCF9tZXNzYWdlQg0KC19xdWV1ZV9pdGVtQgsKCV9ib29rbWFyayIYCgpPa1Jlc3BvbnNlEgoKAm9rGAEgASgIIpwBCgtIaXN0b3J5SXRlbRIMCgRraW5kGAEgASgJEgwKBHJlcG8YAiABKAkSDgoGbnVtYmVyGAMgASgFEhIKBXRpdGxlGAQgASgJSACIAQESFwoPZmlyc3Rfdmlld2VkX2F0GAUgASgJEhYKDmxhc3Rfdmlld2VkX2F0GAYgASgJEhIKCnZpZXdfY291bnQYByABKAVCCAoGX3RpdGxlImcKE0xpc3RIaXN0b3J5UmVzcG9uc2USJgoFaXRlbXMYASADKAsyFy50cmVlaHViLnYxLkhpc3RvcnlJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQFCDgoMX25leHRfY3Vyc29yIjEKEVJlY29yZFZpZXdSZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQFCCAoGX3RpdGxlIlkKElJlY29yZFZpZXdSZXNwb25zZRIqCgRpdGVtGAEgASgLMhcudHJlZWh1Yi52MS5IaXN0b3J5SXRlbUgAiAEBEg4KBnBhdXNlZBgCIAEoCEIHCgVfaXRlbSI5Cg9IaXN0b3J5U2V0dGluZ3MSFgoOcmV0ZW50aW9uX2RheXMYASABKAUSDgoGcGF1c2VkGAIgASgIQkFaP2dpdGh1Yi5jb20vcGV0ZXJ4Y2xpL3RyZWVodWIvc2VydmVyL2dlbi9nby90cmVlaHViL3YxO3RyZWVodWJ2MWIGcHJvdG8z");
+  fileDesc("ChR0cmVlaHViL3YxL2FwaS5wcm90bxIKdHJlZWh1Yi52MSKEAQoEVXNlchINCgVsb2dpbhgBIAEoCRIVCglnaXRodWJfaWQYAiABKANCAjABEhEKBG5hbWUYAyABKAlIAIgBARIXCgphdmF0YXJfdXJsGAQgASgJSAGIAQESEgoKY3JlYXRlZF9hdBgFIAEoCUIHCgVfbmFtZUINCgtfYXZhdGFyX3VybCIsCgpNZVJlc3BvbnNlEh4KBHVzZXIYASABKAsyEC50cmVlaHViLnYxLlVzZXIiKQoWUmVmcmVzaFNlc3Npb25SZXNwb25zZRIPCgdzZXNzaW9uGAEgASgJIjIKGVJlZnJlc2hHaXRIdWJUb2tlblJlcXVlc3QSFQoNcmVmcmVzaF90b2tlbhgBIAEoCSK9AQoLR2l0SHViVG9rZW4SFAoMYWNjZXNzX3Rva2VuGAEgASgJEhcKCmV4cGlyZXNfYXQYAiABKAlIAIgBARIaCg1yZWZyZXNoX3Rva2VuGAMgASgJSAGIAQESJQoYcmVmcmVzaF90b2tlbl9leHBpcmVzX2F0GAQgASgJSAKIAQFCDQoLX2V4cGlyZXNfYXRCEAoOX3JlZnJlc2hfdG9rZW5CGwoZX3JlZnJlc2hfdG9rZW5fZXhwaXJlc19hdCJ7CghCb29rbWFyaxIMCgRyZXBvGAEgASgJEhIKCmNyZWF0ZWRfYXQYAiABKAkSEQoEbm90ZRgDIAEoCUgAiAEBEg8KB3ZlcnNpb24YBCABKAUSFAoHZGV0YWlscxgFIAEoCUgBiAEBQgcKBV9ub3RlQgoKCF9kZXRhaWxzIjAKElB1dEJvb2ttYXJrUmVxdWVzdBIRCgRub3RlGAEgASgJSACIAQFCBwoFX25vdGUiIAoQUGF0Y2hJdGVtUmVxdWVzdBIMCgRub3RlGAEgASgJIkEKGlNhdmVCb29rbWFya0RldGFpbHNSZXF1ZXN0EiMKBWl0ZW1zGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayJAChVMaXN0Qm9va21hcmtzUmVzcG9uc2USJwoJYm9va21hcmtzGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayKwAgoJUXVldWVJdGVtEgwKBHJlcG8YASABKAkSDgoGbnVtYmVyGAIgASgFEhIKBXRpdGxlGAMgASgJSACIAQESEAoIYWRkZWRfYXQYBCABKAkSGQoMbGFzdF9zZWVuX2F0GAUgASgJSAGIAQESEQoEbm90ZRgGIAEoCUgCiAEBEhgKC2ZpbmlzaGVkX2F0GAcgASgJSAOIAQESHgoRZmluaXNoZWRfaGVhZF9vaWQYCCABKAlIBIgBARIPCgd2ZXJzaW9uGAkgASgFEhIKBXN0YXRlGAogASgJSAWIAQFCCAoGX3RpdGxlQg8KDV9sYXN0X3NlZW5fYXRCBwoFX25vdGVCDgoMX2ZpbmlzaGVkX2F0QhQKEl9maW5pc2hlZF9oZWFkX29pZEIICgZfc3RhdGUicgoRTGlzdFF1ZXVlUmVzcG9uc2USJAoFaXRlbXMYASADKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbRIPCgd2ZXJzaW9uGAIgASgFEhcKCmNoZWNrZWRfYXQYAyABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJ4ChdTYXZlUXVldWVVcGRhdGVzUmVxdWVzdBIPCgd2ZXJzaW9uGAEgASgFEiQKBWl0ZW1zGAIgAygLMhUudHJlZWh1Yi52MS5RdWV1ZUl0ZW0SFwoKY2hlY2tlZF9hdBgDIAEoCUgAiAEBQg0KC19jaGVja2VkX2F0IlMKGFNhdmVRdWV1ZVVwZGF0ZXNSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgFEhcKCmNoZWNrZWRfYXQYAiABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJPChNQdXRRdWV1ZUl0ZW1SZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQESEQoEbm90ZRgCIAEoCUgBiAEBQggKBl90aXRsZUIHCgVfbm90ZSJLChZGaW5pc2hRdWV1ZUl0ZW1SZXF1ZXN0Eg0KBWFzX29mGAEgASgJEhUKCGhlYWRfb2lkGAIgASgJSACIAQFCCwoJX2hlYWRfb2lkIqABCgxTZWFyY2hSZXN1bHQSDAoEa2luZBgBIAEoCRIMCgRyZXBvGAIgASgJEg4KBm51bWJlchgDIAEoBRISCgpyZXBvX21hdGNoGAQgASgJEhgKC3RpdGxlX21hdGNoGAUgASgJSACIAQESFwoKbm90ZV9tYXRjaBgGIAEoCUgBiAEBQg4KDF90aXRsZV9tYXRjaEINCgtfbm90ZV9tYXRjaCI7Cg5TZWFyY2hSZXNwb25zZRIpCgdyZXN1bHRzGAEgAygLMhgudHJlZWh1Yi52MS5TZWFyY2hSZXN1bHQiuQEKDUVycm9yUmVzcG9uc2USDQoFZXJyb3IYASABKAkSFAoHbWVzc2FnZRgCIAEoCUgAiAEBEi4KCnF1ZXVlX2l0ZW0YAyABKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbUgBiAEBEisKCGJvb2ttYXJrGAQgASgLMhQudHJlZWh1Yi52MS5Cb29rbWFya0gCiAEBQgoKCF9tZXNzYWdlQg0KC19xdWV1ZV9pdGVtQgsKCV9ib29rbWFyayIYCgpPa1Jlc3BvbnNlEgoKAm9rGAEgASgIIpwBCgtIaXN0b3J5SXRlbRIMCgRraW5kGAEgASgJEgwKBHJlcG8YAiABKAkSDgoGbnVtYmVyGAMgASgFEhIKBXRpdGxlGAQgASgJSACIAQESFwoPZmlyc3Rfdmlld2VkX2F0GAUgASgJEhYKDmxhc3Rfdmlld2VkX2F0GAYgASgJEhIKCnZpZXdfY291bnQYByABKAVCCAoGX3RpdGxlImcKE0xpc3RIaXN0b3J5UmVzcG9uc2USJgoFaXRlbXMYASADKAsyFy50cmVlaHViLnYxLkhpc3RvcnlJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQFCDgoMX25leHRfY3Vyc29yIjEKEVJlY29yZFZpZXdSZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQFCCAoGX3RpdGxlIlkKElJlY29yZFZpZXdSZXNwb25zZRIqCgRpdGVtGAEgASgLMhcudHJlZWh1Yi52MS5IaXN0b3J5SXRlbUgAiAEBEg4KBnBhdXNlZBgCIAEoCEIHCgVfaXRlbSI5Cg9IaXN0b3J5U2V0dGluZ3MSFgoOcmV0ZW50aW9uX2RheXMYASABKAUSDgoGcGF1c2VkGAIgASgIIjcKDEFjdGl2aXR5SXRlbRIKCgJpZBgBIAEoCRIKCgJhdBgCIAEoCRIPCgdkZXRhaWxzGAMgASgJImQKDkFjdGl2aXR5U3RhdHVzEhcKCmNoZWNrZWRfYXQYASABKAlIAIgBARIOCgZwYXVzZWQYAiABKAgSEQoEZnJvbRgDIAEoCUgBiAEBQg0KC19jaGVja2VkX2F0QgcKBV9mcm9tIpUBChRMaXN0QWN0aXZpdHlSZXNwb25zZRInCgVpdGVtcxgBIAMoCzIYLnRyZWVodWIudjEuQWN0aXZpdHlJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQESKgoGc3RhdHVzGAMgASgLMhoudHJlZWh1Yi52MS5BY3Rpdml0eVN0YXR1c0IOCgxfbmV4dF9jdXJzb3IiZgoTU2F2ZUFjdGl2aXR5UmVxdWVzdBInCgVpdGVtcxgBIAMoCzIYLnRyZWVodWIudjEuQWN0aXZpdHlJdGVtEhcKCmNoZWNrZWRfYXQYAiABKAlIAIgBAUINCgtfY2hlY2tlZF9hdEJBWj9naXRodWIuY29tL3BldGVyeGNsaS90cmVlaHViL3NlcnZlci9nZW4vZ28vdHJlZWh1Yi92MTt0cmVlaHVidjFiBnByb3RvMw");
 
 /**
  * A GitHub user signed in to TreeHub. The GitHub handle (login) identifies the user.
@@ -1443,4 +1443,244 @@ export type HistorySettingsJson = {
  */
 export const HistorySettingsSchema: GenMessage<HistorySettings, {jsonType: HistorySettingsJson}> = /*@__PURE__*/
   messageDesc(file_treehub_v1_api, 24);
+
+/**
+ * Something the user did on GitHub (a push, a review, a comment...) or that asks for them there (a review request),
+ * for the activity of the dashboard. The extension reads it on GitHub and saves it here for all the browsers of the
+ * user. Kept for a year.
+ *
+ * @generated from message treehub.v1.ActivityItem
+ */
+export type ActivityItem = Message<"treehub.v1.ActivityItem"> & {
+  /**
+   * Made from GitHub's own id of what happened, e.g. "event:30507555633": saving it again changes nothing.
+   *
+   * at most 100 of A-Z a-z 0-9 : _ - = .
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * RFC 3339, when it happened
+   *
+   * @generated from field: string at = 2;
+   */
+  at: string;
+
+  /**
+   * What the dashboard shows of it: JSON (ActivityEntry in app/src/lib/activity.ts), at most 4 KB. The server doesn't
+   * look into it.
+   *
+   * @generated from field: string details = 3;
+   */
+  details: string;
+};
+
+/**
+ * Something the user did on GitHub (a push, a review, a comment...) or that asks for them there (a review request),
+ * for the activity of the dashboard. The extension reads it on GitHub and saves it here for all the browsers of the
+ * user. Kept for a year.
+ *
+ * @generated from message treehub.v1.ActivityItem
+ */
+export type ActivityItemJson = {
+  /**
+   * Made from GitHub's own id of what happened, e.g. "event:30507555633": saving it again changes nothing.
+   *
+   * at most 100 of A-Z a-z 0-9 : _ - = .
+   *
+   * @generated from field: string id = 1;
+   */
+  id?: string;
+
+  /**
+   * RFC 3339, when it happened
+   *
+   * @generated from field: string at = 2;
+   */
+  at?: string;
+
+  /**
+   * What the dashboard shows of it: JSON (ActivityEntry in app/src/lib/activity.ts), at most 4 KB. The server doesn't
+   * look into it.
+   *
+   * @generated from field: string details = 3;
+   */
+  details?: string;
+};
+
+/**
+ * Describes the message treehub.v1.ActivityItem.
+ * Use `create(ActivityItemSchema)` to create a new message.
+ */
+export const ActivityItemSchema: GenMessage<ActivityItem, {jsonType: ActivityItemJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 25);
+
+/**
+ * How far the activity is saved, and whether the user paused it (GET and PUT /api/activity/status; a PUT only takes
+ * `paused`).
+ *
+ * @generated from message treehub.v1.ActivityStatus
+ */
+export type ActivityStatus = Message<"treehub.v1.ActivityStatus"> & {
+  /**
+   * RFC 3339, until when GitHub's activity is saved. Absent at first
+   *
+   * @generated from field: optional string checked_at = 1;
+   */
+  checkedAt?: string | undefined;
+
+  /**
+   * nothing is saved while paused
+   *
+   * @generated from field: bool paused = 2;
+   */
+  paused: boolean;
+
+  /**
+   * RFC 3339, when the user last cleared or resumed the activity: nothing that happened before is saved. Absent if never
+   *
+   * @generated from field: optional string from = 3;
+   */
+  from?: string | undefined;
+};
+
+/**
+ * How far the activity is saved, and whether the user paused it (GET and PUT /api/activity/status; a PUT only takes
+ * `paused`).
+ *
+ * @generated from message treehub.v1.ActivityStatus
+ */
+export type ActivityStatusJson = {
+  /**
+   * RFC 3339, until when GitHub's activity is saved. Absent at first
+   *
+   * @generated from field: optional string checked_at = 1;
+   */
+  checkedAt?: string;
+
+  /**
+   * nothing is saved while paused
+   *
+   * @generated from field: bool paused = 2;
+   */
+  paused?: boolean;
+
+  /**
+   * RFC 3339, when the user last cleared or resumed the activity: nothing that happened before is saved. Absent if never
+   *
+   * @generated from field: optional string from = 3;
+   */
+  from?: string;
+};
+
+/**
+ * Describes the message treehub.v1.ActivityStatus.
+ * Use `create(ActivityStatusSchema)` to create a new message.
+ */
+export const ActivityStatusSchema: GenMessage<ActivityStatus, {jsonType: ActivityStatusJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 26);
+
+/**
+ * GET /api/activity?limit=&cursor=: one page, the latest first.
+ *
+ * @generated from message treehub.v1.ListActivityResponse
+ */
+export type ListActivityResponse = Message<"treehub.v1.ListActivityResponse"> & {
+  /**
+   * @generated from field: repeated treehub.v1.ActivityItem items = 1;
+   */
+  items: ActivityItem[];
+
+  /**
+   * for the next page; absent on the last one
+   *
+   * @generated from field: optional string next_cursor = 2;
+   */
+  nextCursor?: string | undefined;
+
+  /**
+   * @generated from field: treehub.v1.ActivityStatus status = 3;
+   */
+  status?: ActivityStatus | undefined;
+};
+
+/**
+ * GET /api/activity?limit=&cursor=: one page, the latest first.
+ *
+ * @generated from message treehub.v1.ListActivityResponse
+ */
+export type ListActivityResponseJson = {
+  /**
+   * @generated from field: repeated treehub.v1.ActivityItem items = 1;
+   */
+  items?: ActivityItemJson[];
+
+  /**
+   * for the next page; absent on the last one
+   *
+   * @generated from field: optional string next_cursor = 2;
+   */
+  nextCursor?: string;
+
+  /**
+   * @generated from field: treehub.v1.ActivityStatus status = 3;
+   */
+  status?: ActivityStatusJson;
+};
+
+/**
+ * Describes the message treehub.v1.ListActivityResponse.
+ * Use `create(ListActivityResponseSchema)` to create a new message.
+ */
+export const ListActivityResponseSchema: GenMessage<ListActivityResponse, {jsonType: ListActivityResponseJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 27);
+
+/**
+ * Body of POST /api/activity: what a browser read on GitHub. At most 50 items: those saved already stay as they are.
+ * Returns the ActivityStatus, as DELETE /api/activity does, which clears the activity.
+ *
+ * @generated from message treehub.v1.SaveActivityRequest
+ */
+export type SaveActivityRequest = Message<"treehub.v1.SaveActivityRequest"> & {
+  /**
+   * @generated from field: repeated treehub.v1.ActivityItem items = 1;
+   */
+  items: ActivityItem[];
+
+  /**
+   * RFC 3339, with the last items of a read: until when the items saved contain the activity. It never goes back.
+   *
+   * @generated from field: optional string checked_at = 2;
+   */
+  checkedAt?: string | undefined;
+};
+
+/**
+ * Body of POST /api/activity: what a browser read on GitHub. At most 50 items: those saved already stay as they are.
+ * Returns the ActivityStatus, as DELETE /api/activity does, which clears the activity.
+ *
+ * @generated from message treehub.v1.SaveActivityRequest
+ */
+export type SaveActivityRequestJson = {
+  /**
+   * @generated from field: repeated treehub.v1.ActivityItem items = 1;
+   */
+  items?: ActivityItemJson[];
+
+  /**
+   * RFC 3339, with the last items of a read: until when the items saved contain the activity. It never goes back.
+   *
+   * @generated from field: optional string checked_at = 2;
+   */
+  checkedAt?: string;
+};
+
+/**
+ * Describes the message treehub.v1.SaveActivityRequest.
+ * Use `create(SaveActivityRequestSchema)` to create a new message.
+ */
+export const SaveActivityRequestSchema: GenMessage<SaveActivityRequest, {jsonType: SaveActivityRequestJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 28);
 

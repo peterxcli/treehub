@@ -212,7 +212,7 @@ func (q *Queries) GetQueueItem(ctx context.Context, arg GetQueueItemParams) (Que
 const getUserByGithubID = `-- name: GetUserByGithubID :one
 
 
-SELECT login, github_id, name, avatar_url, token_version, created_at, last_login_at, history_retention_days, history_paused, queue_version, queue_checked_at FROM users WHERE github_id = ?
+SELECT login, github_id, name, avatar_url, token_version, created_at, last_login_at, history_retention_days, history_paused, queue_version, queue_checked_at, activity_checked_at, activity_from, activity_paused FROM users WHERE github_id = ?
 `
 
 // Queries compiled by sqlc (see sqlc.yaml). Engine: SQLite (Cloudflare D1).
@@ -233,12 +233,15 @@ func (q *Queries) GetUserByGithubID(ctx context.Context, githubID int64) (User, 
 		&i.HistoryPaused,
 		&i.QueueVersion,
 		&i.QueueCheckedAt,
+		&i.ActivityCheckedAt,
+		&i.ActivityFrom,
+		&i.ActivityPaused,
 	)
 	return i, err
 }
 
 const getUserByLogin = `-- name: GetUserByLogin :one
-SELECT login, github_id, name, avatar_url, token_version, created_at, last_login_at, history_retention_days, history_paused, queue_version, queue_checked_at FROM users WHERE login = ?
+SELECT login, github_id, name, avatar_url, token_version, created_at, last_login_at, history_retention_days, history_paused, queue_version, queue_checked_at, activity_checked_at, activity_from, activity_paused FROM users WHERE login = ?
 `
 
 func (q *Queries) GetUserByLogin(ctx context.Context, login string) (User, error) {
@@ -256,6 +259,9 @@ func (q *Queries) GetUserByLogin(ctx context.Context, login string) (User, error
 		&i.HistoryPaused,
 		&i.QueueVersion,
 		&i.QueueCheckedAt,
+		&i.ActivityCheckedAt,
+		&i.ActivityFrom,
+		&i.ActivityPaused,
 	)
 	return i, err
 }
@@ -355,6 +361,100 @@ type InsertUserParams struct {
 func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) error {
 	_, err := q.db.ExecContext(ctx, insertUser, arg.Login, arg.GithubID, arg.TokenVersion)
 	return err
+}
+
+const listActivity = `-- name: ListActivity :many
+
+SELECT id, at, details FROM activity
+WHERE login = ?1
+ORDER BY at DESC, id DESC
+LIMIT ?2
+`
+
+type ListActivityParams struct {
+	Login    string
+	PageSize int64
+}
+
+type ListActivityRow struct {
+	ID      string
+	At      string
+	Details string
+}
+
+// ---------- activity ----------
+// Saved, pruned and cleared by internal/api/activity.go, in one transaction.
+// The first page, the latest first.
+func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]ListActivityRow, error) {
+	rows, err := q.db.QueryContext(ctx, listActivity, arg.Login, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActivityRow{}
+	for rows.Next() {
+		var i ListActivityRow
+		if err := rows.Scan(&i.ID, &i.At, &i.Details); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listActivityAfter = `-- name: ListActivityAfter :many
+SELECT id, at, details FROM activity
+WHERE login = ?1 AND (at, id) < (?2, ?3)
+ORDER BY at DESC, id DESC
+LIMIT ?4
+`
+
+type ListActivityAfterParams struct {
+	Login    string
+	AfterAt  string
+	AfterID  string
+	PageSize int64
+}
+
+type ListActivityAfterRow struct {
+	ID      string
+	At      string
+	Details string
+}
+
+// The page after a cursor (the last row of the previous page), as ListHistoryAfter.
+func (q *Queries) ListActivityAfter(ctx context.Context, arg ListActivityAfterParams) ([]ListActivityAfterRow, error) {
+	rows, err := q.db.QueryContext(ctx, listActivityAfter,
+		arg.Login,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActivityAfterRow{}
+	for rows.Next() {
+		var i ListActivityAfterRow
+		if err := rows.Scan(&i.ID, &i.At, &i.Details); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listBookmarks = `-- name: ListBookmarks :many
@@ -753,7 +853,7 @@ func (q *Queries) SetBookmarkNote(ctx context.Context, arg SetBookmarkNoteParams
 
 const setHistorySettings = `-- name: SetHistorySettings :one
 UPDATE users SET history_retention_days = ?, history_paused = ? WHERE github_id = ?
-RETURNING login, github_id, name, avatar_url, token_version, created_at, last_login_at, history_retention_days, history_paused, queue_version, queue_checked_at
+RETURNING login, github_id, name, avatar_url, token_version, created_at, last_login_at, history_retention_days, history_paused, queue_version, queue_checked_at, activity_checked_at, activity_from, activity_paused
 `
 
 type SetHistorySettingsParams struct {
@@ -777,6 +877,9 @@ func (q *Queries) SetHistorySettings(ctx context.Context, arg SetHistorySettings
 		&i.HistoryPaused,
 		&i.QueueVersion,
 		&i.QueueCheckedAt,
+		&i.ActivityCheckedAt,
+		&i.ActivityFrom,
+		&i.ActivityPaused,
 	)
 	return i, err
 }
@@ -830,7 +933,7 @@ SET name = ?,
     avatar_url = ?,
     last_login_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 WHERE github_id = ?
-RETURNING login, github_id, name, avatar_url, token_version, created_at, last_login_at, history_retention_days, history_paused, queue_version, queue_checked_at
+RETURNING login, github_id, name, avatar_url, token_version, created_at, last_login_at, history_retention_days, history_paused, queue_version, queue_checked_at, activity_checked_at, activity_from, activity_paused
 `
 
 type TouchUserLoginParams struct {
@@ -854,6 +957,9 @@ func (q *Queries) TouchUserLogin(ctx context.Context, arg TouchUserLoginParams) 
 		&i.HistoryPaused,
 		&i.QueueVersion,
 		&i.QueueCheckedAt,
+		&i.ActivityCheckedAt,
+		&i.ActivityFrom,
+		&i.ActivityPaused,
 	)
 	return i, err
 }

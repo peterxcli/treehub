@@ -789,6 +789,65 @@ a.chip:hover {
   margin-top: 16px;
 }
 
+/* ---------- Activity ---------- */
+
+.activity-summary {
+  margin-left: 8px;
+  font-weight: 400;
+}
+
+/* Many a day: smaller than in the queue */
+.activity-row .pr-title {
+  font-size: 14px;
+}
+
+.activity-lines,
+.activity-commits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.activity-lines {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.activity-line {
+  display: grid;
+  grid-template-columns: max-content 16px minmax(0, 1fr);
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.activity-line .history-time {
+  line-height: 21px;
+}
+
+.activity-line > div > a {
+  color: var(--fg);
+}
+
+.activity-line > div > a:hover {
+  color: var(--accent);
+}
+
+.pr-state.asked {
+  color: var(--attention);
+}
+
+.activity-commits {
+  margin-top: 2px;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+.activity-commits code {
+  margin-right: 4px;
+  font-size: 12px;
+}
+
 .flash > .octicon {
   color: var(--fg-muted);
 }

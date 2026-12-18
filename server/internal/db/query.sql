@@ -175,3 +175,20 @@ DELETE FROM history WHERE login = ? AND kind = ? AND repo = ? AND number = ?;
 
 -- name: ClearHistory :exec
 DELETE FROM history WHERE login = ?;
+
+-- ---------- activity ----------
+-- Saved, pruned and cleared by internal/api/activity.go, in one transaction.
+
+-- The first page, the latest first.
+-- name: ListActivity :many
+SELECT id, at, details FROM activity
+WHERE login = @login
+ORDER BY at DESC, id DESC
+LIMIT @page_size;
+
+-- The page after a cursor (the last row of the previous page), as ListHistoryAfter.
+-- name: ListActivityAfter :many
+SELECT id, at, details FROM activity
+WHERE login = @login AND (at, id) < (@after_at, @after_id)
+ORDER BY at DESC, id DESC
+LIMIT @page_size;

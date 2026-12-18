@@ -15,6 +15,8 @@ export const KEYS = {
   signinProblem: 'treehub.signin_problem',
   /** {@link TokenSeen}: when GitHub last accepted each token. */
   tokenSeen: 'treehub.token_seen',
+  /** {@link ActivitySeen}: what this browser read of the user's activity on GitHub. */
+  activitySeen: 'treehub.activity_seen',
   /** Personal access token entered in the sidebar settings (src/core.constants.js). */
   token: 'treehub.token'
 } as const;
@@ -111,6 +113,26 @@ export interface HistorySettings {
   retentionDays: number;
   /** Views aren't recorded while paused. */
   paused: boolean;
+}
+
+/** How far the user's activity on GitHub is saved on the backend. */
+export interface ActivityStatus {
+  /** Until when. Absent before the first time. */
+  checkedAt?: string;
+  /** Nothing that happened before is saved: when the user last cleared or resumed it. */
+  from?: string;
+  /** Nothing is saved meanwhile. */
+  paused: boolean;
+}
+
+/**
+ * What this browser read of the activity of `login` on GitHub and saved: the ids of the latest entries and events
+ * (see eventKey in activity.ts), not to read them again, and the ETag of the first page of the events.
+ */
+export interface ActivitySeen {
+  login: string;
+  etag?: string;
+  ids: string[];
 }
 
 /** By token fingerprint (lib/credentials.ts): when GitHub last accepted the token, and its scopes then. */

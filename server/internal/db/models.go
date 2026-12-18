@@ -4,6 +4,13 @@
 
 package db
 
+type Activity struct {
+	Login   string
+	ID      string
+	At      string
+	Details string
+}
+
 type Bookmark struct {
 	Login     string
 	Repo      string
@@ -67,4 +74,7 @@ type User struct {
 	HistoryPaused        int64
 	QueueVersion         int64
 	QueueCheckedAt       *string
+	ActivityCheckedAt    *string
+	ActivityFrom         *string
+	ActivityPaused       int64
 }

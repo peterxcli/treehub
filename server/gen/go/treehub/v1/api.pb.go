@@ -1527,6 +1527,251 @@ func (x *HistorySettings) GetPaused() bool {
 	return false
 }
 
+// Something the user did on GitHub (a push, a review, a comment...) or that asks for them there (a review request),
+// for the activity of the dashboard. The extension reads it on GitHub and saves it here for all the browsers of the
+// user. Kept for a year.
+type ActivityItem struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Made from GitHub's own id of what happened, e.g. "event:30507555633": saving it again changes nothing.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"` // at most 100 of A-Z a-z 0-9 : _ - = .
+	At string `protobuf:"bytes,2,opt,name=at,proto3" json:"at,omitempty"` // RFC 3339, when it happened
+	// What the dashboard shows of it: JSON (ActivityEntry in app/src/lib/activity.ts), at most 4 KB. The server doesn't
+	// look into it.
+	Details       string `protobuf:"bytes,3,opt,name=details,proto3" json:"details,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ActivityItem) Reset() {
+	*x = ActivityItem{}
+	mi := &file_treehub_v1_api_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ActivityItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ActivityItem) ProtoMessage() {}
+
+func (x *ActivityItem) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ActivityItem.ProtoReflect.Descriptor instead.
+func (*ActivityItem) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ActivityItem) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ActivityItem) GetAt() string {
+	if x != nil {
+		return x.At
+	}
+	return ""
+}
+
+func (x *ActivityItem) GetDetails() string {
+	if x != nil {
+		return x.Details
+	}
+	return ""
+}
+
+// How far the activity is saved, and whether the user paused it (GET and PUT /api/activity/status; a PUT only takes
+// `paused`).
+type ActivityStatus struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	CheckedAt *string                `protobuf:"bytes,1,opt,name=checked_at,json=checkedAt,proto3,oneof" json:"checked_at,omitempty"` // RFC 3339, until when GitHub's activity is saved. Absent at first
+	Paused    bool                   `protobuf:"varint,2,opt,name=paused,proto3" json:"paused,omitempty"`                             // nothing is saved while paused
+	// RFC 3339, when the user last cleared or resumed the activity: nothing that happened before is saved. Absent if never
+	From          *string `protobuf:"bytes,3,opt,name=from,proto3,oneof" json:"from,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ActivityStatus) Reset() {
+	*x = ActivityStatus{}
+	mi := &file_treehub_v1_api_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ActivityStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ActivityStatus) ProtoMessage() {}
+
+func (x *ActivityStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ActivityStatus.ProtoReflect.Descriptor instead.
+func (*ActivityStatus) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ActivityStatus) GetCheckedAt() string {
+	if x != nil && x.CheckedAt != nil {
+		return *x.CheckedAt
+	}
+	return ""
+}
+
+func (x *ActivityStatus) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
+}
+
+func (x *ActivityStatus) GetFrom() string {
+	if x != nil && x.From != nil {
+		return *x.From
+	}
+	return ""
+}
+
+// GET /api/activity?limit=&cursor=: one page, the latest first.
+type ListActivityResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*ActivityItem        `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	NextCursor    *string                `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3,oneof" json:"next_cursor,omitempty"` // for the next page; absent on the last one
+	Status        *ActivityStatus        `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListActivityResponse) Reset() {
+	*x = ListActivityResponse{}
+	mi := &file_treehub_v1_api_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListActivityResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListActivityResponse) ProtoMessage() {}
+
+func (x *ListActivityResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListActivityResponse.ProtoReflect.Descriptor instead.
+func (*ListActivityResponse) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ListActivityResponse) GetItems() []*ActivityItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListActivityResponse) GetNextCursor() string {
+	if x != nil && x.NextCursor != nil {
+		return *x.NextCursor
+	}
+	return ""
+}
+
+func (x *ListActivityResponse) GetStatus() *ActivityStatus {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+// Body of POST /api/activity: what a browser read on GitHub. At most 50 items: those saved already stay as they are.
+// Returns the ActivityStatus, as DELETE /api/activity does, which clears the activity.
+type SaveActivityRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Items []*ActivityItem        `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	// RFC 3339, with the last items of a read: until when the items saved contain the activity. It never goes back.
+	CheckedAt     *string `protobuf:"bytes,2,opt,name=checked_at,json=checkedAt,proto3,oneof" json:"checked_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveActivityRequest) Reset() {
+	*x = SaveActivityRequest{}
+	mi := &file_treehub_v1_api_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveActivityRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveActivityRequest) ProtoMessage() {}
+
+func (x *SaveActivityRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveActivityRequest.ProtoReflect.Descriptor instead.
+func (*SaveActivityRequest) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *SaveActivityRequest) GetItems() []*ActivityItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *SaveActivityRequest) GetCheckedAt() string {
+	if x != nil && x.CheckedAt != nil {
+		return *x.CheckedAt
+	}
+	return ""
+}
+
 var File_treehub_v1_api_proto protoreflect.FileDescriptor
 
 const file_treehub_v1_api_proto_rawDesc = "" +
@@ -1675,7 +1920,29 @@ const file_treehub_v1_api_proto_rawDesc = "" +
 	"\x05_item\"P\n" +
 	"\x0fHistorySettings\x12%\n" +
 	"\x0eretention_days\x18\x01 \x01(\x05R\rretentionDays\x12\x16\n" +
-	"\x06paused\x18\x02 \x01(\bR\x06pausedBAZ?github.com/peterxcli/treehub/server/gen/go/treehub/v1;treehubv1b\x06proto3"
+	"\x06paused\x18\x02 \x01(\bR\x06paused\"H\n" +
+	"\fActivityItem\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x0e\n" +
+	"\x02at\x18\x02 \x01(\tR\x02at\x12\x18\n" +
+	"\adetails\x18\x03 \x01(\tR\adetails\"}\n" +
+	"\x0eActivityStatus\x12\"\n" +
+	"\n" +
+	"checked_at\x18\x01 \x01(\tH\x00R\tcheckedAt\x88\x01\x01\x12\x16\n" +
+	"\x06paused\x18\x02 \x01(\bR\x06paused\x12\x17\n" +
+	"\x04from\x18\x03 \x01(\tH\x01R\x04from\x88\x01\x01B\r\n" +
+	"\v_checked_atB\a\n" +
+	"\x05_from\"\xb0\x01\n" +
+	"\x14ListActivityResponse\x12.\n" +
+	"\x05items\x18\x01 \x03(\v2\x18.treehub.v1.ActivityItemR\x05items\x12$\n" +
+	"\vnext_cursor\x18\x02 \x01(\tH\x00R\n" +
+	"nextCursor\x88\x01\x01\x122\n" +
+	"\x06status\x18\x03 \x01(\v2\x1a.treehub.v1.ActivityStatusR\x06statusB\x0e\n" +
+	"\f_next_cursor\"x\n" +
+	"\x13SaveActivityRequest\x12.\n" +
+	"\x05items\x18\x01 \x03(\v2\x18.treehub.v1.ActivityItemR\x05items\x12\"\n" +
+	"\n" +
+	"checked_at\x18\x02 \x01(\tH\x00R\tcheckedAt\x88\x01\x01B\r\n" +
+	"\v_checked_atBAZ?github.com/peterxcli/treehub/server/gen/go/treehub/v1;treehubv1b\x06proto3"
 
 var (
 	file_treehub_v1_api_proto_rawDescOnce sync.Once
@@ -1689,7 +1956,7 @@ func file_treehub_v1_api_proto_rawDescGZIP() []byte {
 	return file_treehub_v1_api_proto_rawDescData
 }
 
-var file_treehub_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_treehub_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_treehub_v1_api_proto_goTypes = []any{
 	(*User)(nil),                       // 0: treehub.v1.User
 	(*MeResponse)(nil),                 // 1: treehub.v1.MeResponse
@@ -1716,6 +1983,10 @@ var file_treehub_v1_api_proto_goTypes = []any{
 	(*RecordViewRequest)(nil),          // 22: treehub.v1.RecordViewRequest
 	(*RecordViewResponse)(nil),         // 23: treehub.v1.RecordViewResponse
 	(*HistorySettings)(nil),            // 24: treehub.v1.HistorySettings
+	(*ActivityItem)(nil),               // 25: treehub.v1.ActivityItem
+	(*ActivityStatus)(nil),             // 26: treehub.v1.ActivityStatus
+	(*ListActivityResponse)(nil),       // 27: treehub.v1.ListActivityResponse
+	(*SaveActivityRequest)(nil),        // 28: treehub.v1.SaveActivityRequest
 }
 var file_treehub_v1_api_proto_depIdxs = []int32{
 	0,  // 0: treehub.v1.MeResponse.user:type_name -> treehub.v1.User
@@ -1728,11 +1999,14 @@ var file_treehub_v1_api_proto_depIdxs = []int32{
 	5,  // 7: treehub.v1.ErrorResponse.bookmark:type_name -> treehub.v1.Bookmark
 	20, // 8: treehub.v1.ListHistoryResponse.items:type_name -> treehub.v1.HistoryItem
 	20, // 9: treehub.v1.RecordViewResponse.item:type_name -> treehub.v1.HistoryItem
-	10, // [10:10] is the sub-list for method output_type
-	10, // [10:10] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	25, // 10: treehub.v1.ListActivityResponse.items:type_name -> treehub.v1.ActivityItem
+	26, // 11: treehub.v1.ListActivityResponse.status:type_name -> treehub.v1.ActivityStatus
+	25, // 12: treehub.v1.SaveActivityRequest.items:type_name -> treehub.v1.ActivityItem
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_treehub_v1_api_proto_init() }
@@ -1756,13 +2030,16 @@ func file_treehub_v1_api_proto_init() {
 	file_treehub_v1_api_proto_msgTypes[21].OneofWrappers = []any{}
 	file_treehub_v1_api_proto_msgTypes[22].OneofWrappers = []any{}
 	file_treehub_v1_api_proto_msgTypes[23].OneofWrappers = []any{}
+	file_treehub_v1_api_proto_msgTypes[26].OneofWrappers = []any{}
+	file_treehub_v1_api_proto_msgTypes[27].OneofWrappers = []any{}
+	file_treehub_v1_api_proto_msgTypes[28].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_treehub_v1_api_proto_rawDesc), len(file_treehub_v1_api_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   25,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

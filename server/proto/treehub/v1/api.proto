@@ -200,3 +200,39 @@ message HistorySettings {
   int32 retention_days = 1; // 1..365, 30 by default
   bool paused = 2; // views aren't recorded while paused
 }
+
+// Something the user did on GitHub (a push, a review, a comment...) or that asks for them there (a review request),
+// for the activity of the dashboard. The extension reads it on GitHub and saves it here for all the browsers of the
+// user. Kept for a year.
+message ActivityItem {
+  // Made from GitHub's own id of what happened, e.g. "event:30507555633": saving it again changes nothing.
+  string id = 1; // at most 100 of A-Z a-z 0-9 : _ - = .
+  string at = 2; // RFC 3339, when it happened
+  // What the dashboard shows of it: JSON (ActivityEntry in app/src/lib/activity.ts), at most 4 KB. The server doesn't
+  // look into it.
+  string details = 3;
+}
+
+// How far the activity is saved, and whether the user paused it (GET and PUT /api/activity/status; a PUT only takes
+// `paused`).
+message ActivityStatus {
+  optional string checked_at = 1; // RFC 3339, until when GitHub's activity is saved. Absent at first
+  bool paused = 2; // nothing is saved while paused
+  // RFC 3339, when the user last cleared or resumed the activity: nothing that happened before is saved. Absent if never
+  optional string from = 3;
+}
+
+// GET /api/activity?limit=&cursor=: one page, the latest first.
+message ListActivityResponse {
+  repeated ActivityItem items = 1;
+  optional string next_cursor = 2; // for the next page; absent on the last one
+  ActivityStatus status = 3;
+}
+
+// Body of POST /api/activity: what a browser read on GitHub. At most 50 items: those saved already stay as they are.
+// Returns the ActivityStatus, as DELETE /api/activity does, which clears the activity.
+message SaveActivityRequest {
+  repeated ActivityItem items = 1;
+  // RFC 3339, with the last items of a read: until when the items saved contain the activity. It never goes back.
+  optional string checked_at = 2;
+}

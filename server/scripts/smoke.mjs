@@ -107,6 +107,8 @@ async function main() {
     check(b.error === "login_required", "error code", b);
     const h = await expectJSON("PUT", "/api/history/repos/octo-org/hello-world", 401);
     check(h.error === "login_required", "error code", h);
+    const a = await expectJSON("POST", "/api/activity", 401);
+    check(a.error === "login_required", "error code", a);
     ok("401 login_required without a token");
   }
 
@@ -328,6 +330,52 @@ async function main() {
     ok("history DELETE one (idempotent, case-insensitive) and clear (+ validation)");
   }
 
+  // Activity.
+  {
+    const at = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+    const item = (id, minutes, title) => ({ id, at: at(minutes), details: JSON.stringify({ title }) });
+    const titles = (page) => (page.items || []).map((it) => JSON.parse(it.details).title).join();
+    const save = (items, checkedAt) => expectJSON("POST", "/api/activity", 200, { token: session, body: { items, checked_at: checkedAt } });
+    const stamp = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+
+    const none = await expectJSON("GET", "/api/activity", 200, { token: session });
+    check(titles(none) === "" && none.status && none.status.checked_at === undefined && none.status.paused === undefined, "no activity at first", none);
+    const part = await save([item("event:1", 30, "First"), item("asked:RRE_a-b=", 20, "Second")]);
+    check(part.checked_at === undefined, "a part of a read doesn't say until when", part);
+    const saved = await save([item("event:1", 5, "First, read again"), item("event:3", 10, "Third")], at(1));
+    check(stamp.test(saved.checked_at) && saved.from === undefined, "the last part says until when", saved);
+    const back = await save([], at(60));
+    check(back.checked_at === saved.checked_at, "the position never goes back", back);
+    const all = await expectJSON("GET", "/api/activity", 200, { token: session });
+    check(titles(all) === "Third,Second,First" && all.status.checked_at === saved.checked_at && all.items.every((it) => stamp.test(it.at)), "the latest first, one of each", all);
+    const page = await expectJSON("GET", "/api/activity?limit=2", 200, { token: session });
+    const rest = await expectJSON("GET", `/api/activity?limit=2&cursor=${page.next_cursor}`, 200, { token: session });
+    check(titles(page) === "Third,Second" && titles(rest) === "First" && rest.next_cursor === undefined, "pages", { page, rest });
+    for (const body of [{ items: [{ id: "event 1", at: at(1), details: "{}" }] }, { items: [{ id: "event:1", at: at(1), details: "[]" }] }, { checked_at: "today" }]) {
+      const bad = await expectJSON("POST", "/api/activity", 400, { token: session, body });
+      check(bad.error === "invalid_body", "invalid activity", bad);
+    }
+    const badPage = await expectJSON("GET", "/api/activity?limit=301", 400, { token: session });
+    check(badPage.error === "invalid_request", "invalid limit", badPage);
+    ok("activity POST / GET: one of each, the latest first, pages, the position (+ validation)");
+
+    const paused = await expectJSON("PUT", "/api/activity/status", 200, { token: session, body: { paused: true } });
+    check(paused.paused === true && paused.checked_at === saved.checked_at, "pause", paused);
+    const ignored = await save([item("event:4", 0, "While paused")], at(0));
+    check(ignored.paused === true && ignored.checked_at === saved.checked_at, "nothing is saved while paused", ignored);
+    const resumed = await expectJSON("PUT", "/api/activity/status", 200, { token: session, body: {} });
+    check(resumed.paused === undefined && stamp.test(resumed.from), "resume", resumed);
+    await save([item("event:4", 1, "While paused")]);
+    const status = await expectJSON("GET", "/api/activity/status", 200, { token: session });
+    check(status.from === resumed.from, "GET status", status);
+    const cleared = await expectJSON("DELETE", "/api/activity", 200, { token: session });
+    check(stamp.test(cleared.from) && cleared.from >= resumed.from && cleared.checked_at === saved.checked_at, "clear", cleared);
+    await save([item("event:1", 30, "First")]);
+    const empty = await expectJSON("GET", "/api/activity", 200, { token: session });
+    check(titles(empty) === "", "what happened before a pause was lifted, or before clearing, stays out", empty);
+    ok("activity status and DELETE: pause, resume, clear for good");
+  }
+
   // A rename keeps data and sessions, which needs D1 to run ON UPDATE CASCADE.
   // The dev login id comes from the lowercased handle, so another spelling is
   // the same account renamed (a case-only rename, done through a parked name).
@@ -369,6 +417,8 @@ async function main() {
     await expectJSON("PUT", "/api/queue/octo-org/delete-check/1", 200, { token: before, body: { title: "Delete check" } });
     await expectJSON("PUT", "/api/history/repos/octo-org/delete-check", 200, { token: before });
     await expectJSON("PUT", "/api/history/settings", 200, { token: before, body: { retention_days: 7, paused: true } });
+    await expectJSON("POST", "/api/activity", 200, { token: before, body: { items: [{ id: "event:9", at: new Date().toISOString(), details: "{}" }] } });
+    await expectJSON("PUT", "/api/activity/status", 200, { token: before, body: { paused: true } });
     const del = await expectJSON("DELETE", "/api/me", 200, { token: before });
     check(del.ok === true, "DELETE /api/me", del);
     const gone = await expectJSON("GET", "/api/me", 401, { token: before });
@@ -385,6 +435,8 @@ async function main() {
     check((history.items || []).length === 0, "fresh account has old history", history);
     const settings = await expectJSON("GET", "/api/history/settings", 200, { token: fresh });
     check(settings.retention_days === 30 && settings.paused === undefined, "fresh account has old history settings", settings);
+    const activity = await expectJSON("GET", "/api/activity", 200, { token: fresh });
+    check((activity.items || []).length === 0 && Object.keys(activity.status).length === 0, "fresh account has old activity", activity);
     const still = await expectJSON("GET", "/api/me", 401, { token: before });
     check(still.error === "login_required", "old session revived by signing up again", still);
     await expectJSON("DELETE", "/api/me", 200, { token: fresh });

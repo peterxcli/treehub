@@ -4,6 +4,8 @@
 //   browser, then saves it on the backend together with how far it read (see pull).
 // - Changes of the user are optimistic: the copy changes at once, and is put right if the backend refuses. They are
 //   made again when another browser changed the item meanwhile (see changeItem).
+// - The user's activity on GitHub is read along with the queue, and saved on the backend (see pullActivity).
+import {applyDetails, detailRequests, eventKey, fitEntry, readEvents, type ActivityEntry, type GitHubEvent} from './activity.ts';
 import * as api from './api.ts';
 import {ApiError, ConflictError} from './api.ts';
 import {signIn as authorize} from './auth.ts';
@@ -17,7 +19,17 @@ import {
   type CredentialProblem,
   type ResponseInfo
 } from './credentials.ts';
-import {GitHubError, chunk, fetchLog, fetchPullRequests, fetchRepos, fetchViewerActivity} from './github.ts';
+import {
+  GitHubError,
+  chunk,
+  fetchActivityDetails,
+  fetchAsked,
+  fetchEvents,
+  fetchLog,
+  fetchPullRequests,
+  fetchRepos,
+  fetchViewerActivity
+} from './github.ts';
 import {
   knownOf,
   needsAttention,
@@ -34,6 +46,8 @@ import {
   personalToken,
   save,
   type Account,
+  type ActivitySeen,
+  type ActivityStatus,
   type Auth,
   type BookmarkEntry,
   type HistoryEntry,
@@ -58,6 +72,14 @@ const SEEN_THROTTLE_MS = 30 * 1000;
 const SEARCH_LAG_MS = 10 * 60 * 1000;
 // A change gives up once other browsers changed the item this many times meanwhile
 const MAX_CONFLICTS = 5;
+// GitHub tells what a user did in the last 30 days, in 3 pages at most
+const ACTIVITY_MS = 30 * 24 * 60 * 60 * 1000;
+const EVENT_PAGES = 3;
+// The events come the latest first, more or less: the pages after one that ends with this many known events have
+// nothing new
+const KNOWN_EVENTS = 30;
+// How many entries and events this browser remembers it read: more than GitHub tells of
+const MAX_SEEN = 1000;
 
 const now = () => new Date().toISOString();
 const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -212,6 +234,8 @@ async function backend<T>(request: Promise<T>): Promise<T> {
 
 async function clearAccount(problem: CredentialProblem | null = null): Promise<void> {
   await exclusive(() => save({auth: null, hub: null, refreshFailure: null, signinProblem: problem}));
+  // A deleted account starts over: its activity is read again
+  await chrome.storage.local.remove(KEYS.activitySeen);
   await updateBadge();
 }
 
@@ -672,6 +696,8 @@ async function runPull({refs, ifOlderThanMs}: PullOptions): Promise<void> {
     some = hub.queue.filter((entry) => !entry.state);
   }
   if (some && !some.length) return;
+  // The activity along with the queue, but on its own: neither waits for the other, nor needs it to work
+  const activity = some ? undefined : pullActivity(auth).catch((err) => console.warn('[TreeHub] reading your activity failed:', err));
 
   const {login} = auth.account;
   const source = auth.githubToken ? 'signin' : 'settings';
@@ -708,6 +734,7 @@ async function runPull({refs, ifOlderThanMs}: PullOptions): Promise<void> {
   await updateBadge();
   // If it fails, the next pull tries again: the states stay
   await putBackFinished(auth).catch((err) => console.warn('[TreeHub] putting back finished pull requests failed:', err));
+  await activity;
 }
 
 /** The pull requests that may have changed since the last pull, going by GitHub's log (see shouldRead). */
@@ -811,6 +838,86 @@ export async function setHistorySettings(settings: HistorySettings): Promise<His
   const stored = await backend(api.putHistorySettings(auth.session, settings));
   notePaused(stored.paused);
   return stored;
+}
+
+// ---------- Activity ----------
+
+/**
+ * Brings the activity on the backend up to date with GitHub, like the queue: reads what the user did (their events)
+ * and the reviews asked of them since the last time, completes it (the commits of a push, the title of a pull
+ * request), and saves it with how far it goes. The backend keeps one of each, whatever browser saves it, so this
+ * needs no version: a browser only remembers what it read, not to read it again.
+ * @param ifOlderThanMs leaves it as it is if it was brought up to date more recently than this
+ */
+async function pullActivity(auth: Auth, ifOlderThanMs?: number): Promise<ActivityStatus> {
+  const startedAt = now();
+  // The token right away: if it is due, it is renewed once for this and for the pull of the queue that goes with it
+  const [status, token] = await Promise.all([backend(api.getActivityStatus(auth.session)), githubToken(auth)]);
+  const checked = status.checkedAt ? Date.parse(status.checkedAt) : undefined;
+  if (status.paused || (ifOlderThanMs !== undefined && checked !== undefined && Date.now() - checked < ifOlderThanMs)) return status;
+  if (!token) throw new Error('TreeHub has no GitHub token to read your activity with. Please sign in again.');
+
+  const {login} = auth.account;
+  const stored = (await chrome.storage.local.get(KEYS.activitySeen))[KEYS.activitySeen] as ActivitySeen | undefined;
+  const seen: ActivitySeen = stored && stored.login === login ? stored : {login, ids: []};
+  const known = new Set(seen.ids);
+  const from = status.from ? Date.parse(status.from) : 0;
+
+  const events: GitHubEvent[] = [];
+  let {etag} = seen;
+  for (let page = 1; page <= EVENT_PAGES; page++) {
+    const read = await fetchEvents(token, login, page, page === 1 ? seen.etag : undefined);
+    // Nothing new since the last time
+    if (!read) break;
+    if (page === 1) etag = read.etag;
+    events.push(...read.events);
+    if (!read.events.slice(-KNOWN_EVENTS).some((event) => !known.has(eventKey(event)))) break;
+  }
+  const lookups = readEvents(events, known, from);
+  const details = await fetchActivityDetails(token, detailRequests(lookups));
+  // GitHub's search may find a change only some time after it
+  const since = Math.max(from, checked === undefined ? Date.now() - ACTIVITY_MS : checked - SEARCH_LAG_MS);
+  const asked = (await fetchAsked(token, login, since)).filter((entry) => !known.has(entry.id));
+
+  const entries: ActivityEntry[] = [...applyDetails(lookups, details, login), ...asked].map(fitEntry);
+  // The oldest first, and how far they go only with the last ones: if a part fails, the next pull reads them again
+  const batches = chunk(entries.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), api.ACTIVITY_BATCH_SIZE);
+  if (!batches.length) batches.push([]);
+  let saved = status;
+  for (const batch of batches) {
+    const isLast = batch === batches[batches.length - 1];
+    saved = await backend(api.saveActivity(auth.session, batch, isLast ? startedAt : undefined));
+  }
+  const ids = [...new Set([...events.map(eventKey), ...asked.map((entry) => entry.id), ...seen.ids])].slice(0, MAX_SEEN);
+  await chrome.storage.local.set({[KEYS.activitySeen]: {login, etag, ids} satisfies ActivitySeen});
+  return saved;
+}
+
+/** Brings the activity up to date for the dashboard, which waits for it. Returns how far it is saved. */
+export function refreshActivity(ifOlderThanMs?: number): Promise<ActivityStatus> {
+  // After the pull under way, which may do the same
+  const run = pulls.then(async () => pullActivity(await requireAuth(), ifOlderThanMs));
+  pulls = run.catch(() => undefined);
+  return run;
+}
+
+export async function listActivity(options: {limit?: number; cursor?: string}): Promise<{
+  entries: ActivityEntry[];
+  nextCursor?: string;
+  status: ActivityStatus;
+}> {
+  const auth = await requireAuth();
+  return backend(api.listActivity(auth.session, options));
+}
+
+export async function clearActivity(): Promise<ActivityStatus> {
+  const auth = await requireAuth();
+  return backend(api.clearActivity(auth.session));
+}
+
+export async function setActivityPaused(paused: boolean): Promise<ActivityStatus> {
+  const auth = await requireAuth();
+  return backend(api.setActivityPaused(auth.session, paused));
 }
 
 /**

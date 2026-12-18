@@ -32,8 +32,8 @@ function signOut(everywhere: boolean) {
 function deleteAccount() {
   open.value = false;
   const confirmed = window.confirm(
-    'Delete your TreeHub account?\n\nYour bookmarks and review queue are deleted from the TreeHub server, and you ' +
-      'are signed out everywhere. Your GitHub account is not affected.'
+    'Delete your TreeHub account?\n\nYour bookmarks, review queue, history and activity are deleted from the TreeHub ' +
+      'server, and you are signed out everywhere. Your GitHub account is not affected.'
   );
   if (confirmed) void request('deleteAccount', {type: 'treehub:deleteAccount'});
 }

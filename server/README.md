@@ -2,9 +2,10 @@
 
 A Cloudflare Worker (Go compiled with TinyGo to Wasm) and a D1 database that store, per
 GitHub user, the TreeHub extension's repository **bookmarks**, pull request **review
-queue** (with a per-PR "last seen" time and whether its review is finished) and **history** of viewed
-repositories and pull requests. It also keeps what the dashboard shows of them from GitHub: the server
-never stores GitHub tokens, so the user's browsers read GitHub, compute the statuses and save them here.
+queue** (with a per-PR "last seen" time and whether its review is finished), **history** of viewed
+repositories and pull requests, and **activity** on GitHub, day by day. It also keeps what the dashboard shows of
+them from GitHub: the server never stores GitHub tokens, so the user's browsers read GitHub, compute the statuses
+and save them here.
 
 | Layer | Tech |
 | --- | --- |
@@ -27,7 +28,7 @@ protojson does not work under TinyGo). The extension parses responses with proto
 | GET | `/auth/github/callback` | 302 to `https://<ext>.chromiumapp.org/github#session=…&github_token=…&login=…&nonce=…` (or `#error=…&nonce=…`) |
 | GET | `/auth/dev-login?ext=&nonce=&login=` | like the callback without `github_token`; only with `DEV_AUTH=true` |
 | GET | `/api/me` | `MeResponse` |
-| DELETE | `/api/me` | deletes the account with its bookmarks, queue and history (cascade) → `OkResponse`; its sessions stop working, a later sign-in starts an empty account |
+| DELETE | `/api/me` | deletes the account with its bookmarks, queue, history and activity (cascade) → `OkResponse`; its sessions stop working, a later sign-in starts an empty account |
 | POST | `/api/logout-all` | revokes all sessions → `OkResponse` |
 | GET / PUT / DELETE | `/api/bookmarks`, `/api/bookmarks/{owner}/{name}` | list (newest first) / add (body `PutBookmarkRequest`, optional note; one that is there stays as it is) / remove |
 | PATCH | `/api/bookmarks/{owner}/{name}?version=` | replaces the note (body `PatchItemRequest`) → `Bookmark` |
@@ -42,18 +43,25 @@ protojson does not work under TinyGo). The extension parses responses with proto
 | DELETE | `/api/history/repos/{owner}/{name}`, `/api/history/pulls/{owner}/{name}/{number}` | removes one entry (idempotent) → `OkResponse` |
 | DELETE | `/api/history` | clears the history → `OkResponse` |
 | GET / PUT | `/api/history/settings` | `HistorySettings`: `retention_days` 1–365 (default 30), `paused`; a PUT prunes with the new retention right away |
+| GET | `/api/activity?limit=&cursor=` | `ListActivityResponse`, the latest first: `limit` 1–300 (default 100); pass `next_cursor` back as `cursor` for the next page |
+| POST | `/api/activity` | saves what a browser read of the user's activity on GitHub (body `SaveActivityRequest`: up to 50 items, and until when with the last ones); an item that is there stays as it is → `ActivityStatus`. Stores nothing while paused |
+| DELETE | `/api/activity` | clears the activity, for good: what happened until now isn't saved again → `ActivityStatus` |
+| GET / PUT | `/api/activity/status` | `ActivityStatus`: until when it is saved, from when, and `paused` (all a PUT takes); what happens while it is paused stays out once it is resumed |
 
 Errors are `ErrorResponse` (`login_required`, `invalid_request`, `invalid_repo`, `invalid_number`,
 `invalid_body`, `not_found`, `method_not_allowed`, `limit_reached`, `internal`, …). Limits per
 user: 1000 bookmarks, 500 queued pull requests, and the 5000 most recently viewed history
 entries (a new one pushes out the oldest; views are never refused). History entries expire
-`retention_days` after their last view.
+`retention_days` after their last view. The activity keeps a year, and at most the 10000 latest items.
 
 ### Several browsers
 
 The browsers of a user change the same data, rarely at the same moment. So nothing is locked: a change says
 which version it was made from, and is refused with `409 version_conflict` if there is another one by then.
 
+- **The activity** needs no version: an item is saved under an id made from GitHub's own, and the first one saved
+  stays (`internal/api/activity.go`), so browsers that read the same on GitHub save it once. Each browser remembers
+  what it read, not to read it again (`pullActivity` in `../app/src/lib/hub.ts`).
 - **Pulls from GitHub** are made from a version of the whole queue (`ListQueueResponse.version`).
   `POST /api/queue/updates` checks it, saves the states and moves the version in one transaction
   (`internal/api/updates.go`), so of two browsers pulling at once, one saves everything and the other nothing. The

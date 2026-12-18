@@ -3,11 +3,13 @@
 import {create, fromJson, toJson, type DescMessage, type JsonValue, type MessageShape} from '@bufbuild/protobuf';
 import {API_URL} from '../config.ts';
 import {
+  ActivityStatusSchema,
   BookmarkSchema,
   ErrorResponseSchema,
   FinishQueueItemRequestSchema,
   GitHubTokenSchema,
   HistorySettingsSchema,
+  ListActivityResponseSchema,
   ListBookmarksResponseSchema,
   ListHistoryResponseSchema,
   ListQueueResponseSchema,
@@ -20,16 +22,19 @@ import {
   RecordViewRequestSchema,
   RecordViewResponseSchema,
   RefreshSessionResponseSchema,
+  SaveActivityRequestSchema,
   SaveBookmarkDetailsRequestSchema,
   SaveQueueUpdatesRequestSchema,
   SaveQueueUpdatesResponseSchema,
   SearchResponseSchema,
+  type ActivityStatus as ActivityStatusMessage,
   type Bookmark,
   type HistoryItem,
   type QueueItem,
   type User
 } from '../gen/treehub/v1/api_pb.ts';
-import type {Account, BookmarkEntry, HistoryEntry, HistorySettings, QueueEntry, RepoDetails} from './storage.ts';
+import type {ActivityEntry} from './activity.ts';
+import type {Account, ActivityStatus, BookmarkEntry, HistoryEntry, HistorySettings, QueueEntry, RepoDetails} from './storage.ts';
 import type {FinishedRef, PRRef, PRState} from './status.ts';
 
 export class ApiError extends Error {
@@ -399,4 +404,53 @@ export async function putHistorySettings(session: string, settings: HistorySetti
   const body = toJson(HistorySettingsSchema, create(HistorySettingsSchema, settings), {useProtoFieldName: true});
   const stored = await call(HistorySettingsSchema, 'PUT', '/api/history/settings', session, body);
   return {retentionDays: stored.retentionDays, paused: stored.paused};
+}
+
+// ---------- Activity ----------
+
+/** The most entries saved per request. */
+export const ACTIVITY_BATCH_SIZE = 50;
+
+const toActivityStatus = ({checkedAt, from, paused}: ActivityStatusMessage): ActivityStatus => ({checkedAt, from, paused});
+
+/** A page of the activity, the latest first; pass `nextCursor` back for the next page. */
+export async function listActivity(
+  session: string,
+  options: {limit?: number; cursor?: string} = {}
+): Promise<{entries: ActivityEntry[]; nextCursor?: string; status: ActivityStatus}> {
+  const params = new URLSearchParams();
+  if (options.limit) params.set('limit', String(options.limit));
+  if (options.cursor) params.set('cursor', options.cursor);
+  const query = params.toString();
+  const {items, nextCursor, status} = await call(ListActivityResponseSchema, 'GET', `/api/activity${query ? `?${query}` : ''}`, session);
+  if (!status) throw new ApiError(500, 'internal', 'The TreeHub server did not say how far your activity is saved.');
+  return {entries: items.map(({id, at, details}) => ({...JSON.parse(details), id, at})), nextCursor, status: toActivityStatus(status)};
+}
+
+/**
+ * Saves what was read of the activity on GitHub; entries saved already stay as they are. `checkedAt` comes with the
+ * last entries of a read: until when they are all there.
+ */
+export async function saveActivity(session: string, entries: ActivityEntry[], checkedAt?: string): Promise<ActivityStatus> {
+  const request = create(SaveActivityRequestSchema, {
+    checkedAt,
+    items: entries.map((entry) => ({id: entry.id, at: entry.at, details: JSON.stringify(entry)}))
+  });
+  const body = toJson(SaveActivityRequestSchema, request, {useProtoFieldName: true});
+  return toActivityStatus(await call(ActivityStatusSchema, 'POST', '/api/activity', session, body));
+}
+
+/** Deletes the activity, for good: what happened until now isn't saved again. */
+export async function clearActivity(session: string): Promise<ActivityStatus> {
+  return toActivityStatus(await call(ActivityStatusSchema, 'DELETE', '/api/activity', session));
+}
+
+export async function getActivityStatus(session: string): Promise<ActivityStatus> {
+  return toActivityStatus(await call(ActivityStatusSchema, 'GET', '/api/activity/status', session));
+}
+
+/** Pauses the activity, or resumes it: what happened meanwhile stays out. */
+export async function setActivityPaused(session: string, paused: boolean): Promise<ActivityStatus> {
+  const body = toJson(ActivityStatusSchema, create(ActivityStatusSchema, {paused}), {useProtoFieldName: true});
+  return toActivityStatus(await call(ActivityStatusSchema, 'PUT', '/api/activity/status', session, body));
 }

@@ -1,6 +1,21 @@
-// GitHub GraphQL requests of the background worker: the log of changes, statuses of queued pull requests, details of
-// bookmarks, and whether the user commented on a pull request.
+// GitHub requests of the background worker: the log of changes, statuses of queued pull requests, details of
+// bookmarks, whether the user commented on a pull request, and the user's activity.
 import {GITHUB_API} from '../config.ts';
+import {
+  DETAILS_BATCH_SIZE,
+  FIRST_ASKED_PAGES,
+  buildAskedQuery,
+  buildDetailsQuery,
+  readAskedPages,
+  readDetails,
+  type ActivityEntry,
+  type AskedData,
+  type AskedPage,
+  type DetailNode,
+  type DetailRequest,
+  type DetailsData,
+  type GitHubEvent
+} from './activity.ts';
 import {
   FIRST_LOG_PAGES,
   QUERY_BATCH_SIZE,
@@ -42,14 +57,16 @@ const EXPLAINING_HEADERS = [
   'retry-after'
 ];
 
-function failure(status: number, message: string, response: Response): GitHubError {
+const GRAPHQL = {method: 'POST', url: `${GITHUB_API}/graphql`};
+
+function failure(status: number, message: string, response: Response, request = GRAPHQL): GitHubError {
   const error = new GitHubError(status, message);
   const headers: Record<string, string> = {};
   for (const name of EXPLAINING_HEADERS) {
     const value = response.headers.get(name);
     if (value) headers[name] = value;
   }
-  error.response = {method: 'POST', url: `${GITHUB_API}/graphql`, message, headers};
+  error.response = {...request, message, headers};
   return error;
 }
 
@@ -61,8 +78,8 @@ interface GraphQLResult<T> {
 async function graphql<T>(token: string, query: string): Promise<GraphQLResult<T>> {
   let response: Response;
   try {
-    response = await fetch(`${GITHUB_API}/graphql`, {
-      method: 'POST',
+    response = await fetch(GRAPHQL.url, {
+      method: GRAPHQL.method,
       headers: {Authorization: `bearer ${token}`, 'Content-Type': 'application/json'},
       body: JSON.stringify({query})
     });
@@ -116,33 +133,45 @@ function isFatal(err: unknown): boolean {
   );
 }
 
+/**
+ * Reads `items` with one query per `size` of them, a few at a time: GitHub's secondary rate limits punish bursts.
+ * A big query can time out on GitHub's side: it is split, down to single items, which `failed` is told of.
+ */
+async function readInBatches<T>(items: T[], size: number, read: (batch: T[]) => Promise<void>, failed: (item: T, err: Error) => void): Promise<void> {
+  const readBatch = async (batch: T[]): Promise<void> => {
+    try {
+      await read(batch);
+    } catch (err) {
+      if (isFatal(err)) throw err;
+      if (batch.length > 1) {
+        const half = Math.ceil(batch.length / 2);
+        await readBatch(batch.slice(0, half));
+        await readBatch(batch.slice(half));
+      } else {
+        failed(batch[0], err as Error);
+      }
+    }
+  };
+  await mapLimit(chunk(items, size), 3, readBatch);
+}
+
 /** Reads pull requests and computes their statuses for `me`, by {@link prKey}. */
 export async function fetchPullRequests(token: string, refs: PRRef[], me: string): Promise<Map<string, PRRead>> {
   const reads = new Map<string, PRRead>();
-
-  const fetchBatch = async (batch: PRRef[]): Promise<void> => {
-    const at = new Date().toISOString();
-    try {
+  const now = () => new Date().toISOString();
+  await readInBatches(
+    refs,
+    QUERY_BATCH_SIZE,
+    async (batch) => {
+      const at = now();
       const result = await graphql<QueueQueryResult['data']>(token, buildQueueQuery(batch));
       readQueueResult(batch, result as QueueQueryResult).forEach((node, index) => {
         const read: PRRead = 'error' in node ? {at, error: node.error} : {at, state: toPRState(node, me, at), title: node.title.trim()};
         reads.set(prKey(batch[index]), read);
       });
-    } catch (err) {
-      if (isFatal(err)) throw err;
-      // A big query can time out on GitHub's side: split it, down to single pull requests
-      if (batch.length > 1) {
-        const half = Math.ceil(batch.length / 2);
-        await fetchBatch(batch.slice(0, half));
-        await fetchBatch(batch.slice(half));
-      } else {
-        reads.set(prKey(batch[0]), {at, error: (err as Error).message});
-      }
-    }
-  };
-
-  // A few requests at a time: GitHub's secondary rate limits punish bursts
-  await mapLimit(chunk(refs, QUERY_BATCH_SIZE), 3, fetchBatch);
+    },
+    (ref, err) => reads.set(prKey(ref), {at: now(), error: err.message})
+  );
   return reads;
 }
 
@@ -277,4 +306,59 @@ export async function fetchViewerActivity(
   );
   const pr = result.data && result.data.repository && result.data.repository.pullRequest;
   return pr ? {title: pr.title, lastCommentedAt: lastCommentedAt(pr)} : null;
+}
+
+// ---------- The user's activity (lib/activity.ts) ----------
+
+/**
+ * A page (1 to 3) of what the user did in the last 30 days, the latest first, more or less: at most 100 events, with
+ * those of private repositories for the user's own token. Undefined when it is still as it was with `etag`.
+ */
+export async function fetchEvents(
+  token: string,
+  login: string,
+  page: number,
+  etag?: string
+): Promise<{events: GitHubEvent[]; etag?: string} | undefined> {
+  const request = {method: 'GET', url: `${GITHUB_API}/users/${encodeURIComponent(login)}/events?per_page=100&page=${page}`};
+  let response: Response;
+  try {
+    response = await fetch(request.url, {
+      headers: {Authorization: `bearer ${token}`, Accept: 'application/vnd.github+json', ...(etag ? {'If-None-Match': etag} : {})}
+    });
+  } catch {
+    throw new GitHubError(0, 'Cannot reach GitHub. Check your connection and try again.');
+  }
+  if (response.status === 304) return undefined;
+  const json: GitHubEvent[] | {message?: string} | null = await response.json().catch(() => null);
+  if (!response.ok || !Array.isArray(json)) {
+    const message = (json && !Array.isArray(json) && json.message) || `GitHub failed (HTTP ${response.status}).`;
+    throw failure(response.status, message, response, request);
+  }
+  return {events: json, etag: response.headers.get('etag') || undefined};
+}
+
+/** Reads what the entries of the activity are missing, by the key of each request. What GitHub can't tell is left out. */
+export async function fetchActivityDetails(token: string, requests: DetailRequest[]): Promise<Map<string, DetailNode>> {
+  const details = new Map<string, DetailNode>();
+  await readInBatches(
+    requests,
+    DETAILS_BATCH_SIZE,
+    async (batch) => readDetails(batch, (await graphql<DetailsData>(token, buildDetailsQuery(batch))).data, details),
+    () => undefined
+  );
+  return details;
+}
+
+/** The reviews asked of the user (the token's) since a time. */
+export async function fetchAsked(token: string, me: string, since: number): Promise<ActivityEntry[]> {
+  const entries = new Map<string, ActivityEntry>();
+  let pages: AskedPage[] = FIRST_ASKED_PAGES;
+  while (pages.length) {
+    const {data} = await graphql<AskedData>(token, buildAskedQuery(since, pages));
+    // As for the log: moving on without a page would miss its requests for good
+    if (!data || pages.some(({search}) => !data[search])) throw new GitHubError(200, 'GitHub did not say which reviews were asked of you.');
+    pages = readAskedPages(data, me, since, entries);
+  }
+  return [...entries.values()];
 }

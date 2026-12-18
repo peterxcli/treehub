@@ -28,7 +28,11 @@ export type Request =
   | {type: 'treehub:deleteHistoryEntry'; kind: 'repo' | 'pull'; repo: string; number?: number}
   | {type: 'treehub:clearHistory'}
   | {type: 'treehub:getHistorySettings'}
-  | {type: 'treehub:setHistorySettings'; retentionDays: number; paused: boolean};
+  | {type: 'treehub:setHistorySettings'; retentionDays: number; paused: boolean}
+  | {type: 'treehub:listActivity'; limit?: number; cursor?: string}
+  | {type: 'treehub:refreshActivity'; ifOlderThanMs?: number}
+  | {type: 'treehub:clearActivity'}
+  | {type: 'treehub:setActivityPaused'; paused: boolean};
 
 export type Reply<T = unknown> =
   | {ok: true; result: T}

@@ -26,6 +26,8 @@ const (
 	DefaultMaxBookmarks    = 1000
 	DefaultMaxQueueItems   = 500
 	DefaultMaxHistoryItems = 5000
+	// As the history, the activity drops its oldest rows
+	DefaultMaxActivityItems = 10000
 )
 
 type Config struct {
@@ -35,9 +37,10 @@ type Config struct {
 	// DevAuth enables GET /auth/dev-login (local development only).
 	DevAuth bool
 	// Limits per user; zero means the default.
-	MaxBookmarks    int64
-	MaxQueueItems   int64
-	MaxHistoryItems int64
+	MaxBookmarks     int64
+	MaxQueueItems    int64
+	MaxHistoryItems  int64
+	MaxActivityItems int64
 }
 
 func (c Config) maxBookmarks() int64 {
@@ -59,6 +62,13 @@ func (c Config) maxHistoryItems() int64 {
 		return c.MaxHistoryItems
 	}
 	return DefaultMaxHistoryItems
+}
+
+func (c Config) maxActivityItems() int64 {
+	if c.MaxActivityItems > 0 {
+		return c.MaxActivityItems
+	}
+	return DefaultMaxActivityItems
 }
 
 type Server struct {
@@ -127,6 +137,12 @@ func (s *Server) Handler() http.Handler {
 	rt.handle("DELETE", "/api/history/repos/{owner}/{name}", s.authed(jsonEndpoint(s.deleteHistoryItem(historyRepo))))
 	rt.handle("PUT", "/api/history/pulls/{owner}/{name}/{number}", s.authed(jsonEndpoint(s.recordView(historyPull))))
 	rt.handle("DELETE", "/api/history/pulls/{owner}/{name}/{number}", s.authed(jsonEndpoint(s.deleteHistoryItem(historyPull))))
+
+	rt.handle("GET", "/api/activity", s.authed(jsonEndpoint(s.listActivity)))
+	rt.handle("POST", "/api/activity", s.authed(jsonEndpoint(s.saveActivity)))
+	rt.handle("DELETE", "/api/activity", s.authed(jsonEndpoint(s.clearActivity)))
+	rt.handle("GET", "/api/activity/status", s.authed(jsonEndpoint(s.getActivityStatus)))
+	rt.handle("PUT", "/api/activity/status", s.authed(jsonEndpoint(s.putActivityStatus)))
 
 	return withCORS(rt)
 }
