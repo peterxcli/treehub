@@ -235,6 +235,13 @@ test('what to get done is a list whose items are ticked, with links', () => {
   // Ticking writes "[x]" in the text, and only there
   const lines = (text: string) => text.split('\n');
   const ticked = tickItem(TEXT, 1, true);
+  // The text of a link may have brackets of its own
+  assert.deepEqual(readItems('- [TEAM-12: [sync] Close the gaps](https://example.com/browse/TEAM-12), [a] [b](https://example.com/b)')[0].parts, [
+    {text: 'TEAM-12: [sync] Close the gaps', url: 'https://example.com/browse/TEAM-12'},
+    {text: ', [a] '},
+    {text: 'b', url: 'https://example.com/b'}
+  ]);
+
   assert.equal(lines(ticked)[1], '* [x] Set up the tools (first week)');
   assert.deepEqual(lines(ticked).filter((_, line) => line !== 1), lines(TEXT).filter((_, line) => line !== 1));
   assert.equal(lines(tickItem(TEXT, 3, false))[3], '  * [ ] Wrap up the conditional requests');

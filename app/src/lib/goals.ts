@@ -358,7 +358,8 @@ const HIDDEN = '[]()';
 const hide = (text: string) =>
   text.replace(/\\([!-/:-@[-`{-~])/g, (_, char: string) => (HIDDEN.includes(char) ? String.fromCharCode(0xe000 + HIDDEN.indexOf(char)) : char));
 const show = (text: string) => text.replace(/[\uE000-\uE003]/g, (char) => HIDDEN[char.charCodeAt(0) - 0xe000]);
-const LINKS = /\[([^\]]*)\]\(\s*<?(https?:\/\/[^\s)>]+)>?\s*\)|https?:\/\/[^\s<>]+/g;
+// "[text](address)", whose text may have brackets of its own ("[KEY-1: [draft] A title](…)"), or an address alone
+const LINKS = /\[((?:[^[\]]|\[[^[\]]*\])*)\]\(\s*<?(https?:\/\/[^\s)>]+)>?\s*\)|https?:\/\/[^\s<>]+/g;
 
 /** How to show a link without a text of its own: "owner/name#12", the key of a Jira issue, or the address without "https://". */
 function labelOf(url: string): string {
