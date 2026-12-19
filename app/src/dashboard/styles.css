@@ -1232,9 +1232,10 @@ a.chip:hover {
   vertical-align: 1px;
 }
 
-.goal-subtasks .btn {
-  align-self: start;
-  margin: 8px 12px;
+.goal-subtasks-foot {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
 }
 
 .goal-page {

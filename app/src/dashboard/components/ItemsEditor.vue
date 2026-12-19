@@ -118,8 +118,9 @@ let stale = false;
 let undo: Y.UndoManager;
 // The link being set: its address, what it is set on, and whether that is a link already
 const linking = ref<{url: string; held: Held; linked: boolean} | null>(null);
-// The item whose subtasks are being chosen: where it starts, and the issue it links to
-const choosing = ref<{from: Anchor; key: string} | null>(null);
+// The item whose subtasks are being chosen: where it starts, the issue it links to, and what the user chose of its
+// subtasks, which isn't under the item until they save it
+const choosing = ref<{from: Anchor; key: string; chosen: Record<string, boolean>} | null>(null);
 
 // ---------- The page ----------
 
@@ -641,45 +642,93 @@ const parent = computed(() => {
 /** The row whose subtasks are being chosen. */
 const chosenRow = (): number | undefined => (pointAt(props.text, rows, choosing.value!.from) || {row: undefined}).row;
 
-/** The subtasks to choose from, each with whether it is under the item. */
+/** The subtasks to choose from, each with whether it is under the item (`under`), and whether it is chosen to be. */
 const subtasks = computed(() => {
   void drawn.value;
   if (!choosing.value) return [];
   const row = chosenRow();
-  return subtasksOf(props.known.issues, choosing.value.key).map((issue) => ({
-    ...issue,
-    chip: jiraChip(issue),
-    on: row !== undefined && hasSubtask(rows, row, issue.key)
-  }));
+  const {key, chosen} = choosing.value;
+  return subtasksOf(props.known.issues, key).map((issue) => {
+    const under = row !== undefined && hasSubtask(rows, row, issue.key);
+    return {...issue, chip: jiraChip(issue), under, on: chosen[issue.key] ?? under};
+  });
 });
+
+/** Whether the user chose subtasks that aren't under the item, or the other way, and didn't save it. */
+const unsaved = computed(() => subtasks.value.some(({on, under}) => on !== under));
 
 /** Offers the subtasks of the item of the caret, which goes to them. */
 async function openSubtasks() {
   if (!parent.value) return;
-  choosing.value = {from: anchorAt(props.text, rows, {row: at.value, offset: 0}), key: parent.value};
+  choosing.value = {from: anchorAt(props.text, rows, {row: at.value, offset: 0}), key: parent.value, chosen: {}};
   await nextTick();
   panel.value!.querySelector('input')!.focus({preventScroll: true});
 }
 
-/** Back to the rows, where the caret was. */
+function chooseSubtask(key: string, on: boolean) {
+  choosing.value!.chosen[key] = on;
+}
+
+/** Leaves the subtasks as they are under the item: back to the rows, where the caret was. */
 function closeSubtasks() {
   choosing.value = null;
   select(selectedOrEnd());
 }
 
-/** The user went elsewhere: the subtasks are chosen. Not when they left the window, where the subtasks wait for them. */
-function onSubtasksLeft(event: FocusEvent) {
-  if (!(event.currentTarget as Element).contains(event.relatedTarget as Node | null) && document.hasFocus()) choosing.value = null;
+/** Puts under the item the subtasks that were chosen, and takes away the others, at once: one change to undo. */
+function saveSubtasks() {
+  const row = chosenRow();
+  const changed = subtasks.value.filter(({on, under}) => on !== under);
+  if (row !== undefined && changed.length) {
+    undo.stopCapturing();
+    write(changed.reduce((next, {key, on}) => setSubtask(next, row, key, on).rows, rows));
+    undo.stopCapturing();
+    draw(rows);
+  }
+  closeSubtasks();
 }
 
-function chooseSubtask(key: string, on: boolean) {
-  const row = chosenRow();
-  if (row === undefined) return;
-  undo.stopCapturing();
-  write(setSubtask(rows, row, key, on).rows);
-  undo.stopCapturing();
-  draw(rows);
+/** Whether the user leaves the subtasks without saving: they are asked, when they chose something that would be lost. */
+const leaves = (): boolean => !unsaved.value || window.confirm('You have unsaved changes to the subtasks. Discard them?');
+
+/**
+ * The focus went elsewhere on the page, without saving or cancelling: the subtasks close, unless that loses what was
+ * chosen and the user stays. Not when they left the window, where the subtasks wait for them.
+ */
+function onSubtasksLeft(event: FocusEvent) {
+  if ((event.currentTarget as Element).contains(event.relatedTarget as Node | null) || !document.hasFocus()) return;
+  if (!unsaved.value) {
+    choosing.value = null;
+    return;
+  }
+  // Asked once the focus is where it went: it comes back when the user stays
+  setTimeout(() => {
+    if (!panel.value || panel.value.contains(document.activeElement)) return;
+    if (leaves()) choosing.value = null;
+    else panel.value.focus({preventScroll: true});
+  });
 }
+
+/**
+ * A press or a click elsewhere on the page, while what was chosen of the subtasks isn't saved: it does nothing there,
+ * and the click asks whether to discard what was chosen. The focus stays in the subtasks, for the user who stays.
+ */
+function onElsewhere(event: MouseEvent) {
+  if (panel.value!.contains(event.target as Node)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.type === 'click' && leaves()) choosing.value = null;
+}
+
+watch(unsaved, (on, _before, onCleanup) => {
+  if (!on) return;
+  document.addEventListener('mousedown', onElsewhere, true);
+  document.addEventListener('click', onElsewhere, true);
+  onCleanup(() => {
+    document.removeEventListener('mousedown', onElsewhere, true);
+    document.removeEventListener('click', onElsewhere, true);
+  });
+});
 
 // ---------- Dragging a row ----------
 
@@ -934,19 +983,21 @@ function onPointerMove(event: PointerEvent) {
           Move down
         </button>
         <button type="button" class="btn btn-sm" :title="`Links what is selected to an address (${MOD}K)`" @mousedown.prevent @click="openLink">Link</button>
+        <!-- It stays for the subtasks that are open, wherever the caret goes meanwhile -->
         <button
-          v-if="parent"
+          v-if="parent || choosing"
           type="button"
           class="btn btn-sm"
           :aria-expanded="!!choosing"
-          :title="`Chooses which subtasks of ${parent} are under the item`"
+          :title="`Chooses which subtasks of ${choosing ? choosing.key : parent} are under the item`"
           @mousedown.prevent
           @click="choosing ? closeSubtasks() : openSubtasks()"
         >
           Subtasks
         </button>
       </template>
-      <!-- Its room takes the focus too, as what is in it: a click there doesn't leave it -->
+      <!-- Its room takes the focus too, as what is in it: a click there doesn't leave it. The keys typed there are
+           for it: none leads elsewhere ("/" searches) -->
       <div
         v-if="choosing"
         ref="panel"
@@ -954,11 +1005,12 @@ function onPointerMove(event: PointerEvent) {
         role="group"
         :aria-labelledby="panelTitle"
         tabindex="-1"
-        @keydown.esc.prevent="closeSubtasks"
+        @keydown.stop
+        @keydown.esc.prevent="leaves() && closeSubtasks()"
         @focusout="onSubtasksLeft"
       >
         <div :id="panelTitle" class="goal-subtasks-title">Subtasks of {{ choosing.key }} under the item</div>
-        <!-- Only they scroll: what closes them stays in reach -->
+        <!-- Only they scroll: what saves them stays in reach -->
         <div class="goal-subtasks-list">
           <label v-for="subtask in subtasks" :key="subtask.key">
             <input type="checkbox" :checked="subtask.on" @change="chooseSubtask(subtask.key, !subtask.on)" />
@@ -967,7 +1019,10 @@ function onPointerMove(event: PointerEvent) {
             </span>
           </label>
         </div>
-        <button type="button" class="btn btn-sm" @click="closeSubtasks">Done</button>
+        <div class="goal-subtasks-foot">
+          <button type="button" class="btn btn-sm btn-primary" @click="saveSubtasks">Save</button>
+          <button type="button" class="btn btn-sm" @click="closeSubtasks">Cancel</button>
+        </div>
       </div>
     </div>
     <div class="goal-page" @pointermove="onHover" @pointerleave="dragging || (hovered = undefined)">
