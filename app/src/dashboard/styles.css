@@ -141,7 +141,7 @@ button {
   display: flex;
   align-items: center;
   gap: 24px;
-  min-height: 56px;
+  height: 56px;
   padding: 0 24px;
   background: var(--bg-muted);
   border-bottom: 1px solid var(--border);
@@ -158,42 +158,6 @@ button {
 
 .brand:hover {
   text-decoration: none;
-}
-
-.tabs {
-  display: flex;
-  align-self: stretch;
-  gap: 8px;
-}
-
-.tabs a {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px;
-  color: var(--fg-muted);
-}
-
-.tabs a:hover {
-  color: var(--fg);
-  text-decoration: none;
-}
-
-.tabs a.selected {
-  color: var(--fg);
-  font-weight: 600;
-}
-
-.tabs a.selected::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: -1px;
-  left: 0;
-  height: 2px;
-  border-radius: 6px;
-  background: #fd8c73;
 }
 
 .spacer {
@@ -300,7 +264,68 @@ button {
 
 /* ---------- Page ---------- */
 
+.layout {
+  display: flex;
+  align-items: flex-start;
+}
+
+/* The sections, down the left side */
+.tabs {
+  position: sticky;
+  top: 56px;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 240px;
+  height: calc(100vh - 56px);
+  padding: 16px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+}
+
+.tabs a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  color: var(--fg);
+}
+
+.tabs a .octicon {
+  color: var(--fg-muted);
+}
+
+.tabs a:hover {
+  background: var(--neutral-muted);
+  text-decoration: none;
+}
+
+.tabs a.selected {
+  background: var(--neutral-muted);
+  font-weight: 600;
+}
+
+.tabs a.selected::after {
+  content: '';
+  position: absolute;
+  top: calc(50% - 12px);
+  left: -8px;
+  width: 4px;
+  height: 24px;
+  border-radius: var(--radius);
+  background: var(--accent);
+}
+
+.tabs .count {
+  margin-left: auto;
+}
+
 main {
+  flex: 1;
+  min-width: 0;
   max-width: 1012px;
   margin: 0 auto;
   padding: 32px 24px 96px;
@@ -1676,23 +1701,35 @@ mark {
 
 /* ---------- Narrow windows ---------- */
 
+/* No room for the sections beside the page: they go above it, in rows */
+@media (max-width: 880px) {
+  .layout {
+    display: block;
+  }
+
+  .tabs {
+    position: static;
+    flex-flow: row wrap;
+    gap: 4px;
+    width: auto;
+    height: auto;
+    padding: 8px 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tabs a.selected::after {
+    display: none;
+  }
+
+  .tabs .count {
+    margin-left: 0;
+  }
+}
+
 @media (max-width: 640px) {
   .topbar {
-    flex-wrap: wrap;
-    gap: 8px 16px;
-    padding: 8px 16px 0;
-  }
-
-  /* More tabs than fit in a row */
-  .tabs {
-    order: 1;
-    flex-wrap: wrap;
-    row-gap: 0;
-    width: 100%;
-  }
-
-  .tabs a {
-    min-height: 40px;
+    padding: 0 16px;
   }
 
   .account-login {

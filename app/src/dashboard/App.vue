@@ -93,6 +93,11 @@ watch(
       <img :src="logo" alt="" width="24" height="24" />
       <span>TreeHub</span>
     </a>
+    <div class="spacer" />
+    <AccountMenu v-if="account" :account="account" />
+  </header>
+
+  <div class="layout">
     <nav v-if="account" class="tabs" aria-label="Sections">
       <a href="#queue" :class="{selected: view === 'queue'}" :aria-current="view === 'queue' ? 'page' : undefined">
         <Octicon name="code-review" />
@@ -123,21 +128,18 @@ watch(
         Search
       </a>
     </nav>
-    <div class="spacer" />
-    <AccountMenu v-if="account" :account="account" />
-  </header>
-
-  <main>
-    <template v-if="loaded">
-      <SignIn v-if="!account" />
-      <BookmarksView v-else-if="view === 'bookmarks'" />
-      <ActivityView v-else-if="view === 'activity'" />
-      <GoalsView v-else-if="view === 'goals'" />
-      <HistoryView v-else-if="view === 'history'" />
-      <SearchView v-else-if="view === 'search'" :query="query" @query="setQuery" />
-      <QueueView v-else />
-    </template>
-  </main>
+    <main>
+      <template v-if="loaded">
+        <SignIn v-if="!account" />
+        <BookmarksView v-else-if="view === 'bookmarks'" />
+        <ActivityView v-else-if="view === 'activity'" />
+        <GoalsView v-else-if="view === 'goals'" />
+        <HistoryView v-else-if="view === 'history'" />
+        <SearchView v-else-if="view === 'search'" :query="query" @query="setQuery" />
+        <QueueView v-else />
+      </template>
+    </main>
+  </div>
 
   <Toasts />
 
