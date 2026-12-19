@@ -12,6 +12,9 @@ export const DEV_LOGIN = env.VITE_TREEHUB_DEV_LOGIN === 'true';
 
 export const GITHUB_API = 'https://api.github.com';
 
+/** Apache's Jira: a plan may link to its issues. As in the manifest (optional_host_permissions). */
+export const APACHE_JIRA = 'https://issues.apache.org/jira';
+
 /**
  * How long to wait between two automatic refreshes of the review queue: each time a random time in between, so that
  * the browsers of a user don't keep refreshing at the same moment.

@@ -4,6 +4,7 @@ import {STALE_MS} from '../../config.ts';
 import {
   countByPhase,
   dayAt,
+  jiraOf,
   newPlan,
   phaseAt,
   progressOf,
@@ -12,9 +13,12 @@ import {
   tickItem,
   type Counted,
   type Goals,
+  type JiraIssue,
   type LinkState,
+  type Part,
   type Plan
 } from '../../lib/goals.ts';
+import {JIRA_ACCESS} from '../../lib/jira.ts';
 import {prKey, type PRRef} from '../../lib/status.ts';
 import {fullTime, shortDay, timeAgo} from '../format.ts';
 import type {OcticonName} from '../icons.ts';
@@ -28,8 +32,13 @@ const KINDS = [
   {key: 'merged', label: 'Merged pull requests', name: 'merged', icon: 'git-merge', verb: 'Merged'},
   {key: 'reviewed', label: 'Reviewed pull requests', name: 'reviewed', icon: 'code-review', verb: 'Reviewed'}
 ] as const;
+interface Chip {
+  label: string;
+  tone: string;
+  icon: OcticonName;
+}
 // How a linked pull request shows, as on GitHub
-const PULL_STATES: Record<LinkState['state'], {label: string; tone: string; icon: OcticonName}> = {
+const PULL_STATES: Record<LinkState['state'], Chip> = {
   open: {label: 'Open', tone: 'tone-success', icon: 'git-pull-request'},
   draft: {label: 'Draft', tone: '', icon: 'git-pull-request-draft'},
   merged: {label: 'Merged', tone: 'tone-done', icon: 'git-merge'},
@@ -40,8 +49,16 @@ const ISSUE_STATES: Partial<typeof PULL_STATES> = {
   open: {label: 'Open', tone: 'tone-success', icon: 'issue-opened'},
   closed: {label: 'Closed', tone: 'tone-done', icon: 'check-circle'}
 };
+// ... and an issue in Apache's Jira, by what Jira takes its status for: to do, under way or done
+const JIRA_STATES: Record<string, Omit<Chip, 'label'>> = {
+  new: {tone: 'tone-success', icon: 'issue-opened'},
+  indeterminate: {tone: 'tone-accent', icon: 'dot-fill'},
+  done: {tone: 'tone-done', icon: 'check-circle'}
+};
 
 const goals = ref<Goals | null>(null);
+// Whether this browser may read Apache's Jira: the user allows it here, once
+const jiraAllowed = ref(true);
 // The plan being written, if any: a new one, or the user's
 const draft = ref<Plan | null>(null);
 // Ticks that aren't saved yet, and whether they are being saved
@@ -71,10 +88,17 @@ const onVisibilityChange = () => {
 
 onMounted(async () => {
   document.addEventListener('visibilitychange', onVisibilityChange);
+  jiraAllowed.value = await chrome.permissions.contains(JIRA_ACCESS);
   await load();
   await refresh(STALE_MS);
 });
 onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibilityChange));
+
+/** Asks the user, by the browser, to let TreeHub read Apache's Jira. */
+async function allowJira() {
+  jiraAllowed.value = await chrome.permissions.request(JIRA_ACCESS);
+  if (jiraAllowed.value) void refresh();
+}
 
 function saved(latest: Goals) {
   draft.value = null;
@@ -193,22 +217,32 @@ const tiles = computed(() =>
 );
 
 const links = computed(() => new Map((progress.value ? progress.value.links : []).map((link) => [prKey(link), link])));
+const jiraKeys = computed(() => (plan.value ? jiraOf(plan.value) : []));
+const jira = computed(() => new Map(((progress.value && progress.value.jira) || []).map((issue) => [issue.key, issue])));
 
-/** The phases, each with its counts and its list, whose links to GitHub come with what GitHub says of them. */
+/** How an issue in Apache's Jira shows: by its status, with how it was resolved when not by fixing it. */
+const jiraChip = ({status, category, resolution}: JiraIssue): Chip => ({
+  label: resolution && resolution !== 'Fixed' ? `${status}: ${resolution}` : status,
+  ...(JIRA_STATES[category] || {tone: '', icon: 'dot-fill'})
+});
+
+/** What GitHub or Jira says of what a link is to: its state, and its title for a link without a text of its own. */
+function told(part: Part): {title?: string; state?: Chip} {
+  const link = part.ref && links.value.get(prKey(part.ref));
+  if (link) {
+    const state = (link.issue && ISSUE_STATES[link.state]) || PULL_STATES[link.state];
+    return {state, title: part.text === `${link.repo}#${link.number}` ? link.title : undefined};
+  }
+  const issue = part.jira && jira.value.get(part.jira);
+  return issue ? {state: jiraChip(issue), title: part.text === issue.key ? issue.title : undefined} : {};
+}
+
+/** The phases, each with its counts and its list, whose links come with what GitHub or Jira says of them. */
 const phases = computed(() =>
   spans.value.map((span, index) => {
     const items = readItems(plan.value!.phases[index].text).map((item) => ({
       ...item,
-      parts: item.parts.map((part) => {
-        const link = part.ref && links.value.get(prKey(part.ref));
-        return {
-          ...part,
-          link,
-          state: link && ((link.issue && ISSUE_STATES[link.state]) || PULL_STATES[link.state]),
-          // A link without a text of its own
-          bare: !!part.ref && part.text === `${part.ref.repo}#${part.ref.number}`
-        };
-      })
+      parts: item.parts.map((part) => ({...part, ...told(part)}))
     }));
     const todo = items.filter((item) => item.done !== undefined);
     // How far the phase is with each goal, as far as GitHub told, and with its list
@@ -264,6 +298,15 @@ const pullUrl = ({repo, number}: PRRef) => `https://github.com/${repo}/pull/${nu
           </button>
           <button type="button" class="btn" @click="draft = plan"><Octicon name="pencil" /> Edit</button>
         </div>
+      </div>
+
+      <div v-if="!jiraAllowed && jiraKeys.length" class="flash">
+        <Octicon name="lock" />
+        <span>
+          Your plan links to {{ plural(jiraKeys.length, 'issue') }} in Apache's Jira. To show their titles and statuses here, allow TreeHub
+          to read issues.apache.org.
+        </span>
+        <button type="button" class="btn btn-sm" @click="allowJira">Allow</button>
       </div>
 
       <div class="goal-timeline" aria-hidden="true">
@@ -345,8 +388,8 @@ const pullUrl = ({repo, number}: PRRef) => `https://github.com/${repo}/pull/${nu
               <template v-for="(part, at) in item.parts" :key="at">
                 <template v-if="part.url">
                   <a :href="part.url" target="_blank" rel="noopener">{{ part.text }}</a>
-                  <template v-if="part.link && part.state">
-                    <span v-if="part.bare" class="muted">{{ ` ${part.link.title}` }}</span>
+                  <template v-if="part.state">
+                    <span v-if="part.title" class="muted">{{ ` ${part.title}` }}</span>
                     <span class="chip" :class="part.state.tone">
                       <Octicon :name="part.state.icon" :size="12" />
                       {{ part.state.label }}

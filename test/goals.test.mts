@@ -9,6 +9,8 @@ import {
   checkPlan,
   countByPhase,
   isOver,
+  jiraOf,
+  jiraSearch,
   linksOf,
   newPlan,
   nextPhase,
@@ -17,6 +19,7 @@ import {
   progressOf,
   readGoalsPages,
   readItems,
+  readJira,
   readLinks,
   readRepos,
   scopeOf,
@@ -232,9 +235,6 @@ test('what to get done is a list whose items are ticked, with links', () => {
     ['https://github.com/apache/ozone/issues/7', 'apache/ozone#7']
   ]);
 
-  // Ticking writes "[x]" in the text, and only there
-  const lines = (text: string) => text.split('\n');
-  const ticked = tickItem(TEXT, 1, true);
   // The text of a link may have brackets of its own
   assert.deepEqual(readItems('- [TEAM-12: [sync] Close the gaps](https://example.com/browse/TEAM-12), [a] [b](https://example.com/b)')[0].parts, [
     {text: 'TEAM-12: [sync] Close the gaps', url: 'https://example.com/browse/TEAM-12'},
@@ -242,6 +242,9 @@ test('what to get done is a list whose items are ticked, with links', () => {
     {text: 'b', url: 'https://example.com/b'}
   ]);
 
+  // Ticking writes "[x]" in the text, and only there
+  const lines = (text: string) => text.split('\n');
+  const ticked = tickItem(TEXT, 1, true);
   assert.equal(lines(ticked)[1], '* [x] Set up the tools (first week)');
   assert.deepEqual(lines(ticked).filter((_, line) => line !== 1), lines(TEXT).filter((_, line) => line !== 1));
   assert.equal(lines(tickItem(TEXT, 3, false))[3], '  * [ ] Wrap up the conditional requests');
@@ -276,4 +279,37 @@ test('the pull requests and issues a plan links to are read on GitHub, each once
   ]);
   assert.deepEqual(readLinks(refs, null), []);
   assert.deepEqual(linksOf(plan()), []);
+});
+
+test("the issues a plan links to in Apache's Jira are asked for at once, each once", () => {
+  const made = plan({
+    phases: [
+      {title: '', end: '2027-01-06', text: '- https://issues.apache.org/jira/browse/HDDS-15638, [the design](https://issues.apache.org/jira/browse/HDDS-15945)'},
+      // Another Jira isn't read, nor what isn't an issue
+      {title: '', end: '2027-02-06', text: '- https://issues.apache.org/jira/browse/HDDS-15638 https://example.atlassian.net/browse/TEAM-12\n- https://issues.apache.org/jira/projects/HDDS'}
+    ]
+  });
+  assert.deepEqual(readItems(made.phases[0].text)[0].parts, [
+    {text: 'HDDS-15638', url: 'https://issues.apache.org/jira/browse/HDDS-15638', jira: 'HDDS-15638'},
+    {text: ', '},
+    {text: 'the design', url: 'https://issues.apache.org/jira/browse/HDDS-15945', jira: 'HDDS-15945'}
+  ]);
+  const keys = jiraOf(made);
+  assert.deepEqual(keys, ['HDDS-15638', 'HDDS-15945']);
+  assert.equal(jiraSearch(keys), '/rest/api/2/search?jql=key+in+%28HDDS-15638%2CHDDS-15945%29&fields=summary%2Cstatus%2Cresolution&maxResults=2&validateQuery=false');
+  const status = (name: string, key: string) => ({name, statusCategory: {key}});
+  assert.deepEqual(
+    readJira({
+      issues: [
+        {key: 'HDDS-15945', fields: {summary: ' Support S3 Object Lock ', status: status('Patch Available', 'indeterminate'), resolution: null}},
+        {key: 'HDDS-15638', fields: {summary: 'Conditional DeleteObjects', status: status('Resolved', 'done'), resolution: {name: 'Fixed'}}}
+      ]
+    }),
+    [
+      {key: 'HDDS-15945', title: 'Support S3 Object Lock', status: 'Patch Available', category: 'indeterminate'},
+      {key: 'HDDS-15638', title: 'Conditional DeleteObjects', status: 'Resolved', category: 'done', resolution: 'Fixed'}
+    ]
+  );
+  assert.deepEqual(readJira({}), []);
+  assert.deepEqual(jiraOf(plan()), []);
 });

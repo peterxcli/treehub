@@ -1,5 +1,6 @@
 // The user's goals: a plan for a stretch of time, in phases, and how far they are, going by GitHub. Pure functions:
-// what a plan means (its phases, what counts in each), what to ask GitHub, and how to read what there is to get done.
+// what a plan means (its phases, what counts in each), what to ask GitHub and Apache's Jira, and how to read what
+// there is to get done.
 import {prKey, type PRRef} from './status.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -45,6 +46,18 @@ export interface LinkState extends PRRef {
   issue?: boolean;
 }
 
+/** An issue in Apache's Jira that the plan links to, as it is there. */
+export interface JiraIssue {
+  key: string;
+  title: string;
+  /** Its status there, like "Patch Available" */
+  status: string;
+  /** What Jira takes that status for: "new" (to do), "indeterminate" (under way) or "done" */
+  category: string;
+  /** How it was resolved, like "Fixed" or "Duplicate" */
+  resolution?: string;
+}
+
 /** What GitHub says of a plan, kept by the backend as JSON. */
 export interface Progress {
   /** What it was read for (scopeOf): the progress of a plan with other days or repositories isn't its own */
@@ -52,6 +65,8 @@ export interface Progress {
   merged: Counted[];
   reviewed: Counted[];
   links: LinkState[];
+  /** What Apache's Jira says of the issues the plan links to, once a browser of the user was allowed to read it */
+  jira?: JiraIssue[];
 }
 
 export interface Goals {
@@ -290,14 +305,12 @@ function linked(url: string): PRRef | undefined {
   return match ? {repo: match[1], number: Number(match[2])} : undefined;
 }
 
+const partsOf = (plan: Plan): Part[] => plan.phases.flatMap((phase) => readItems(phase.text).flatMap((item) => item.parts));
+
 /** The pull requests and issues on GitHub that a plan links to, each once. */
 export function linksOf(plan: Plan): PRRef[] {
   const refs = new Map<string, PRRef>();
-  for (const phase of plan.phases) {
-    for (const item of readItems(phase.text)) {
-      for (const part of item.parts) if (part.ref) refs.set(prKey(part.ref), part.ref);
-    }
-  }
+  for (const {ref} of partsOf(plan)) if (ref) refs.set(prKey(ref), ref);
   return [...refs.values()].slice(0, MAX_LINKS);
 }
 
@@ -330,13 +343,49 @@ export function readLinks(refs: PRRef[], data: LinksData | null | undefined): Li
   });
 }
 
+// ---------- Asking Apache's Jira ----------
+
+const JIRA_LINK = /^https?:\/\/issues\.apache\.org\/jira\/browse\/([A-Z][A-Z0-9_]*-\d+)(?![\w-])/;
+
+/** The keys of the issues in Apache's Jira that a plan links to, each once. */
+export const jiraOf = (plan: Plan): string[] => [...new Set(partsOf(plan).flatMap((part) => part.jira || []))].slice(0, MAX_LINKS);
+
+/** Where Jira tells of the issues, all at once. Unchecked, it leaves out a key it doesn't know, instead of telling of none. */
+export const jiraSearch = (keys: string[]): string =>
+  `/rest/api/2/search?${new URLSearchParams({
+    jql: `key in (${keys.join(',')})`,
+    fields: 'summary,status,resolution',
+    maxResults: String(keys.length),
+    validateQuery: 'false'
+  })}`;
+
+export interface JiraData {
+  issues?: Array<{
+    key: string;
+    fields: {summary?: string; status: {name: string; statusCategory: {key: string}}; resolution?: {name: string} | null};
+  }>;
+}
+
+export const readJira = (data: JiraData): JiraIssue[] =>
+  (data.issues || []).map(({key, fields: {summary, status, resolution}}) => ({
+    key,
+    title: clip(summary),
+    status: status.name,
+    category: status.statusCategory.key,
+    ...(resolution ? {resolution: resolution.name} : {})
+  }));
+
 // ---------- What to get done ----------
 
-/** A piece of a line: text, or a link, which is a pull request or issue on GitHub when it has a `ref`. */
+/**
+ * A piece of a line: text, or a link, which is a pull request or issue on GitHub when it has a `ref`, and an issue
+ * in Apache's Jira when it has its key (`jira`).
+ */
 export interface Part {
   text: string;
   url?: string;
   ref?: PRRef;
+  jira?: string;
 }
 
 /**
@@ -380,7 +429,13 @@ function readParts(text: string): Part[] {
     if (match.index > last) parts.push({text: show(hidden.slice(last, match.index))});
     const label = show(match[1] || '').trim();
     const ref = linked(url);
-    parts.push({text: !label || /^https?:\/\//.test(label) ? labelOf(url) : label, url, ...(ref ? {ref} : {})});
+    const issue = JIRA_LINK.exec(url);
+    parts.push({
+      text: !label || /^https?:\/\//.test(label) ? labelOf(url) : label,
+      url,
+      ...(ref ? {ref} : {}),
+      ...(issue ? {jira: issue[1]} : {})
+    });
     last = end;
   }
   if (last < hidden.length) parts.push({text: show(hidden.slice(last))});

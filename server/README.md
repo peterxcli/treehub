@@ -49,7 +49,7 @@ protojson does not work under TinyGo). The extension parses responses with proto
 | GET / PUT | `/api/activity/status` | `ActivityStatus`: until when it is saved, from when, and `paused` (all a PUT takes); what happens while it is paused stays out once it is resumed |
 | GET | `/api/goals` | `Goals`: the plan, its version, how far the user is with it and when that was read; empty without a plan |
 | PUT | `/api/goals?version=` | saves the plan (body `PutGoalsRequest`) changed from that version of it, 0 for the first plan → `Goals` |
-| PUT | `/api/goals/progress` | saves what a browser read on GitHub of how far the user is (body `SaveGoalsProgressRequest`, with when the read started); a later read that is there stays → `Goals` as they are then |
+| PUT | `/api/goals/progress` | saves what a browser read on GitHub of how far the user is, and in Apache's Jira of the issues the plan links to (body `SaveGoalsProgressRequest`, with when the read started); a later read that is there stays → `Goals` as they are then |
 | DELETE | `/api/goals` | deletes the plan and how far the user is (idempotent) → `OkResponse` |
 
 Errors are `ErrorResponse` (`login_required`, `invalid_request`, `invalid_repo`, `invalid_number`,

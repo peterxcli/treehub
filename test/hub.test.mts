@@ -58,6 +58,10 @@ let saves: Array<{ids: string[]; until?: string}>; // on the server
 let goals: {plan?: string; version: number; progress?: string; checked_at?: string};
 let found: {merged: object[]; reviewed: object[]};
 let goalReads: string[]; // from GitHub: 'counts' and 'links'
+// Apache's Jira: whether the user allowed this browser to read it, what it was asked, and what it answers
+let jiraAllowed: boolean;
+let jiraReads: string[];
+let jiraAnswer: () => Response;
 
 function answerGoals(method: string, url: URL, body: Record<string, any>): [number, object] {
   if (url.pathname === '/api/goals/progress') {
@@ -225,6 +229,10 @@ globalThis.fetch = (async (input: string, init: RequestInit) => {
   if (url.hostname === 'api.github.com') {
     return url.pathname === '/graphql' ? Response.json(answerGitHub(body.query)) : listEvents(url, init);
   }
+  if (url.hostname === 'issues.apache.org') {
+    jiraReads.push(`${url.pathname} ${url.searchParams.get('jql')} ${init.credentials}`);
+    return jiraAnswer();
+  }
   const request = `${init.method} ${url.pathname}${url.search}`;
   // Those of the queue and the bookmarks
   if (!/^\/api\/(activity|goals)/.test(url.pathname)) requests.push(request);
@@ -247,7 +255,8 @@ Object.assign(globalThis, {
         remove: async (keys: string | string[]) => void [keys].flat().forEach((k) => delete storage[k])
       }
     },
-    action: {setBadgeText: nothing, setBadgeTextColor: nothing, setBadgeBackgroundColor: nothing, setTitle: nothing}
+    action: {setBadgeText: nothing, setBadgeTextColor: nothing, setBadgeBackgroundColor: nothing, setTitle: nothing},
+    permissions: {contains: async ({origins}: {origins: string[]}) => jiraAllowed && origins.join() === 'https://issues.apache.org/*'}
   }
 });
 const hub = await import('../app/src/lib/hub.ts');
@@ -286,6 +295,9 @@ beforeEach(async () => {
   goals = {version: 0};
   found = {merged: [], reviewed: []};
   goalReads = [];
+  jiraAllowed = false;
+  jiraReads = [];
+  jiraAnswer = () => Response.json({issues: []});
   storage = {
     'treehub.auth': {
       session: 'x',
@@ -833,4 +845,51 @@ test('a plan is changed from the version the user saw, and read again when other
   assert.deepEqual(copy(await hub.getGoals()), {version: 0});
   // Changed in another browser after it was deleted here
   await assert.rejects(hub.saveGoals(made, 4), {code: 'version_conflict'});
+});
+
+test("the issues a plan links to in Apache's Jira are read once the user allows it, and kept when it can't be read", async () => {
+  const text = '- https://issues.apache.org/jira/browse/HDDS-1\n- [The other](https://issues.apache.org/jira/browse/RATIS-2)';
+  const made = plan({phases: [{title: '', end: addDays(dayOf(Date.now()), 20), text}]});
+  await hub.saveGoals(made, 0);
+  // Not allowed: Jira isn't asked
+  const before: Goals = await hub.refreshGoals();
+  assert.deepEqual([jiraReads, 'jira' in before.progress!, goalReads], [[], false, ['counts']]);
+
+  jiraAllowed = true;
+  const issue = (key: string, name: string, category: string, resolution: object | null) =>
+    ({key, fields: {summary: `Title of ${key}`, status: {name, statusCategory: {key: category}}, resolution}});
+  jiraAnswer = () => Response.json({issues: [issue('RATIS-2', 'Patch Available', 'indeterminate', null), issue('HDDS-1', 'Resolved', 'done', {name: 'Fixed'})]});
+  const read = [
+    {key: 'RATIS-2', title: 'Title of RATIS-2', status: 'Patch Available', category: 'indeterminate'},
+    {key: 'HDDS-1', title: 'Title of HDDS-1', status: 'Resolved', category: 'done', resolution: 'Fixed'}
+  ];
+  await settle();
+  assert.deepEqual((await hub.refreshGoals()).progress!.jira, read);
+  // As anyone: without the user's cookies there
+  assert.deepEqual(jiraReads, ['/jira/rest/api/2/search key in (HDDS-1,RATIS-2) omit']);
+
+  // Jira doesn't answer: as it was read last, with what GitHub says now
+  jiraAnswer = () => new Response('Bad gateway', {status: 502});
+  found.merged.push(counted(1, {mergedAt: ago(DAY)}));
+  await settle();
+  const without: Goals = await hub.refreshGoals();
+  assert.deepEqual([without.progress!.jira, without.progress!.merged.length, jiraReads.length], [read, 1, 2]);
+  jiraAnswer = () => {
+    throw new TypeError('Failed to fetch');
+  };
+  await settle();
+  assert.deepEqual((await hub.refreshGoals()).progress!.jira, read);
+
+  // A browser that isn't allowed keeps what another one read
+  jiraAllowed = false;
+  jiraReads = [];
+  await settle();
+  assert.deepEqual([(await hub.refreshGoals()).progress!.jira, jiraReads], [read, []]);
+
+  // No such links anymore
+  jiraAllowed = true;
+  await hub.saveGoals(plan(), 1);
+  await settle();
+  const plain: Goals = await hub.refreshGoals();
+  assert.deepEqual(['jira' in plain.progress!, jiraReads], [false, []]);
 });

@@ -32,7 +32,8 @@ import {
   fetchRepos,
   fetchViewerActivity
 } from './github.ts';
-import {isOver, progressOf, type Goals, type Plan} from './goals.ts';
+import {isOver, jiraOf, progressOf, type Goals, type JiraIssue, type Plan} from './goals.ts';
+import {JIRA_ACCESS, fetchJira} from './jira.ts';
 import {
   knownOf,
   needsAttention,
@@ -928,8 +929,8 @@ export async function setActivityPaused(paused: boolean): Promise<ActivityStatus
 
 /**
  * Brings the progress of the user's plan on the backend up to date with GitHub: reads which pull requests count and
- * the states of what the plan links to, all of it each time, and saves it. The backend keeps the latest read,
- * whichever browser saves it: this needs no version.
+ * the states of what the plan links to, there and in Apache's Jira, all of it each time, and saves it. The backend
+ * keeps the latest read, whichever browser saves it: this needs no version.
  * @param ifOlderThanMs leaves the progress as it is if it was read more recently than this, or once nothing more can
  *   count; without it, GitHub is read anyway
  */
@@ -944,8 +945,23 @@ async function pullGoals(auth: Auth, ifOlderThanMs?: number): Promise<Goals> {
     if (isOver(goals) || Date.now() - Date.parse(checkedAt) < ifOlderThanMs) return goals;
   }
   if (!token) throw new Error('TreeHub has no GitHub token to read your progress with. Please sign in again.');
-  const progress = await fetchProgress(token, auth.account.login, plan);
-  return backend(api.saveGoalsProgress(auth.session, progress, startedAt));
+  const [progress, jira] = await Promise.all([fetchProgress(token, auth.account.login, plan), jiraIssues(goals)]);
+  return backend(api.saveGoalsProgress(auth.session, {...progress, jira}, startedAt));
+}
+
+/**
+ * The issues in Apache's Jira that the plan links to. Read there if the user allowed it in this browser. If not, or
+ * if Jira doesn't answer, as a browser read them last: Jira is no reason not to tell of GitHub.
+ */
+async function jiraIssues({plan, progress}: Goals): Promise<JiraIssue[] | undefined> {
+  const keys = jiraOf(plan!);
+  if (!keys.length) return undefined;
+  const known = progress && progress.jira;
+  if (!(await chrome.permissions.contains(JIRA_ACCESS))) return known;
+  return fetchJira(keys).catch((err) => {
+    console.warn("[TreeHub] reading Apache's Jira failed:", err);
+    return known;
+  });
 }
 
 /** Brings the progress up to date for the dashboard, which waits for it. Returns the goals. */
