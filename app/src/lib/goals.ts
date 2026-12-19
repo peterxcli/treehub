@@ -11,7 +11,7 @@ export interface Phase {
   title: string;
   /** Its last day, YYYY-MM-DD: the next phase starts the day after */
   end: string;
-  /** What to get done by then: a list, whose items the user ticks (see readItems) */
+  /** What to get done by then: a list, whose items the user ticks (see readItems and writeItems) */
   text: string;
 }
 
@@ -413,8 +413,9 @@ export interface Part {
 }
 
 /**
- * A line of what to get done in a phase. One that starts with "-", "*" or a number is an item of the list, done
- * when it goes on with "[x]", and under the item before when it is indented further. Any other line is a remark.
+ * A line of what to get done in a phase. In the text, one that starts with "-", "*" or a number is an item of the
+ * list, done when it goes on with "[x]", and under the item before when it is indented further. Any other line is a
+ * remark. The user writes the lines as they show (lib/items.ts): the text is how they are kept.
  */
 export interface Item {
   /** Which line of the text it is, from 0 */
@@ -435,14 +436,14 @@ const show = (text: string) => text.replace(/[\uE000-\uE003]/g, (char) => HIDDEN
 const LINKS = /\[((?:[^[\]]|\[[^[\]]*\])*)\]\(\s*<?(https?:\/\/[^\s)>]+)>?\s*\)|https?:\/\/[^\s<>]+/g;
 
 /** How to show a link without a text of its own: "owner/name#12", the key of a Jira issue, or the address without "https://". */
-function labelOf(url: string): string {
+export function labelOf(url: string): string {
   const ref = linked(url);
   if (ref) return `${ref.repo}#${ref.number}`;
   const issue = /\/browse\/([A-Z][A-Z0-9_]*-\d+)\/?$/.exec(url);
   return issue ? issue[1] : url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 }
 
-function readParts(text: string): Part[] {
+export function readParts(text: string): Part[] {
   const parts: Part[] = [];
   const hidden = hide(text);
   let last = 0;
@@ -484,6 +485,30 @@ export function readItems(text: string): Item[] {
     items.push({line, depth: indents.length - 1, done: !!bullet[3] && bullet[3] !== ' ', parts: readParts(bullet[4])});
   });
   return items;
+}
+
+/** The text that readParts reads parts from: a link with its text, which its text and its address can't end. */
+export const writeParts = (parts: Part[]): string =>
+  parts
+    .map(({text, url}) =>
+      url
+        ? `[${text.replace(/[\\[\]]/g, '\\$&')}](${url.replace(/[\s<>\\]/g, encodeURI).replace(/\(/g, '%28').replace(/\)/g, '%29')})`
+        : text.replace(/\\/g, '\\\\')
+    )
+    .join('');
+
+/**
+ * The text that readItems reads lines from, each with what it is under and whether it is done. A line without text
+ * is left out. A remark that starts like an item ("- ", "1. ") is kept from being one.
+ */
+export function writeItems(items: Array<Omit<Item, 'line'>>): string {
+  const lines: string[] = [];
+  for (const {depth, done, parts} of items) {
+    const text = writeParts(parts).trim();
+    if (!text) continue;
+    lines.push(done === undefined ? text.replace(/^(?=[-*+]\s)|^(\d+)(?=[.)]\s)/, '$1\\') : `${'  '.repeat(depth)}- [${done ? 'x' : ' '}] ${text}`);
+  }
+  return lines.join('\n');
 }
 
 /** The text with the item of a line ticked, or not. */
