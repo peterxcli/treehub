@@ -10,7 +10,7 @@
 //
 // A row is dragged by the handle that shows left of it, with what is under it, to between any two other rows: a line
 // shows where it goes, as far in as the pointer is moved to the side.
-import {computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch} from 'vue';
+import {computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, useTemplateRef, watch} from 'vue';
 import * as Y from 'yjs';
 import {issueOf, subtasksOf, type Part} from '../../lib/goals.ts';
 import {
@@ -100,6 +100,7 @@ const COLORS = ['#bf3989', '#1a7f37', '#bc4c00', '#8250df', '#1b7c83', '#9a6700'
 const page = useTemplateRef<HTMLElement>('page');
 const address = useTemplateRef<HTMLInputElement>('address');
 const panel = useTemplateRef<HTMLElement>('panel');
+const panelTitle = useId();
 
 // What makes the changes of this editor, among those of the text
 const me = Symbol('editor');
@@ -310,8 +311,12 @@ const endOf = (all: Row[]): Selected => {
   return {from: end, to: end};
 };
 
-/** What is selected; or what was, when the caret is elsewhere; or else the end of the rows. */
-const selectedOrEnd = (): Selected => selection() || (holding && held(props.text, rows, holding)) || endOf(rows);
+/**
+ * What is selected; or what was, when the caret is elsewhere: held to the text, as the browser loses what is selected
+ * in a row that is drawn again; or else the end of the rows.
+ */
+const selectedOrEnd = (): Selected =>
+  (document.activeElement === page.value && selection()) || (holding && held(props.text, rows, holding)) || endOf(rows);
 
 /** What follows a place on the page, in its row; nothing at its end. */
 function after(node: Node, offset: number): Node | null {
@@ -942,16 +947,28 @@ function onPointerMove(event: PointerEvent) {
         </button>
       </template>
       <!-- Its room takes the focus too, as what is in it: a click there doesn't leave it -->
-      <fieldset v-if="choosing" ref="panel" class="goal-subtasks" tabindex="-1" @keydown.esc.prevent="closeSubtasks" @focusout="onSubtasksLeft">
-        <legend>Subtasks of {{ choosing.key }} under the item</legend>
-        <label v-for="subtask in subtasks" :key="subtask.key">
-          <input type="checkbox" :checked="subtask.on" @change="chooseSubtask(subtask.key, !subtask.on)" />
-          <span>
-            {{ subtask.key }} <span class="muted">{{ subtask.title }}</span>{{ ' ' }}<span class="chip" :class="subtask.chip.tone">{{ subtask.chip.label }}</span>
-          </span>
-        </label>
+      <div
+        v-if="choosing"
+        ref="panel"
+        class="goal-subtasks"
+        role="group"
+        :aria-labelledby="panelTitle"
+        tabindex="-1"
+        @keydown.esc.prevent="closeSubtasks"
+        @focusout="onSubtasksLeft"
+      >
+        <div :id="panelTitle" class="goal-subtasks-title">Subtasks of {{ choosing.key }} under the item</div>
+        <!-- Only they scroll: what closes them stays in reach -->
+        <div class="goal-subtasks-list">
+          <label v-for="subtask in subtasks" :key="subtask.key">
+            <input type="checkbox" :checked="subtask.on" @change="chooseSubtask(subtask.key, !subtask.on)" />
+            <span>
+              {{ subtask.key }} <span class="muted">{{ subtask.title }}</span>{{ ' ' }}<span class="chip" :class="subtask.chip.tone">{{ subtask.chip.label }}</span>
+            </span>
+          </label>
+        </div>
         <button type="button" class="btn btn-sm" @click="closeSubtasks">Done</button>
-      </fieldset>
+      </div>
     </div>
     <div class="goal-page" @pointermove="onHover" @pointerleave="dragging || (hovered = undefined)">
       <div

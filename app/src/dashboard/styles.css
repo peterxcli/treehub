@@ -1187,21 +1187,34 @@ a.chip:hover {
 }
 
 .goal-subtasks {
-  display: grid;
+  display: flex;
   flex-basis: 100%;
-  gap: 6px;
+  flex-direction: column;
   max-height: 40vh;
   margin: 4px 0 0;
-  padding: 8px 12px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  overflow: auto;
+  outline: none;
+  /* The wheel over them scrolls their list, and never the page under them */
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
-.goal-subtasks legend {
-  padding: 0 4px;
+.goal-subtasks-title {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-muted);
   font-size: 12px;
   font-weight: 600;
+}
+
+.goal-subtasks-list {
+  display: grid;
+  gap: 6px;
+  min-height: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-muted);
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .goal-subtasks label {
@@ -1220,7 +1233,8 @@ a.chip:hover {
 }
 
 .goal-subtasks .btn {
-  justify-self: start;
+  align-self: start;
+  margin: 8px 12px;
 }
 
 .goal-page {
