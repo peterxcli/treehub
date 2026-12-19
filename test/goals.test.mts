@@ -332,9 +332,10 @@ test("the issues that lists link to in Apache's Jira are asked for at once, with
   );
   assert.equal(MAX_ISSUES, 200);
   // Read half an hour ago: what changed since, and during the hour before
-  const known = (key: string) => ({key, title: '', status: 'Open', category: 'new'});
-  const jql = (read: string[], checkedAt: string) =>
-    new URLSearchParams(jiraSearch(keys, {...NO_GOALS, issues: read.map(known), issuesCheckedAt: checkedAt}, noon).split('?')[1]).get('jql');
+  const known = (key: string, subtasks: string[] = []): JiraIssue => ({key, title: '', status: 'Open', category: 'new', subtasks});
+  const search = (issues: JiraIssue[], checkedAt: string) =>
+    new URLSearchParams(jiraSearch(keys, {...NO_GOALS, issues, issuesCheckedAt: checkedAt}, noon).split('?')[1]).get('jql');
+  const jql = (read: string[], checkedAt: string) => search(read.map((key) => known(key)), checkedAt);
   const both = '(key in (HDDS-15638,HDDS-15945) OR parent in (HDDS-15638,HDDS-15945))';
   assert.equal(jql(keys, '2026-12-19T11:30:00Z'), `(${both} AND updated >= -90m)`);
   // ... to the minute before; and with a clock behind the one of the browser that read them last
@@ -344,6 +345,16 @@ test("the issues that lists link to in Apache's Jira are asked for at once, with
   assert.equal(
     jql(['HDDS-15638', 'HDDS-7', 'HDDS-15639'], '2026-12-19T11:30:00Z'),
     'key in (HDDS-15945) OR parent in (HDDS-15945) OR ((key in (HDDS-15638) OR parent in (HDDS-15638)) AND updated >= -90m)'
+  );
+  // An issue that was read without its subtasks is read again, all of it: from before they were read, or when Jira
+  // didn't tell of one of them. What didn't change since isn't told otherwise
+  const one = 'key in (HDDS-15638) OR parent in (HDDS-15638) OR ((key in (HDDS-15945) OR parent in (HDDS-15945)) AND updated >= -90m)';
+  const before = {key: 'HDDS-15638', title: '', status: 'Open', category: 'new'};
+  assert.equal(search([before, known('HDDS-15945')], '2026-12-19T11:30:00Z'), one);
+  assert.equal(search([known('HDDS-15638', ['HDDS-15640', 'HDDS-15641']), known('HDDS-15640'), known('HDDS-15945')], '2026-12-19T11:30:00Z'), one);
+  assert.equal(
+    search([known('HDDS-15638', ['HDDS-15640', 'HDDS-15641']), known('HDDS-15640'), known('HDDS-15641'), known('HDDS-15945')], '2026-12-19T11:30:00Z'),
+    `(${both} AND updated >= -90m)`
   );
 
   const status = (name: string, key: string) => ({name, statusCategory: {key}});
@@ -366,8 +377,9 @@ test("the issues that lists link to in Apache's Jira are asked for at once, with
     }),
     [
       {key: 'HDDS-15945', title: 'Support S3 Object Lock', status: 'Patch Available', category: 'indeterminate', subtasks: ['HDDS-15947', 'HDDS-15946']},
-      {key: 'HDDS-15638', title: 'Conditional DeleteObjects', status: 'Resolved', category: 'done', resolution: 'Fixed'},
-      {key: 'HDDS-15946', title: 'Legal hold', status: 'Open', category: 'new', parent: 'HDDS-15945'}
+      // Without subtasks: that was read too
+      {key: 'HDDS-15638', title: 'Conditional DeleteObjects', status: 'Resolved', category: 'done', resolution: 'Fixed', subtasks: []},
+      {key: 'HDDS-15946', title: 'Legal hold', status: 'Open', category: 'new', parent: 'HDDS-15945', subtasks: []}
     ]
   );
   assert.deepEqual(readJira({}), []);

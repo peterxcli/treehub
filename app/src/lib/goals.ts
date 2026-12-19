@@ -60,7 +60,7 @@ export interface JiraIssue {
   resolution?: string;
   /** The issue it is a subtask of */
   parent?: string;
-  /** Its subtasks, in the order Jira has them in */
+  /** Its subtasks, in the order Jira has them in: there once they were read with it, though it may have none */
   subtasks?: string[];
 }
 
@@ -426,9 +426,15 @@ const JIRA_LAG_MS = 60 * 60 * 1000;
  * @param keys of the issues the lists link to: not none
  */
 export function jiraSearch(keys: string[], {issues, issuesCheckedAt}: Goals, time: number): string {
-  const known = new Set(issues.map(({key}) => key));
-  const fresh = keys.filter((key) => !known.has(key));
-  const read = keys.filter((key) => known.has(key));
+  const known = new Map(issues.map((issue) => [issue.key, issue]));
+  // The goals lack an issue until they have it with its subtasks: one that was read before those were, or without
+  // them, is read again, as what didn't change since isn't otherwise
+  const isWhole = (key: string) => {
+    const issue = known.get(key);
+    return !!issue && !!issue.subtasks && issue.subtasks.every((each) => known.has(each));
+  };
+  const fresh = keys.filter((key) => !isWhole(key));
+  const read = keys.filter(isWhole);
   // In minutes before now, which Jira takes the same whatever its time zone. Issues that were read have a time
   const minutes = () => Math.max(1, Math.ceil((time - Date.parse(issuesCheckedAt!) + JIRA_LAG_MS) / (60 * 1000)));
   const withSubtasks = (all: string[]) => `key in (${all.join(',')}) OR parent in (${all.join(',')})`;
@@ -462,7 +468,8 @@ export const readJira = (data: JiraData): JiraIssue[] =>
     category: status.statusCategory.key,
     ...(resolution ? {resolution: resolution.name} : {}),
     ...(parent ? {parent: parent.key} : {}),
-    ...(subtasks && subtasks.length ? {subtasks: subtasks.map((each) => each.key)} : {})
+    // Also when it has none: they were read. No more than are kept, with their issue
+    subtasks: (subtasks || []).slice(0, MAX_ISSUES).map((each) => each.key)
   }));
 
 // ---------- What to get done ----------

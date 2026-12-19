@@ -944,7 +944,7 @@ test("the issues that lists link to in Apache's Jira are pulled like the queue, 
   const first = await pulled(both);
   assert.deepEqual([first.told, first.version], [['HDDS-1 Open', 'RATIS-2 Patch Available'], 1]);
   assert.deepEqual(jiraReads, ['/jira/rest/api/2/search key in (HDDS-1,RATIS-2) OR parent in (HDDS-1,RATIS-2) omit']);
-  assert.deepEqual((await hub.getGoals()).issues[0], {key: 'HDDS-1', title: 'Title of HDDS-1', status: 'Open', category: 'new'});
+  assert.deepEqual((await hub.getGoals()).issues[0], {key: 'HDDS-1', title: 'Title of HDDS-1', status: 'Open', category: 'new', subtasks: []});
 
   // The next ones, of any browser, only for what changed since then (and an hour more): nothing, then one of them.
   // A pull with the queue doesn't have the lists: it goes on with the issues there are
@@ -971,7 +971,7 @@ test("the issues that lists link to in Apache's Jira are pulled like the queue, 
   meanwhile.push({
     pattern: /^POST \/api\/goals\/issues/,
     change: () => {
-      issues.states.set('HDDS-1', JSON.stringify({title: 'Theirs', status: 'Closed', category: 'done'}));
+      issues.states.set('HDDS-1', JSON.stringify({title: 'Theirs', status: 'Closed', category: 'done', subtasks: []}));
       issues.version++;
     }
   });
@@ -1007,23 +1007,37 @@ test("the issues that lists link to in Apache's Jira are pulled like the queue, 
   const kept: Goals = await hub.getGoals();
   assert.deepEqual(kept.issues.slice(1, 3), [
     {key: 'HDDS-5', title: 'Title of HDDS-5', status: 'Open', category: 'new', subtasks: ['HDDS-52', 'HDDS-51', 'HDDS-53']},
-    {key: 'HDDS-51', title: 'Title of HDDS-51', status: 'Resolved', category: 'done', resolution: 'Fixed', parent: 'HDDS-5'}
+    {key: 'HDDS-51', title: 'Title of HDDS-51', status: 'Resolved', category: 'done', resolution: 'Fixed', parent: 'HDDS-5', subtasks: []}
   ]);
-  // Then what changed of them, and what came since: a subtask more. Jira is asked for the one it didn't tell of yet
+  // Jira didn't tell of one of its subtasks: the issue is asked for again, all of it, until they are all there.
+  // Meanwhile, what changed of them, and what came since: a subtask more
   answers(subtask('HDDS-52', 'Patch Available'), subtask('HDDS-54'));
   assert.deepEqual((await pulled(withSubtasks)).told, [...sixth.told.slice(0, 3), 'HDDS-52 Patch Available', 'HDDS-54 Open']);
-  assert.match(jiraReads[0], asked(changed('HDDS-1', 'HDDS-5')));
+  assert.match(jiraReads[0], asked(all('HDDS-5'), changed('HDDS-1')));
   // A pull with the queue goes on with all of them, and keeps what is a subtask of one of them
   answers(subtask('HDDS-53'), issue('HDDS-9', 'Open', 'new'));
   const seventh = await pulled();
   assert.deepEqual(seventh.told, [...sixth.told.slice(0, 3), 'HDDS-52 Patch Available', 'HDDS-53 Open', 'HDDS-54 Open']);
-  assert.match(jiraReads[0], asked(changed('HDDS-1', 'HDDS-5', 'HDDS-51', 'HDDS-52', 'HDDS-54')));
+  assert.match(jiraReads[0], asked(all('HDDS-5'), changed('HDDS-1', 'HDDS-51', 'HDDS-52', 'HDDS-54')));
+  // With all its subtasks, only what changed of it is asked for
+  answers();
+  assert.deepEqual((await pulled(withSubtasks)).told, seventh.told);
+  assert.match(jiraReads[0], asked(changed('HDDS-1', 'HDDS-5')));
 
   // The lists link to one of the subtasks themselves, and not to the issue anymore: the others go with it
   answers();
   assert.deepEqual((await pulled(linking('HDDS-1', 'HDDS-5', 'HDDS-53'))).told, seventh.told);
   assert.deepEqual((await pulled(linking('HDDS-1', 'HDDS-53'))).told, ['HDDS-1 Closed', 'HDDS-53 Open']);
   assert.match(jiraReads[1], asked(changed('HDDS-1', 'HDDS-53')));
+
+  // An issue that was read before its subtasks were is asked for again, all of it, once
+  issues.states.set('HDDS-1', JSON.stringify({title: 'Theirs', status: 'Closed', category: 'done'}));
+  answers(issue('HDDS-1', 'Closed', 'done', undefined, {subtasks: ['HDDS-11']}), issue('HDDS-11', 'Open', 'new', undefined, {parent: 'HDDS-1'}));
+  assert.deepEqual((await pulled(linking('HDDS-1', 'HDDS-53'))).told, ['HDDS-1 Closed', 'HDDS-11 Open', 'HDDS-53 Open']);
+  assert.match(jiraReads[0], asked(all('HDDS-1'), changed('HDDS-53')));
+  answers();
+  await pulled(linking('HDDS-1', 'HDDS-53'));
+  assert.match(jiraReads[0], asked(changed('HDDS-1', 'HDDS-53')));
 
   // No such links anymore: the issues go, and Jira isn't asked
   answers();
