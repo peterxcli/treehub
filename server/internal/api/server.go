@@ -147,6 +147,8 @@ func (s *Server) Handler() http.Handler {
 	rt.handle("GET", "/api/goals", s.authed(jsonEndpoint(s.getGoals)))
 	rt.handle("PUT", "/api/goals", s.authed(jsonEndpoint(s.putGoals)))
 	rt.handle("DELETE", "/api/goals", s.authed(jsonEndpoint(s.deleteGoals)))
+	rt.handle("GET", "/api/goals/live", s.authed(jsonEndpoint(s.liveGoals)))
+	rt.handle("PUT", "/api/goals/shares", s.authed(jsonEndpoint(s.putGoalShares)))
 	rt.handle("PUT", "/api/goals/progress", s.authed(jsonEndpoint(s.saveGoalsProgress)))
 	rt.handle("POST", "/api/goals/issues", s.authed(jsonEndpoint(s.saveGoalIssues)))
 

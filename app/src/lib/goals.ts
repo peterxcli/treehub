@@ -1,6 +1,6 @@
 // The user's goals: a plan for a stretch of time, in phases, and how far they are, going by GitHub. Pure functions:
 // what a plan means (its phases, what counts in each), what to ask GitHub and Apache's Jira, and how to read what
-// there is to get done.
+// there is to get done as text.
 import {prKey, type PRRef} from './status.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -8,11 +8,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const SEARCH_LAG_MS = 60 * 60 * 1000;
 
 export interface Phase {
+  /** Names its list, what to get done by then, in the document of the plan (see lib/lists.ts) */
+  id: string;
   title: string;
   /** Its last day, YYYY-MM-DD: the next phase starts the day after */
   end: string;
-  /** What to get done by then: a list, whose items the user ticks (see readItems and writeItems) */
-  text: string;
+  /** Its list as text (see readItems), in a plan from before the lists were a document: what the document starts with */
+  text?: string;
 }
 
 /** Kept by the backend as JSON. */
@@ -56,6 +58,10 @@ export interface JiraIssue {
   category: string;
   /** How it was resolved, like "Fixed" or "Duplicate" */
   resolution?: string;
+  /** The issue it is a subtask of */
+  parent?: string;
+  /** Its subtasks, in the order Jira has them in */
+  subtasks?: string[];
 }
 
 /** What GitHub says of a plan, kept by the backend as JSON. */
@@ -65,6 +71,8 @@ export interface Progress {
   merged: Counted[];
   reviewed: Counted[];
   links: LinkState[];
+  /** What the lists linked to when it was read (signOf): `links` has the states of those that GitHub could tell of */
+  linked?: string;
 }
 
 export interface Goals {
@@ -74,16 +82,29 @@ export interface Goals {
   progress?: Progress;
   /** When the progress was read on GitHub */
   checkedAt?: string;
-  /** The issues in Apache's Jira that the plan links to, as the browsers allowed to read it there pulled them */
+  /** The issues in Apache's Jira that the lists link to, and their subtasks, as the browsers allowed to read it there pulled them */
   issues: JiraIssue[];
   /** Counts the pulls of the issues: one is saved from the version it started from */
   issuesVersion: number;
   /** Until when the issues have what changed in Jira */
   issuesCheckedAt?: string;
+  /** Who the user shares the plan with: their logins on GitHub, in lower case. They read it, and write its lists */
+  sharedWith: string[];
+  /** Whose plans are shared with the user: their logins */
+  others: string[];
 }
 
+/** What the lists of a plan link to: pull requests and issues on GitHub, and issues in Apache's Jira by their keys. */
+export interface Linked {
+  refs: PRRef[];
+  jira: string[];
+}
+
+/** What lists link to, as one text: the same for the same links. */
+export const signOf = ({refs, jira}: Linked): string => [...refs.map(prKey), ...jira].sort().join(' ');
+
 /** Without a plan. */
-export const NO_GOALS: Goals = {version: 0, issues: [], issuesVersion: 0};
+export const NO_GOALS: Goals = {version: 0, issues: [], issuesVersion: 0, sharedWith: [], others: []};
 
 // ---------- Days ----------
 
@@ -135,6 +156,8 @@ const MAX_PHASES = 12;
 const MAX_GOAL = 999;
 const REPO = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}(\/[A-Za-z0-9._-]{1,100})?$/;
 
+const newId = () => crypto.randomUUID().slice(0, 8);
+
 /** A plan to start from: 30 days from today. */
 export const newPlan = (now: number): Plan => ({
   title: '',
@@ -144,13 +167,13 @@ export const newPlan = (now: number): Plan => ({
   repos: [],
   merged: 0,
   reviewed: 0,
-  phases: [{title: '', end: addDays(dayOf(now), 29), text: ''}]
+  phases: [{id: newId(), title: '', end: addDays(dayOf(now), 29)}]
 });
 
 /** A phase to add to a plan: the 30 days after its last one. */
 export const nextPhase = (plan: Plan): Phase => {
   const last = plan.phases[plan.phases.length - 1];
-  return {title: '', end: addDays(last ? last.end : addDays(plan.start, -1), 30), text: ''};
+  return {id: newId(), title: '', end: addDays(last ? last.end : addDays(plan.start, -1), 30)};
 };
 
 /** Reads repositories as the user types them: "owner/name" or "owner", between spaces or commas. */
@@ -173,7 +196,7 @@ export function checkPlan(plan: Plan): string | undefined {
   }
   const odd = plan.repos.find((repo) => !REPO.test(repo));
   if (odd) return `"${odd}" isn't a repository ("owner/name") or an owner on GitHub.`;
-  if (new TextEncoder().encode(JSON.stringify(plan)).length > MAX_PLAN_BYTES) return 'The plan is too long to save. Please shorten its lists.';
+  if (new TextEncoder().encode(JSON.stringify(plan)).length > MAX_PLAN_BYTES) return 'The plan is too long to save. Please shorten its names.';
   return undefined;
 }
 
@@ -215,6 +238,8 @@ export function paceAt(spans: Span[], goal: number, time: number): number {
 export const MAX_COUNTED = 200;
 const MAX_TITLE = 80;
 const MAX_LINKS = 50;
+/** The most issues of Jira that the backend keeps for a plan (maxGoalIssues in server/internal/api/goals.go). */
+export const MAX_ISSUES = 200;
 
 const clip = (title: string | undefined) => {
   const text = (title || '').trim();
@@ -307,17 +332,20 @@ export function readGoalsPages(data: GoalsData, plan: Plan, progress: Progress):
 const LINK = /^https?:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/(?:pull|issues)\/(\d+)(?![\w-])/i;
 
 /** The pull request or issue on GitHub that an address is of, or in. */
-function linked(url: string): PRRef | undefined {
-  const match = LINK.exec(url);
+export function pullOf(url: string | undefined): PRRef | undefined {
+  const match = LINK.exec(url || '');
   return match ? {repo: match[1], number: Number(match[2])} : undefined;
 }
 
-const partsOf = (plan: Plan): Part[] => plan.phases.flatMap((phase) => readItems(phase.text).flatMap((item) => item.parts));
-
-/** The pull requests and issues on GitHub that a plan links to, each once. */
-export function linksOf(plan: Plan): PRRef[] {
+/** The pull requests and issues on GitHub that lists link to, each once. */
+export function linksOf(items: Item[]): PRRef[] {
   const refs = new Map<string, PRRef>();
-  for (const {ref} of partsOf(plan)) if (ref) refs.set(prKey(ref), ref);
+  for (const {parts} of items) {
+    for (const {url} of parts) {
+      const ref = pullOf(url);
+      if (ref) refs.set(prKey(ref), ref);
+    }
+  }
   return [...refs.values()].slice(0, MAX_LINKS);
 }
 
@@ -354,16 +382,41 @@ export function readLinks(refs: PRRef[], data: LinksData | null | undefined): Li
 
 const JIRA_LINK = /^https?:\/\/issues\.apache\.org\/jira\/browse\/([A-Z][A-Z0-9_]*-\d+)(?![\w-])/;
 
-/** The keys of the issues in Apache's Jira that a plan links to, each once. */
-export const jiraOf = (plan: Plan): string[] => [...new Set(partsOf(plan).flatMap((part) => part.jira || []))].slice(0, MAX_LINKS);
+/** The key of the issue in Apache's Jira that an address is of. */
+export const issueOf = (url: string | undefined): string | undefined => (JIRA_LINK.exec(url || '') || [])[1];
+
+/** The address of an issue in Apache's Jira. */
+export const issueUrl = (key: string): string => `https://issues.apache.org/jira/browse/${key}`;
+
+/** The keys of the issues in Apache's Jira that lists link to, each once. */
+export const jiraOf = (items: Item[]): string[] => [
+  ...new Set(items.flatMap(({parts}) => parts.flatMap(({url}) => issueOf(url) || [])))
+];
+
+/** The subtasks of an issue that the goals have, in the order Jira has them in; then those it has since. */
+export function subtasksOf(issues: Map<string, JiraIssue>, key: string): JiraIssue[] {
+  const listed = ((issues.get(key) || {}).subtasks || []).flatMap((each) => issues.get(each) || []);
+  return [...listed, ...[...issues.values()].filter((issue) => issue.parent === key && !listed.includes(issue))];
+}
+
+/**
+ * The keys of the issues to keep for lists: those they link to, and the subtasks of these, as far as known (`issues`,
+ * with what was just read).
+ */
+export function issuesFor(keys: string[], issues: JiraIssue[]): string[] {
+  const linked = new Set(keys);
+  const subtasks = issues.flatMap((issue) => [...(linked.has(issue.key) ? issue.subtasks || [] : []), ...(issue.parent && linked.has(issue.parent) ? [issue.key] : [])]);
+  return [...new Set([...keys, ...subtasks])].slice(0, MAX_ISSUES);
+}
 
 // Jira's clock isn't the browser's: what changed up to this long before the last pull is read again
 const JIRA_LAG_MS = 60 * 60 * 1000;
 
 /**
- * Where Jira tells what a pull of the issues needs, at once: all of the issues that the goals lack, and of the others
- * those that changed since the last pull. Unchecked, Jira leaves out a key it doesn't know, instead of telling of none.
- * @param keys of the issues the plan links to: not none
+ * Where Jira tells what a pull of the issues needs, at once: all of the issues that the goals lack, with their
+ * subtasks, and of the others and their subtasks those that changed since the last pull, or came since. Unchecked,
+ * Jira leaves out a key it doesn't know, instead of telling of none.
+ * @param keys of the issues the lists link to: not none
  */
 export function jiraSearch(keys: string[], {issues, issuesCheckedAt}: Goals, time: number): string {
   const known = new Set(issues.map(({key}) => key));
@@ -371,14 +424,12 @@ export function jiraSearch(keys: string[], {issues, issuesCheckedAt}: Goals, tim
   const read = keys.filter((key) => known.has(key));
   // In minutes before now, which Jira takes the same whatever its time zone. Issues that were read have a time
   const minutes = () => Math.max(1, Math.ceil((time - Date.parse(issuesCheckedAt!) + JIRA_LAG_MS) / (60 * 1000)));
-  const asked = [
-    fresh.length ? `key in (${fresh.join(',')})` : '',
-    read.length ? `(key in (${read.join(',')}) AND updated >= -${minutes()}m)` : ''
-  ];
+  const withSubtasks = (all: string[]) => `key in (${all.join(',')}) OR parent in (${all.join(',')})`;
+  const asked = [fresh.length ? withSubtasks(fresh) : '', read.length ? `((${withSubtasks(read)}) AND updated >= -${minutes()}m)` : ''];
   return `/rest/api/2/search?${new URLSearchParams({
     jql: asked.filter(Boolean).join(' OR '),
-    fields: 'summary,status,resolution',
-    maxResults: String(keys.length),
+    fields: 'summary,status,resolution,parent,subtasks',
+    maxResults: String(MAX_ISSUES),
     validateQuery: 'false'
   })}`;
 }
@@ -386,44 +437,51 @@ export function jiraSearch(keys: string[], {issues, issuesCheckedAt}: Goals, tim
 export interface JiraData {
   issues?: Array<{
     key: string;
-    fields: {summary?: string; status: {name: string; statusCategory: {key: string}}; resolution?: {name: string} | null};
+    fields: {
+      summary?: string;
+      status: {name: string; statusCategory: {key: string}};
+      resolution?: {name: string} | null;
+      parent?: {key: string} | null;
+      subtasks?: Array<{key: string}> | null;
+    };
   }>;
 }
 
 export const readJira = (data: JiraData): JiraIssue[] =>
-  (data.issues || []).map(({key, fields: {summary, status, resolution}}) => ({
+  (data.issues || []).map(({key, fields: {summary, status, resolution, parent, subtasks}}) => ({
     key,
     title: clip(summary),
     status: status.name,
     category: status.statusCategory.key,
-    ...(resolution ? {resolution: resolution.name} : {})
+    ...(resolution ? {resolution: resolution.name} : {}),
+    ...(parent ? {parent: parent.key} : {}),
+    ...(subtasks && subtasks.length ? {subtasks: subtasks.map((each) => each.key)} : {})
   }));
 
 // ---------- What to get done ----------
 
-/**
- * A piece of a line: text, or a link, which is a pull request or issue on GitHub when it has a `ref`, and an issue
- * in Apache's Jira when it has its key (`jira`).
- */
+/** A piece of a line: text, or a link when it has an address (see pullOf and issueOf for what it may be to). */
 export interface Part {
   text: string;
   url?: string;
-  ref?: PRRef;
-  jira?: string;
 }
 
 /**
- * A line of what to get done in a phase. In the text, one that starts with "-", "*" or a number is an item of the
- * list, done when it goes on with "[x]", and under the item before when it is indented further. Any other line is a
- * remark. The user writes the lines as they show (lib/items.ts): the text is how they are kept.
+ * A line of what to get done in a phase: an item of the list, or a remark. The user writes the lines as they show
+ * (lib/items.ts), in a document (lib/lists.ts). As text, which is how they are copied and put in, a line that starts
+ * with "-", "*" or a number is an item, done when it goes on with "[x]", and under the item before when it is indented
+ * further. Any other line is a remark.
  */
 export interface Item {
-  /** Which line of the text it is, from 0 */
-  line: number;
   depth: number;
   /** Undefined for a remark */
   done?: boolean;
   parts: Part[];
+  /**
+   * The subtasks that were put under the item already, of the issue in Jira that it links to: their keys, between
+   * spaces. One that the user took away doesn't come back (see withSubtasks in lib/items.ts).
+   */
+  subs?: string;
 }
 
 const BULLET = /^(\s*)([-*+]|\d+[.)])\s+(?:\[([ xX])\]\s+)?(.*)$/;
@@ -437,7 +495,7 @@ const LINKS = /\[((?:[^[\]]|\[[^[\]]*\])*)\]\(\s*<?(https?:\/\/[^\s)>]+)>?\s*\)|
 
 /** How to show a link without a text of its own: "owner/name#12", the key of a Jira issue, or the address without "https://". */
 export function labelOf(url: string): string {
-  const ref = linked(url);
+  const ref = pullOf(url);
   if (ref) return `${ref.repo}#${ref.number}`;
   const issue = /\/browse\/([A-Z][A-Z0-9_]*-\d+)\/?$/.exec(url);
   return issue ? issue[1] : url.replace(/^https?:\/\//, '').replace(/\/$/, '');
@@ -453,14 +511,7 @@ export function readParts(text: string): Part[] {
     const end = match.index + (match[2] ? match[0].length : url.length);
     if (match.index > last) parts.push({text: show(hidden.slice(last, match.index))});
     const label = show(match[1] || '').trim();
-    const ref = linked(url);
-    const issue = JIRA_LINK.exec(url);
-    parts.push({
-      text: !label || /^https?:\/\//.test(label) ? labelOf(url) : label,
-      url,
-      ...(ref ? {ref} : {}),
-      ...(issue ? {jira: issue[1]} : {})
-    });
+    parts.push({text: !label || /^https?:\/\//.test(label) ? labelOf(url) : label, url});
     last = end;
   }
   if (last < hidden.length) parts.push({text: show(hidden.slice(last))});
@@ -471,19 +522,19 @@ export function readItems(text: string): Item[] {
   const items: Item[] = [];
   // How far the items above are indented, the outermost first
   const indents: number[] = [];
-  text.split('\n').forEach((raw, line) => {
-    if (!raw.trim()) return;
+  for (const raw of text.split('\n')) {
+    if (!raw.trim()) continue;
     const bullet = BULLET.exec(raw);
     if (!bullet) {
       indents.length = 0;
-      items.push({line, depth: 0, parts: readParts(raw.trim())});
-      return;
+      items.push({depth: 0, parts: readParts(raw.trim())});
+      continue;
     }
     const indent = bullet[1].replace(/\t/g, '    ').length;
     while (indents.length && indent < indents[indents.length - 1]) indents.pop();
     if (!indents.length || indent > indents[indents.length - 1]) indents.push(indent);
-    items.push({line, depth: indents.length - 1, done: !!bullet[3] && bullet[3] !== ' ', parts: readParts(bullet[4])});
-  });
+    items.push({depth: indents.length - 1, done: !!bullet[3] && bullet[3] !== ' ', parts: readParts(bullet[4])});
+  }
   return items;
 }
 
@@ -501,21 +552,12 @@ export const writeParts = (parts: Part[]): string =>
  * The text that readItems reads lines from, each with what it is under and whether it is done. A line without text
  * is left out. A remark that starts like an item ("- ", "1. ") is kept from being one.
  */
-export function writeItems(items: Array<Omit<Item, 'line'>>): string {
+export function writeItems(items: Item[]): string {
   const lines: string[] = [];
   for (const {depth, done, parts} of items) {
     const text = writeParts(parts).trim();
     if (!text) continue;
     lines.push(done === undefined ? text.replace(/^(?=[-*+]\s)|^(\d+)(?=[.)]\s)/, '$1\\') : `${'  '.repeat(depth)}- [${done ? 'x' : ' '}] ${text}`);
   }
-  return lines.join('\n');
-}
-
-/** The text with the item of a line ticked, or not. */
-export function tickItem(text: string, line: number, done: boolean): string {
-  const lines = text.split('\n');
-  const bullet = BULLET.exec(lines[line] || '');
-  if (!bullet) return text;
-  lines[line] = `${bullet[1]}${bullet[2]} [${done ? 'x' : ' '}] ${bullet[4]}`;
   return lines.join('\n');
 }

@@ -64,13 +64,16 @@ func (q *Queries) DeleteBookmark(ctx context.Context, arg DeleteBookmarkParams) 
 	return err
 }
 
-const deleteGoals = `-- name: DeleteGoals :exec
-DELETE FROM goals WHERE login = ?
+const deleteGoals = `-- name: DeleteGoals :one
+DELETE FROM goals WHERE login = ? RETURNING doc
 `
 
-func (q *Queries) DeleteGoals(ctx context.Context, login string) error {
-	_, err := q.db.ExecContext(ctx, deleteGoals, login)
-	return err
+// The name of the lists that went with the plan. No row without a plan.
+func (q *Queries) DeleteGoals(ctx context.Context, login string) (string, error) {
+	row := q.db.QueryRowContext(ctx, deleteGoals, login)
+	var doc string
+	err := row.Scan(&doc)
+	return doc, err
 }
 
 const deleteHistoryItem = `-- name: DeleteHistoryItem :exec
@@ -189,7 +192,7 @@ func (q *Queries) GetBookmark(ctx context.Context, arg GetBookmarkParams) (Bookm
 
 const getGoals = `-- name: GetGoals :one
 
-SELECT login, "plan", version, progress, checked_at, issues_version, issues_checked_at FROM goals WHERE login = ?
+SELECT login, "plan", version, progress, checked_at, issues_version, issues_checked_at, doc FROM goals WHERE login = ?
 `
 
 // ---------- goals ----------
@@ -205,6 +208,7 @@ func (q *Queries) GetGoals(ctx context.Context, login string) (Goal, error) {
 		&i.CheckedAt,
 		&i.IssuesVersion,
 		&i.IssuesCheckedAt,
+		&i.Doc,
 	)
 	return i, err
 }
@@ -236,6 +240,35 @@ func (q *Queries) GetQueueItem(ctx context.Context, arg GetQueueItemParams) (Que
 		&i.FinishedHeadOid,
 		&i.State,
 		&i.Version,
+	)
+	return i, err
+}
+
+const getSharedGoals = `-- name: GetSharedGoals :one
+SELECT login, "plan", version, progress, checked_at, issues_version, issues_checked_at, doc FROM goals
+WHERE lower(goals.login) = lower(?1)
+  AND EXISTS (SELECT 1 FROM goal_shares WHERE goal_shares.login = goals.login AND goal_shares.guest = ?2)
+`
+
+type GetSharedGoalsParams struct {
+	Of    string
+	Guest string
+}
+
+// The plan of a user, if they share it with a guest: see migrations/0009_goal_docs.sql. GitHub takes logins the
+// same in any case.
+func (q *Queries) GetSharedGoals(ctx context.Context, arg GetSharedGoalsParams) (Goal, error) {
+	row := q.db.QueryRowContext(ctx, getSharedGoals, arg.Of, arg.Guest)
+	var i Goal
+	err := row.Scan(
+		&i.Login,
+		&i.Plan,
+		&i.Version,
+		&i.Progress,
+		&i.CheckedAt,
+		&i.IssuesVersion,
+		&i.IssuesCheckedAt,
+		&i.Doc,
 	)
 	return i, err
 }
@@ -333,9 +366,9 @@ func (q *Queries) InsertBookmark(ctx context.Context, arg InsertBookmarkParams) 
 }
 
 const insertGoals = `-- name: InsertGoals :one
-INSERT INTO goals (login, plan) VALUES (?, ?)
+INSERT INTO goals (login, plan, doc) VALUES (?, ?, lower(hex(randomblob(16))))
 ON CONFLICT (login) DO NOTHING
-RETURNING login, "plan", version, progress, checked_at, issues_version, issues_checked_at
+RETURNING login, "plan", version, progress, checked_at, issues_version, issues_checked_at, doc
 `
 
 type InsertGoalsParams struct {
@@ -343,7 +376,7 @@ type InsertGoalsParams struct {
 	Plan  string
 }
 
-// The first plan. No row when the user has one already.
+// The first plan, with a new name for its lists. No row when the user has one already.
 func (q *Queries) InsertGoals(ctx context.Context, arg InsertGoalsParams) (Goal, error) {
 	row := q.db.QueryRowContext(ctx, insertGoals, arg.Login, arg.Plan)
 	var i Goal
@@ -355,6 +388,7 @@ func (q *Queries) InsertGoals(ctx context.Context, arg InsertGoalsParams) (Goal,
 		&i.CheckedAt,
 		&i.IssuesVersion,
 		&i.IssuesCheckedAt,
+		&i.Doc,
 	)
 	return i, err
 }
@@ -573,6 +607,42 @@ func (q *Queries) ListGoalIssues(ctx context.Context, login string) ([]ListGoalI
 	for rows.Next() {
 		var i ListGoalIssuesRow
 		if err := rows.Scan(&i.Key, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGoalSharing = `-- name: ListGoalSharing :many
+SELECT login, guest FROM goal_shares
+WHERE login = ?1 OR guest = ?2
+ORDER BY guest, login COLLATE NOCASE
+`
+
+type ListGoalSharingParams struct {
+	Login string
+	Guest string
+}
+
+// Who a user shares their plan with (the rows of their login), and whose plans are shared with them (the rows they
+// are the guest of: `guest` is their login in lower case). Each in the order of the names.
+func (q *Queries) ListGoalSharing(ctx context.Context, arg ListGoalSharingParams) ([]GoalShare, error) {
+	rows, err := q.db.QueryContext(ctx, listGoalSharing, arg.Login, arg.Guest)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GoalShare{}
+	for rows.Next() {
+		var i GoalShare
+		if err := rows.Scan(&i.Login, &i.Guest); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -945,7 +1015,7 @@ func (q *Queries) SetBookmarkNote(ctx context.Context, arg SetBookmarkNoteParams
 const setGoalsPlan = `-- name: SetGoalsPlan :one
 UPDATE goals SET plan = ?, version = version + 1
 WHERE login = ? AND version = ?
-RETURNING login, "plan", version, progress, checked_at, issues_version, issues_checked_at
+RETURNING login, "plan", version, progress, checked_at, issues_version, issues_checked_at, doc
 `
 
 type SetGoalsPlanParams struct {
@@ -966,6 +1036,7 @@ func (q *Queries) SetGoalsPlan(ctx context.Context, arg SetGoalsPlanParams) (Goa
 		&i.CheckedAt,
 		&i.IssuesVersion,
 		&i.IssuesCheckedAt,
+		&i.Doc,
 	)
 	return i, err
 }

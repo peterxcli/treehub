@@ -342,6 +342,10 @@ func (s *Server) refreshSession(r *http.Request) (any, error) {
 // and history. Its sessions fail from now on (the user is gone), and a later
 // sign-in starts a new, empty account with a fresh token version.
 func (s *Server) deleteMe(r *http.Request) (any, error) {
+	// The plan first, as deleteGoals does: the room of its lists is told
+	if _, err := s.deleteGoals(r); err != nil {
+		return nil, err
+	}
 	if err := s.Q.DeleteUser(r.Context(), userFrom(r.Context()).GithubID); err != nil {
 		return nil, err
 	}

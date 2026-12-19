@@ -1,31 +1,35 @@
 <script setup lang="ts">
-import {computed, onBeforeUnmount, onMounted, ref} from 'vue';
+import {computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch} from 'vue';
+import * as Y from 'yjs';
 import {STALE_MS} from '../../config.ts';
 import {
   countByPhase,
   dayAt,
   jiraOf,
+  linksOf,
   newPlan,
-  NO_GOALS,
   phaseAt,
   progressOf,
-  readItems,
+  signOf,
   spansOf,
-  tickItem,
+  subtasksOf,
   type Counted,
   type Goals,
-  type JiraIssue,
-  type LinkState,
-  type Part,
+  type Linked,
   type Plan
 } from '../../lib/goals.ts';
+import {lengthOf, withSubtasks} from '../../lib/items.ts';
 import {JIRA_ACCESS} from '../../lib/jira.ts';
+import {readText, startWith, writeText} from '../../lib/lists.ts';
 import {prKey, type PRRef} from '../../lib/status.ts';
+import type {Known} from '../chips.ts';
 import {fullTime, shortDay, timeAgo} from '../format.ts';
 import type {OcticonName} from '../icons.ts';
-import {busy, clock, request} from '../store.ts';
+import {Live} from '../live.ts';
+import {busy, clock, request, state} from '../store.ts';
 import GoalChart from './GoalChart.vue';
 import GoalsForm from './GoalsForm.vue';
+import ItemsEditor from './ItemsEditor.vue';
 import Octicon from './Octicon.vue';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -33,54 +37,53 @@ const KINDS = [
   {key: 'merged', label: 'Merged pull requests', name: 'merged', icon: 'git-merge', verb: 'Merged'},
   {key: 'reviewed', label: 'Reviewed pull requests', name: 'reviewed', icon: 'code-review', verb: 'Reviewed'}
 ] as const;
-interface Chip {
-  label: string;
-  tone: string;
-  icon: OcticonName;
-}
-// How a linked pull request shows, as on GitHub
-const PULL_STATES: Record<LinkState['state'], Chip> = {
-  open: {label: 'Open', tone: 'tone-success', icon: 'git-pull-request'},
-  draft: {label: 'Draft', tone: '', icon: 'git-pull-request-draft'},
-  merged: {label: 'Merged', tone: 'tone-done', icon: 'git-merge'},
-  closed: {label: 'Closed', tone: 'tone-danger', icon: 'git-pull-request-closed'}
-};
-// ... and an issue, which is open or closed
-const ISSUE_STATES: Partial<typeof PULL_STATES> = {
-  open: {label: 'Open', tone: 'tone-success', icon: 'issue-opened'},
-  closed: {label: 'Closed', tone: 'tone-done', icon: 'check-circle'}
-};
-// ... and an issue in Apache's Jira, by what Jira takes its status for: to do, under way or done
-const JIRA_STATES: Record<string, Omit<Chip, 'label'>> = {
-  new: {tone: 'tone-success', icon: 'issue-opened'},
-  indeterminate: {tone: 'tone-accent', icon: 'dot-fill'},
-  done: {tone: 'tone-done', icon: 'check-circle'}
-};
+// The colors of the other editors, as in ItemsEditor.vue
+const COLORS = ['#bf3989', '#1a7f37', '#bc4c00', '#8250df', '#1b7c83', '#9a6700', '#cf222e', '#6639ba'];
+// What the lists link to is read once the user stopped writing for this long
+const LINKED_MS = 2000;
 
-const goals = ref<Goals | null>(null);
+// The user's own goals, with whose plans are shared with them
+const own = ref<Goals | null>(null);
+// Whose plan shows, when it isn't the user's own, and their goals
+const of = ref<string>();
+const theirs = ref<Goals | null>(null);
+const goals = computed(() => (of.value ? theirs.value : own.value));
 // Whether this browser may read Apache's Jira: the user allows it here, once
 const jiraAllowed = ref(true);
 // The plan being written, if any: a new one, or the user's
 const draft = ref<Plan | null>(null);
-// Ticks that aren't saved yet, and whether they are being saved
-let unsaved = false;
-let saving = false;
+// Who the plan is being shared with, as the user writes them
+const sharing = ref<string | null>(null);
+// The lists of the plan that shows, with the others who have them open
+const live = shallowRef<Live>();
 
-/** Shows what the server has, except the plan while the user's ticks are on their way there. */
-function show(latest: Goals) {
-  const ticking = (unsaved || saving) && goals.value;
-  goals.value = ticking ? {...latest, plan: ticking.plan, version: ticking.version} : latest;
-}
+/** A plan from before its lists were a document has phases without a name for theirs: the same in every browser. */
+const named = (plan: Plan): Plan => ({...plan, phases: plan.phases.map((phase, index) => ({...phase, id: phase.id || `p${index + 1}`}))});
 
 async function load() {
   const latest = await request<Goals>('goals', {type: 'treehub:getGoals'});
-  if (latest) goals.value = latest;
+  if (latest) own.value = latest;
+  if (!of.value) return;
+  // Not shared with the user anymore: back to their own
+  const shared = latest && latest.others.includes(of.value) && (await request<Goals>('goals', {type: 'treehub:getGoals', of: of.value}));
+  if (shared) theirs.value = shared;
+  else show();
 }
 
-/** Reads GitHub again, unless it was read more recently than `ifOlderThanMs`. */
+/** Shows the user's own goals, or those of another who shares their plan. */
+function show(login?: string) {
+  of.value = login;
+  theirs.value = null;
+  draft.value = null;
+  sharing.value = null;
+  if (login) void load();
+}
+
+/** Reads GitHub again, unless it was read more recently than `ifOlderThanMs`. Of the user's own plan: theirs to read. */
 async function refresh(ifOlderThanMs?: number) {
-  const latest = await request<Goals>('refreshGoals', {type: 'treehub:refreshGoals', ifOlderThanMs});
-  if (latest) show(latest);
+  if (of.value) return load();
+  const latest = await request<Goals>('refreshGoals', {type: 'treehub:refreshGoals', ifOlderThanMs, linked: linked.value});
+  if (latest) own.value = latest;
 }
 
 const onVisibilityChange = () => {
@@ -93,7 +96,10 @@ onMounted(async () => {
   await load();
   await refresh(STALE_MS);
 });
-onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibilityChange));
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisibilityChange);
+  if (live.value) live.value.close();
+});
 
 /** Asks the user, by the browser, to let TreeHub read Apache's Jira. */
 async function allowJira() {
@@ -102,48 +108,129 @@ async function allowJira() {
 }
 
 function saved(latest: Goals) {
+  const before = plan.value;
   draft.value = null;
-  goals.value = latest;
-  // Other days, repositories or links: GitHub has to tell
+  own.value = latest;
+  // The list of a phase that is gone has nothing to say anymore
+  const doc = live.value && live.value.doc.value;
+  const kept = new Set(named(latest.plan!).phases.map(({id}) => id));
+  for (const {id} of before && doc ? before.phases : []) {
+    if (!kept.has(id)) doc!.getText(id).delete(0, doc!.getText(id).length);
+  }
+  // Other days or repositories: GitHub has to tell
   void refresh();
 }
 
 function deleted() {
   draft.value = null;
-  goals.value = NO_GOALS;
+  void load();
 }
 
-/** Ticks an item at once, and saves the plan with all the ticks made until then. */
-function tick(phase: number, line: number, done: boolean) {
-  const {plan} = goals.value!;
-  const phases = plan!.phases.map((each, index) => (index === phase ? {...each, text: tickItem(each.text, line, done)} : each));
-  goals.value = {...goals.value!, plan: {...plan!, phases}};
-  unsaved = true;
-  if (!saving) void saveTicks();
+async function share() {
+  const guests = [...new Set(sharing.value!.split(/[\s,]+/).map((login) => login.replace(/^@/, '').toLowerCase()).filter(Boolean))];
+  const latest = await request<Goals>('shareGoals', {type: 'treehub:shareGoals', guests});
+  if (!latest) return;
+  own.value = latest;
+  sharing.value = null;
 }
 
-async function saveTicks() {
-  saving = true;
-  while (unsaved) {
-    unsaved = false;
-    const {plan, version} = goals.value!;
-    const latest = await request<Goals>('saveGoals', {type: 'treehub:saveGoals', plan: plan!, version});
-    if (!latest) {
-      // Refused, e.g. changed in another browser meanwhile: as it is there
-      unsaved = false;
-      saving = false;
-      await load();
-      return;
-    }
-    // The plan there is the one sent; what GitHub said is at least as recent here
-    goals.value = {...goals.value!, version: latest.version};
-  }
-  saving = false;
-}
-
-const plan = computed(() => (goals.value && goals.value.plan) || undefined);
-const spans = computed(() => (plan.value ? spansOf(plan.value) : []));
+const plan = computed(() => (goals.value && goals.value.plan ? named(goals.value.plan) : undefined));
 const progress = computed(() => (goals.value ? progressOf(goals.value) : undefined));
+
+// ---------- The lists ----------
+
+/** Opens the lists of the plan that shows, and closes those of the one before. */
+function open() {
+  if (live.value) live.value.close();
+  live.value = plan.value
+    ? new Live(of.value, {
+        changed: () => void load(),
+        // Deleted, maybe for another plan; or not shared with the user anymore
+        gone: async () => {
+          live.value!.close();
+          live.value = undefined;
+          await load();
+          // Unless another plan shows by now, with its lists
+          await nextTick();
+          if (!live.value) open();
+        }
+      })
+    : undefined;
+}
+watch(() => `${of.value || ''} ${!!plan.value}`, open);
+
+const doc = computed(() => (live.value ? live.value.doc.value : undefined));
+
+/** Whether the lists are read, and the room isn't there: what the user writes waits. */
+const isAway = computed(() => !!doc.value && !live.value!.here.value);
+
+/** The rows of the list of each phase, as they are now. */
+const lists = computed(() => {
+  if (!doc.value || !plan.value) return undefined;
+  void live.value!.changes.value;
+  return plan.value.phases.map(({id}) => readText(doc.value!.getText(id)));
+});
+
+/** What the lists link to: GitHub and Jira are asked about it. */
+const linked = computed<Linked | undefined>(() => {
+  if (!lists.value) return undefined;
+  const all = lists.value.flat();
+  return {refs: linksOf(all), jira: jiraOf(all)};
+});
+
+// The lists link to something else than GitHub was last asked about: time to ask, for the user's own plan
+let asking: ReturnType<typeof setTimeout> | undefined;
+watch(
+  () => !of.value && linked.value && progress.value && signOf(linked.value) !== progress.value.linked && signOf(linked.value),
+  (changed) => {
+    clearTimeout(asking);
+    if (changed) asking = setTimeout(() => void refresh(), LINKED_MS);
+  }
+);
+
+/**
+ * Starts the document with the lists of a plan from before they were one, then takes them out of the plan. Every
+ * browser makes the same of them: two that do it at once write them once.
+ */
+let starting = false;
+watch([doc, own], async () => {
+  const before = !of.value && own.value && own.value.plan;
+  if (!before || !doc.value || starting || !before.phases.some(({id, text}) => !id || text !== undefined)) return;
+  starting = true;
+  const {phases} = named(before);
+  Y.applyUpdate(doc.value, startWith(phases.map(({id, text}) => ({id, text: text || ''}))));
+  await live.value!.kept();
+  const latest = await request<Goals>('saveGoals', {
+    type: 'treehub:saveGoals',
+    plan: {...before, phases: phases.map(({id, title, end}) => ({id, title, end}))},
+    version: own.value!.version
+  });
+  starting = false;
+  // Refused: another browser changed the plan meanwhile, maybe to the same
+  if (latest) own.value = latest;
+  else void load();
+});
+
+const others = computed(() => (live.value ? live.value.peers.value : []));
+const me = computed(() => state.auth && state.auth.account.login);
+
+/**
+ * Puts the subtasks of the issues that the lists link to under their items (see withSubtasks). One of the browsers
+ * that have the lists open does: the one that came first.
+ */
+watch([lists, () => goals.value && goals.value.issues, others], () => {
+  const mine = live.value && live.value.me.value;
+  if (!lists.value || !mine || !live.value!.here.value || others.value.some(({id}) => id < mine.id)) return;
+  const open = (key: string) => subtasksOf(jira.value, key).map((issue) => ({key: issue.key, open: issue.category !== 'done'}));
+  doc.value!.transact(() => {
+    lists.value!.forEach((rows, index) => {
+      const next = withSubtasks(rows, open);
+      if (next) writeText(doc.value!.getText(plan.value!.phases[index].id), next);
+    });
+  });
+});
+
+const spans = computed(() => (plan.value ? spansOf(plan.value) : []));
 const current = computed(() => phaseAt(spans.value, clock.value));
 const last = computed(() => spans.value[spans.value.length - 1]);
 const totalDays = computed(() => spans.value.reduce((sum, span) => sum + span.days, 0));
@@ -218,34 +305,15 @@ const tiles = computed(() =>
 );
 
 const links = computed(() => new Map((progress.value ? progress.value.links : []).map((link) => [prKey(link), link])));
-const jiraKeys = computed(() => (plan.value ? jiraOf(plan.value) : []));
+const jiraKeys = computed(() => (linked.value ? linked.value.jira : []));
 const jira = computed(() => new Map((goals.value ? goals.value.issues : []).map((issue) => [issue.key, issue])));
+const known = computed<Known>(() => ({links: links.value, issues: jira.value}));
 
-/** How an issue in Apache's Jira shows: by its status, with how it was resolved when not by fixing it. */
-const jiraChip = ({status, category, resolution}: JiraIssue): Chip => ({
-  label: resolution && resolution !== 'Fixed' ? `${status}: ${resolution}` : status,
-  ...(JIRA_STATES[category] || {tone: '', icon: 'dot-fill'})
-});
-
-/** What GitHub or Jira says of what a link is to: its state, and its title for a link without a text of its own. */
-function told(part: Part): {title?: string; state?: Chip} {
-  const link = part.ref && links.value.get(prKey(part.ref));
-  if (link) {
-    const state = (link.issue && ISSUE_STATES[link.state]) || PULL_STATES[link.state];
-    return {state, title: part.text === `${link.repo}#${link.number}` ? link.title : undefined};
-  }
-  const issue = part.jira && jira.value.get(part.jira);
-  return issue ? {state: jiraChip(issue), title: part.text === issue.key ? issue.title : undefined} : {};
-}
-
-/** The phases, each with its counts and its list, whose links come with what GitHub or Jira says of them. */
+/** The phases, each with its counts. */
 const phases = computed(() =>
   spans.value.map((span, index) => {
-    const items = readItems(plan.value!.phases[index].text).map((item) => ({
-      ...item,
-      parts: item.parts.map((part) => ({...part, ...told(part)}))
-    }));
-    const todo = items.filter((item) => item.done !== undefined);
+    // What there is to tick: not a row without text
+    const todo = (lists.value ? lists.value[index] : []).filter((row) => row.done !== undefined && lengthOf(row));
     // How far the phase is with each goal, as far as GitHub told, and with its list
     const meters: Array<{label: string; count?: number; of: number}> = tiles.value
       .filter((tile) => tile.goal)
@@ -253,7 +321,7 @@ const phases = computed(() =>
     if (todo.length) meters.push({label: 'Done', count: todo.filter((item) => item.done).length, of: todo.length});
     return {
       ...span,
-      items,
+      id: plan.value!.phases[index].id,
       meters,
       state: index === current.value ? 'now' : clock.value >= span.to ? 'past' : 'later',
       length: index === current.value ? `day ${Math.floor((clock.value - span.from) / DAY_MS) + 1} of ${span.days}` : plural(span.days, 'day')
@@ -266,8 +334,17 @@ const pullUrl = ({repo, number}: PRRef) => `https://github.com/${repo}/pull/${nu
 </script>
 
 <template>
-  <section v-if="goals" class="page">
-    <template v-if="draft">
+  <section v-if="own" class="page">
+    <nav v-if="own.others.length" class="goal-plans" aria-label="Plans">
+      <button type="button" class="btn btn-sm" :aria-current="!of ? 'page' : undefined" @click="show()">Yours</button>
+      <button v-for="login in own.others" :key="login" type="button" class="btn btn-sm" :aria-current="of === login ? 'page' : undefined" @click="show(login)">
+        <Octicon name="person" :size="12" /> {{ login }}
+      </button>
+    </nav>
+
+    <p v-if="!goals" class="muted">Reading the plan of {{ of }}…</p>
+
+    <template v-else-if="draft">
       <div class="page-head">
         <div>
           <h1>{{ plan ? 'Edit your goals' : 'Set your goals' }}</h1>
@@ -285,7 +362,7 @@ const pullUrl = ({repo, number}: PRRef) => `https://github.com/${repo}/pull/${nu
         <div>
           <h1>{{ plan.title || 'Goals' }}</h1>
           <p class="muted">
-            {{ when }}. Counting pull requests {{ where }}.
+            <template v-if="of">The plan of {{ of }}, who shares it with you. </template>{{ when }}. Counting pull requests {{ where }}.
             <template v-if="goals.checkedAt && progress">
               Updated
               <time :datetime="goals.checkedAt" :title="fullTime(goals.checkedAt)">{{ timeAgo(goals.checkedAt, clock) }}</time>.
@@ -293,19 +370,49 @@ const pullUrl = ({repo, number}: PRRef) => `https://github.com/${repo}/pull/${nu
           </p>
         </div>
         <div class="history-settings">
-          <button type="button" class="btn" :disabled="busy.refreshGoals" @click="refresh()">
+          <span v-if="others.length" class="goal-here" :title="`Also here: ${others.map(({login}) => login).join(', ')}`">
+            <span v-for="peer in others" :key="peer.id" class="chip" :style="{'--peer': COLORS[peer.slot % COLORS.length]}">
+              <i /> {{ peer.login === me ? 'You, elsewhere' : peer.login }}
+            </span>
+          </span>
+          <button type="button" class="btn" :disabled="busy.refreshGoals || busy.goals" @click="refresh()">
             <Octicon name="sync" :class="{spin: busy.refreshGoals}" />
             {{ busy.refreshGoals ? 'Refreshing…' : 'Refresh' }}
           </button>
-          <button type="button" class="btn" @click="draft = plan"><Octicon name="pencil" /> Edit</button>
+          <template v-if="!of">
+            <button type="button" class="btn" :aria-expanded="sharing !== null" @click="sharing = sharing === null ? goals.sharedWith.join(' ') : null">
+              <Octicon name="person" /> Share{{ goals.sharedWith.length ? ` (${goals.sharedWith.length})` : '' }}
+            </button>
+            <button type="button" class="btn" @click="draft = plan"><Octicon name="pencil" /> Edit</button>
+          </template>
         </div>
       </div>
 
-      <div v-if="!jiraAllowed && jiraKeys.length" class="flash">
+      <form v-if="sharing !== null" class="goal-share" @submit.prevent="share">
+        <label class="goal-field">
+          <span>Share with</span>
+          <input v-model="sharing" type="text" spellcheck="false" placeholder="octocat hubot" />
+          <small class="muted">
+            Their names on GitHub, between spaces. In their TreeHub, they see this plan with your numbers, and write its
+            lists with you. They can't change the plan itself, nor share it.
+          </small>
+        </label>
+        <div class="goal-form-actions">
+          <button type="submit" class="btn btn-primary" :disabled="busy.shareGoals">Save</button>
+          <button type="button" class="btn" @click="sharing = null">Cancel</button>
+        </div>
+      </form>
+
+      <div v-if="isAway" class="flash">
+        <Octicon name="alert" />
+        <span>Not connected to TreeHub. What you write in the lists stays here, and is saved once it is back.</span>
+      </div>
+
+      <div v-if="!of && !jiraAllowed && jiraKeys.length" class="flash">
         <Octicon name="lock" />
         <span>
-          Your plan links to {{ plural(jiraKeys.length, 'issue') }} in Apache's Jira. To show their titles and statuses here, allow TreeHub
-          to read issues.apache.org.
+          Your lists link to {{ plural(jiraKeys.length, 'issue') }} in Apache's Jira. To show their titles and statuses here, with their
+          subtasks, allow TreeHub to read issues.apache.org.
         </span>
         <button type="button" class="btn btn-sm" @click="allowJira">Allow</button>
       </div>
@@ -362,7 +469,7 @@ const pullUrl = ({repo, number}: PRRef) => `https://github.com/${repo}/pull/${nu
         </article>
       </div>
 
-      <article v-for="(phase, index) in phases" :key="phase.from" class="goal-phase" :class="phase.state">
+      <article v-for="phase in phases" :key="phase.id" class="goal-phase" :class="phase.state">
         <header>
           <h2>{{ phase.title }}</h2>
           <span class="muted">{{ day(phase.first) }} – {{ day(phase.last) }} · {{ phase.length }}</span>
@@ -376,36 +483,22 @@ const pullUrl = ({repo, number}: PRRef) => `https://github.com/${repo}/pull/${nu
             <dd class="goal-count">{{ meter.count ?? '–' }} of {{ meter.of }}</dd>
           </template>
         </dl>
-        <ul v-if="phase.items.length" class="goal-items">
-          <li v-for="item in phase.items" :key="item.line" :class="{done: item.done, remark: item.done === undefined}" :style="{marginLeft: `${item.depth * 24}px`}">
-            <input
-              v-if="item.done !== undefined"
-              type="checkbox"
-              :checked="item.done"
-              :aria-label="item.parts.map((part) => part.text).join('')"
-              @change="tick(index, item.line, !item.done)"
-            />
-            <span>
-              <template v-for="(part, at) in item.parts" :key="at">
-                <template v-if="part.url">
-                  <a :href="part.url" target="_blank" rel="noopener">{{ part.text }}</a>
-                  <template v-if="part.state">
-                    <span v-if="part.title" class="muted">{{ ` ${part.title}` }}</span>
-                    <span class="chip" :class="part.state.tone">
-                      <Octicon :name="part.state.icon" :size="12" />
-                      {{ part.state.label }}
-                    </span>
-                  </template>
-                </template>
-                <template v-else>{{ part.text }}</template>
-              </template>
-            </span>
-          </li>
-        </ul>
+        <ItemsEditor
+          v-if="doc"
+          :key="phase.id"
+          :text="doc.getText(phase.id)"
+          :list="phase.id"
+          :label="`What to get done in ${phase.title}`"
+          :known="known"
+          :peers="others"
+          @show="live && live.show($event)"
+          @leave="live && live.leave(phase.id)"
+        />
+        <p v-else class="muted goal-reading">Reading the list…</p>
       </article>
     </template>
 
-    <div v-else class="blankslate">
+    <div v-else-if="!of" class="blankslate">
       <Octicon name="check-circle" :size="32" />
       <h2>No goals yet</h2>
       <p>

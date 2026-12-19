@@ -1,12 +1,13 @@
 // What to get done, written as it shows: what the editor makes of its rows, and the text they are kept as.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readItems, writeItems} from '../app/src/lib/goals.ts';
+import {issueUrl, pullOf, readItems, writeItems} from '../app/src/lib/goals.ts';
 import {
   besideLink,
   box,
   copied,
   cut,
+  hasSubtask,
   insert,
   joinNext,
   lift,
@@ -14,17 +15,21 @@ import {
   linkAll,
   linkAt,
   linkBefore,
+  move,
   readPasted,
   readRows,
+  setSubtask,
   shift,
   spaced,
   split,
   tick,
   tidy,
   typeText,
+  withSubtasks,
   type Edit,
   type Row,
-  type Selected
+  type Selected,
+  type Subtask
 } from '../app/src/lib/items.ts';
 
 const rowsOf = (text: string): Row[] => tidy(readRows(text));
@@ -84,7 +89,7 @@ test('the rows are kept as text that reads back the same', () => {
     '-'
   ]);
   // ... and reads back as a pull request or an issue all the same
-  assert.deepEqual(readItems(text)[2].parts[1].ref, {repo: 'apache/ozone', number: 7});
+  assert.deepEqual(pullOf(readItems(text)[2].parts[1].url), {repo: 'apache/ozone', number: 7});
 
   // A row without text isn't kept, and the rows under it are under the one above
   assert.equal(writeItems([{depth: 0, done: false, parts: [{text: 'a'}]}, {depth: 1, done: false, parts: []}, {depth: 2, done: true, parts: [{text: ' b '}]}]), '- [ ] a\n    - [x] b');
@@ -105,6 +110,19 @@ test('the rows are tidy: an item is at most one further in than the item above',
     {depth: 0, parts: [{text: 'remark'}]},
     {depth: 0, done: false, parts: []}
   ]);
+  // What was put under an item for its links stays told with it, and a remark has nothing under it to tell of
+  assert.deepEqual(
+    tidy([
+      {depth: 1, done: true, parts: [{text: 'a'}], subs: 'HDDS-12 HDDS-11'},
+      {depth: 0, parts: [{text: 'b'}], subs: 'HDDS-12'},
+      {depth: 0, done: false, parts: [], subs: ''}
+    ]),
+    [
+      {depth: 0, done: true, parts: [{text: 'a'}], subs: 'HDDS-12 HDDS-11'},
+      {depth: 0, parts: [{text: 'b'}]},
+      {depth: 0, done: false, parts: []}
+    ]
+  );
   // There is always a row to write in
   assert.deepEqual(tidy([]), [{depth: 0, done: false, parts: []}]);
   assert.deepEqual(rowsOf(''), [{depth: 0, done: false, parts: []}]);
@@ -115,8 +133,11 @@ test('Enter starts a row, and ends the list from an item without text', () => {
   // In the middle: the rest goes down, not done
   assert.deepEqual(made(split(rows, {row: 1, offset: 4})).slice(1, 3), ['  [x] The ', '  [ ] laptop']);
   assert.deepEqual(made(split(rows, {row: 1, offset: 4})).pop(), '2:0');
-  // At the end: an empty item of the same kind, which the items under the row are under now
-  assert.deepEqual(made(split(rows, {row: 2, offset: 12})).slice(2, 5), ['  [ ] The accounts', '  [ ] ', '    [ ] VPN']);
+  // At the end: an empty item of the same kind
+  assert.deepEqual(made(split(rows, {row: 3, offset: 3})).slice(3), ['    [ ] VPN', '    [ ] ', '[ ] Read the design', 'Ask around first', '4:0']);
+  // ... which is the first of the items under the row, when there are: they stay under it
+  assert.deepEqual(made(split(rows, {row: 2, offset: 12})).slice(2, 5), ['  [ ] The accounts', '    [ ] ', '    [ ] VPN']);
+  assert.deepEqual(made(split(rows, {row: 0, offset: 16})).slice(0, 3), ['[ ] Set up the tools', '  [ ] ', '  [x] The laptop']);
   // At the start: the row goes down as it is
   assert.deepEqual(made(split(rows, {row: 1, offset: 0})).slice(1, 3), ['  [ ] ', '  [x] The laptop']);
   // A remark goes on as a remark
@@ -191,7 +212,7 @@ test('what is pasted goes in as rows: a list keeps its shape, and lines are of t
   assert.deepEqual(made(insert(rows, {row: 2, offset: 12}, list)).slice(2, 7), ['  [ ] The accountsone', '    [ ] two', 'and a remark', '[ ] three', '  [ ] VPN']);
   // ... unless it is empty: then it is the first of the list
   const empty = split(rows, {row: 2, offset: 12}).rows;
-  assert.deepEqual(made(insert(empty, {row: 3, offset: 0}, list)).slice(2, 7), ['  [ ] The accounts', '  [x] one', '    [ ] two', 'and a remark', '[ ] three']);
+  assert.deepEqual(made(insert(empty, {row: 3, offset: 0}, list)).slice(2, 7), ['  [ ] The accounts', '    [x] one', '      [ ] two', 'and a remark', '[ ] three']);
   assert.deepEqual(made(insert(rowsOf(''), {row: 0, offset: 0}, list)), ['[x] one', '  [ ] two', 'and a remark', '[ ] three', '3:5']);
 });
 
@@ -290,4 +311,246 @@ test('an address that is typed is a link after a space, and "- " starts an item'
   assert.equal(spaced(remark('a - '), {row: 0, offset: 4}), undefined);
   assert.equal(spaced(remark('1. '), {row: 0, offset: 3}), undefined);
   assert.equal(spaced([{depth: 0, done: false, parts: [{text: '- '}]}], {row: 0, offset: 2}), undefined);
+});
+
+test('rows move up and down with what is under them, past the row before or after that is as far in', () => {
+  const rows = rowsOf(LIST);
+  const [tools, laptop, accounts, vpn, design, remark] = shown(rows);
+  // Down and up again, with what is under it; the caret stays in its text
+  const down = move(rows, at(0, 3), 1);
+  assert.deepEqual(made(down), [design, tools, laptop, accounts, vpn, remark, '1:3']);
+  assert.deepEqual(made(move(down.rows, down.selected, -1)), [...shown(rows), '0:3']);
+  assert.deepEqual(made(move(rows, at(4, 2), -1)), [design, tools, laptop, accounts, vpn, remark, '0:2']);
+  // Under an item: among the items under it
+  assert.deepEqual(made(move(rows, at(2, 5), -1)), [tools, accounts, vpn, laptop, design, remark, '1:5']);
+  assert.deepEqual(made(move(rows, at(1, 0), 1)), [tools, accounts, vpn, laptop, design, remark, '3:0']);
+  // ... and not past it, nor out of it
+  for (const [row, by] of [[1, -1], [2, 1], [3, -1], [3, 1]] as Array<[number, 1 | -1]>) {
+    assert.deepEqual(move(rows, at(row, 1), by), {rows, selected: at(row, 1)}, `row ${row} by ${by}`);
+  }
+  // Nor past the first row or the last
+  assert.deepEqual(move(rows, at(0, 0), -1), {rows, selected: at(0, 0)});
+  assert.deepEqual(move(rows, at(5, 0), 1), {rows, selected: at(5, 0)});
+
+  // A remark among items: it passes an item with what is under it, and an item passes it
+  const up = move(rows, at(5, 3), -1);
+  assert.deepEqual(made(up), [tools, laptop, accounts, vpn, remark, design, '4:3']);
+  assert.deepEqual(made(move(up.rows, up.selected, -1)), [remark, tools, laptop, accounts, vpn, design, '0:3']);
+  assert.deepEqual(made(move(rows, at(4, 0), 1)), [tools, laptop, accounts, vpn, remark, design, '5:0']);
+  assert.deepEqual(made(move(up.rows, at(0, 0), 1)), [remark, tools, laptop, accounts, vpn, design, '1:0']);
+  // ... but an item under another doesn't leave it for a remark
+  assert.deepEqual(move(up.rows, at(3, 0), 1).rows, up.rows);
+
+  // Several rows: together, and they stay selected
+  const more = rowsOf('- a\n- b\n  - c\n- d\n- e');
+  const together = move(more, over(0, 1, 1, 0), 1);
+  assert.deepEqual([shown(together.rows), together.selected], [['[ ] d', '[ ] a', '[ ] b', '  [ ] c', '[ ] e'], over(1, 1, 2, 0)]);
+  const back = move(more, over(3, 0, 4, 1), -1);
+  assert.deepEqual([shown(back.rows), back.selected], [['[ ] a', '[ ] d', '[ ] e', '[ ] b', '  [ ] c'], over(1, 0, 2, 1)]);
+  // What is under the last of them goes along, selected or not
+  const under = move(more, over(0, 0, 1, 1), 1);
+  assert.deepEqual(shown(under.rows), ['[ ] d', '[ ] a', '[ ] b', '  [ ] c', '[ ] e']);
+  // All the items under one can't move among themselves
+  assert.deepEqual(move(rows, over(1, 2, 3, 1), -1), {rows, selected: over(1, 2, 3, 1)});
+  assert.deepEqual(move(rows, over(1, 2, 3, 1), 1), {rows, selected: over(1, 2, 3, 1)});
+});
+
+// Issues in Apache's Jira, with their subtasks as Jira has them: in its order, to do or not anymore
+const SUBTASKS: Record<string, Subtask[]> = {
+  'HDDS-1': [
+    {key: 'HDDS-12', open: true},
+    {key: 'HDDS-11', open: false},
+    {key: 'HDDS-13', open: true}
+  ],
+  'HDDS-2': [{key: 'HDDS-21', open: true}]
+};
+const subtasksOf = (key: string): Subtask[] => SUBTASKS[key] || [];
+const jira = (key: string, text = key) => `[${text}](${issueUrl(key)})`;
+/** Rows with their links as the keys of the issues they are to, and what was put under each already. */
+const linked = (rows: Row[]): string[] =>
+  rows.map(({depth, done, parts, subs}) => {
+    const text = parts.map((part) => (part.url ? `<${part.text}>` : part.text)).join('');
+    return `${'  '.repeat(depth)}${done === undefined ? '' : done ? '[x] ' : '[ ] '}${text}${subs === undefined ? '' : ` {${subs}}`}`;
+  });
+
+test('the subtasks of an issue are put under the item that links to it: those to do, in the order of Jira, once', () => {
+  const rows = rowsOf(
+    [
+      `- [x] Ship ${jira('HDDS-1')} first`,
+      '  - A note of mine',
+      '    - with a detail',
+      `- ${jira('RATIS-9')} has none`,
+      `  - ${jira('HDDS-2', 'The design')}`,
+      `A remark about ${jira('HDDS-1')} gets none`
+    ].join('\n')
+  );
+  const put = withSubtasks(rows, subtasksOf)!;
+  // After what is under the item, one further in than it; the one that is resolved isn't put, but was seen
+  assert.deepEqual(linked(put), [
+    '[x] Ship <HDDS-1> first {HDDS-12 HDDS-11 HDDS-13}',
+    '  [ ] A note of mine',
+    '    [ ] with a detail',
+    '  [ ] <HDDS-12>',
+    '  [ ] <HDDS-13>',
+    '[ ] <RATIS-9> has none',
+    '  [ ] <The design> {HDDS-21}',
+    '    [ ] <HDDS-21>',
+    'A remark about <HDDS-1> gets none'
+  ]);
+  assert.deepEqual(put[3], {depth: 1, done: false, parts: [{text: 'HDDS-12', url: issueUrl('HDDS-12')}]});
+  // The rows that were there are as they were
+  assert.deepEqual([put[1], put[2], put[5], put[8]], [rows[1], rows[2], rows[3], rows[5]]);
+  assert.deepEqual(shown(rows).length, 6);
+  // Once: there is nothing more to put
+  assert.equal(withSubtasks(put, subtasksOf), undefined);
+  assert.equal(withSubtasks(rowsOf(LIST), subtasksOf), undefined);
+  assert.equal(withSubtasks(rowsOf(''), subtasksOf), undefined);
+
+  // One that the user took away doesn't come back, nor one that is done now, or to do again
+  const without = cut(put, over(2, 13, 3, 7)).rows;
+  assert.deepEqual(linked(without).slice(0, 4), ['[x] Ship <HDDS-1> first {HDDS-12 HDDS-11 HDDS-13}', '  [ ] A note of mine', '    [ ] with a detail', '  [ ] <HDDS-13>']);
+  assert.equal(withSubtasks(without, subtasksOf), undefined);
+  const turned = (key: string): Subtask[] => subtasksOf(key).map((each) => ({...each, open: !each.open}));
+  assert.equal(withSubtasks(without, turned), undefined);
+
+  // A subtask that comes later is put after the others, as Jira has it, when it is to do
+  const later = (key: string): Subtask[] => (key === 'HDDS-1' ? [{key: 'HDDS-10', open: true}, ...subtasksOf(key), {key: 'HDDS-14', open: false}] : subtasksOf(key));
+  const more = withSubtasks(without, later)!;
+  assert.deepEqual(linked(more).slice(0, 6), [
+    '[x] Ship <HDDS-1> first {HDDS-12 HDDS-11 HDDS-13 HDDS-10 HDDS-14}',
+    '  [ ] A note of mine',
+    '    [ ] with a detail',
+    '  [ ] <HDDS-13>',
+    '  [ ] <HDDS-10>',
+    '[ ] <RATIS-9> has none'
+  ]);
+  assert.equal(withSubtasks(more, later), undefined);
+});
+
+test('a subtask that is under its item already is not put twice', () => {
+  // The user wrote one of them there, with what is under it; another is linked to elsewhere, which doesn't count
+  const rows = rowsOf(
+    [`- ${jira('HDDS-1')}`, `  - [x] Mine: ${jira('HDDS-13', 'the last one')}`, `    - and ${jira('HDDS-11')}`, `- Elsewhere: ${jira('HDDS-12')}`].join('\n')
+  );
+  const put = withSubtasks(rows, subtasksOf)!;
+  assert.deepEqual(linked(put), [
+    '[ ] <HDDS-1> {HDDS-12 HDDS-11 HDDS-13}',
+    '  [x] Mine: <the last one>',
+    '    [ ] and <HDDS-11>',
+    '  [ ] <HDDS-12>',
+    '[ ] Elsewhere: <HDDS-12>'
+  ]);
+  assert.equal(withSubtasks(put, subtasksOf), undefined);
+
+  // An item that links to two issues has the subtasks of both, and one that links twice to an issue has them once
+  const both = withSubtasks(rowsOf(`- ${jira('HDDS-2')} after ${jira('HDDS-1')}, see ${jira('HDDS-2', 'its design')}`), subtasksOf)!;
+  assert.deepEqual(linked(both), [
+    '[ ] <HDDS-2> after <HDDS-1>, see <its design> {HDDS-21 HDDS-12 HDDS-11 HDDS-13}',
+    '  [ ] <HDDS-21>',
+    '  [ ] <HDDS-12>',
+    '  [ ] <HDDS-13>'
+  ]);
+  // Two items that link to the same issue each have them
+  const twice = withSubtasks(rowsOf(`- ${jira('HDDS-2')}\n- ${jira('HDDS-2')} again`), subtasksOf)!;
+  assert.deepEqual(linked(twice), ['[ ] <HDDS-2> {HDDS-21}', '  [ ] <HDDS-21>', '[ ] <HDDS-2> again {HDDS-21}', '  [ ] <HDDS-21>']);
+  // ... unless one is under the other: what is further in is under both
+  const nested = withSubtasks(rowsOf(`- ${jira('HDDS-2')}\n  - ${jira('HDDS-2')} again`), subtasksOf)!;
+  assert.deepEqual(linked(nested), ['[ ] <HDDS-2> {HDDS-21}', '  [ ] <HDDS-2> again {HDDS-21}', '    [ ] <HDDS-21>']);
+  assert.deepEqual([hasSubtask(nested, 0, 'HDDS-21'), hasSubtask(nested, 1, 'HDDS-21')], [true, true]);
+});
+
+test('the user chooses which subtasks are under an item', () => {
+  const rows = withSubtasks(rowsOf(`- ${jira('HDDS-1')}\n  - A note of mine\n- Elsewhere: ${jira('HDDS-12')}\n- ${jira('HDDS-2')}`), subtasksOf)!;
+  assert.deepEqual(linked(rows), [
+    '[ ] <HDDS-1> {HDDS-12 HDDS-11 HDDS-13}',
+    '  [ ] A note of mine',
+    '  [ ] <HDDS-12>',
+    '  [ ] <HDDS-13>',
+    '[ ] Elsewhere: <HDDS-12>',
+    '[ ] <HDDS-2> {HDDS-21}',
+    '  [ ] <HDDS-21>'
+  ]);
+  const under = (all: Row[], row: number) => ['HDDS-11', 'HDDS-12', 'HDDS-13', 'HDDS-21'].filter((key) => hasSubtask(all, row, key));
+  assert.deepEqual([under(rows, 0), under(rows, 4), under(rows, 5), under(rows, 1)], [['HDDS-12', 'HDDS-13'], [], ['HDDS-21'], []]);
+
+  // One more: after what is under the item, with the caret in it
+  const added = setSubtask(rows, 0, 'HDDS-11', true);
+  assert.deepEqual(linked(added.rows).slice(0, 6), [
+    '[ ] <HDDS-1> {HDDS-12 HDDS-11 HDDS-13}',
+    '  [ ] A note of mine',
+    '  [ ] <HDDS-12>',
+    '  [ ] <HDDS-13>',
+    '  [ ] <HDDS-11>',
+    '[ ] Elsewhere: <HDDS-12>'
+  ]);
+  // What the user chose is theirs from then on: one they took away before it was ever put there doesn't come
+  const early = setSubtask(rowsOf(`- ${jira('HDDS-1')}`), 0, 'HDDS-12', false).rows;
+  assert.deepEqual(linked(early), ['[ ] <HDDS-1> {HDDS-12}']);
+  assert.deepEqual(linked(withSubtasks(early, subtasksOf)!), ['[ ] <HDDS-1> {HDDS-12 HDDS-11 HDDS-13}', '  [ ] <HDDS-13>']);
+  assert.deepEqual(added.selected, at(4, 'HDDS-11'.length));
+  assert.deepEqual(under(added.rows, 0), ['HDDS-11', 'HDDS-12', 'HDDS-13']);
+  // ... under the last item too
+  const last = setSubtask(rows, 5, 'HDDS-22', true);
+  assert.deepEqual([linked(last.rows).slice(5), last.selected], [['[ ] <HDDS-2> {HDDS-21 HDDS-22}', '  [ ] <HDDS-21>', '  [ ] <HDDS-22>'], at(7, 7)]);
+
+  // One less: its row goes with what is under it, and the caret is at the end of the item. The same issue elsewhere stays
+  const noted = insert(added.rows, {row: 2, offset: 7}, readPasted('- x\n  - why it waits')).rows;
+  assert.deepEqual(linked(noted).slice(2, 5), ['  [ ] <HDDS-12>x', '    [ ] why it waits', '  [ ] <HDDS-13>']);
+  const removed = setSubtask(noted, 0, 'HDDS-12', false);
+  assert.deepEqual(linked(removed.rows), [
+    '[ ] <HDDS-1> {HDDS-12 HDDS-11 HDDS-13}',
+    '  [ ] A note of mine',
+    '  [ ] <HDDS-13>',
+    '  [ ] <HDDS-11>',
+    '[ ] Elsewhere: <HDDS-12>',
+    '[ ] <HDDS-2> {HDDS-21}',
+    '  [ ] <HDDS-21>'
+  ]);
+  assert.deepEqual(removed.selected, at(0, 'HDDS-1'.length));
+  assert.deepEqual(under(removed.rows, 0), ['HDDS-11', 'HDDS-13']);
+  // ... and it doesn't come back by itself
+  assert.equal(withSubtasks(removed.rows, subtasksOf), undefined);
+  // One that isn't there: nothing goes
+  assert.deepEqual(linked(setSubtask(rows, 5, 'HDDS-22', false).rows), linked(rows).map((row) => row.replace('{HDDS-21}', '{HDDS-21 HDDS-22}')));
+  // The last one of an item
+  assert.deepEqual(linked(setSubtask(rows, 5, 'HDDS-21', false).rows).slice(4), ['[ ] Elsewhere: <HDDS-12>', '[ ] <HDDS-2> {HDDS-21}']);
+});
+
+test('what was put under an item stays told with its link, whatever the user does with the row', () => {
+  const rows = withSubtasks(rowsOf(`- See ${jira('HDDS-2')} first`), subtasksOf)!;
+  assert.deepEqual(linked(rows), ['[ ] See <HDDS-2> first {HDDS-21}', '  [ ] <HDDS-21>']);
+  const offset = (text: string) => 'See HDDS-2 first'.indexOf(text) + text.length;
+  // Enter after the link, at the end of the row, and at its start: the row with the link is told of
+  assert.deepEqual(linked(split(rows, {row: 0, offset: offset('HDDS-2')}).rows), ['[ ] See <HDDS-2> {HDDS-21}', '[ ]  first', '  [ ] <HDDS-21>']);
+  assert.deepEqual(linked(split(rows, {row: 0, offset: offset('first')}).rows), ['[ ] See <HDDS-2> first {HDDS-21}', '  [ ] ', '  [ ] <HDDS-21>']);
+  assert.deepEqual(linked(split(rows, {row: 0, offset: 0}).rows), ['[ ] ', '[ ] See <HDDS-2> first {HDDS-21}', '  [ ] <HDDS-21>']);
+  // ... and before the link: the link goes down, with what was put under it
+  const before = split(rows, {row: 0, offset: offset('See ')}).rows;
+  assert.deepEqual(linked(before), ['[ ] See ', '[ ] <HDDS-2> first {HDDS-21}', '  [ ] <HDDS-21>']);
+  // So the subtask that the user takes away under it then doesn't come back
+  const taken = setSubtask(before, 1, 'HDDS-21', false).rows;
+  assert.deepEqual(linked(taken), ['[ ] See ', '[ ] <HDDS-2> first {HDDS-21}']);
+  assert.equal(withSubtasks(taken, subtasksOf), undefined);
+  // Between two links: both rows are told of
+  const two = withSubtasks(rowsOf(`- ${jira('HDDS-2')} and ${jira('HDDS-1')}`), subtasksOf)!;
+  assert.deepEqual(linked(split(two, {row: 0, offset: 'HDDS-2 and '.length}).rows).slice(0, 2), [
+    '[ ] <HDDS-2> and  {HDDS-21 HDDS-12 HDDS-11 HDDS-13}',
+    '[ ] <HDDS-1> {HDDS-21 HDDS-12 HDDS-11 HDDS-13}'
+  ]);
+
+  // Ticked, moved in, typed in, linked again, moved: the same
+  const other = [{depth: 0, done: false, parts: [{text: 'Above'}]}, ...rows];
+  const changes: Array<[string, Row[]]> = [
+    ['ticked', tick(other, 1)],
+    ['moved in', shift(other, at(1, 0), 1).rows],
+    ['typed in', typeText(other, at(1, 3), '!').rows],
+    ['its link named', link(other, over(1, 0, 1, 3), 'https://example.com/see').rows],
+    ['moved up', move(other, at(1, 0), -1).rows]
+  ];
+  for (const [what, changed] of changes) {
+    assert.deepEqual(changed.find(({parts}) => parts.some(({url}) => url === issueUrl('HDDS-2')))!.subs, 'HDDS-21', what);
+    assert.equal(withSubtasks(changed, subtasksOf), undefined, what);
+  }
+  // Without its checkbox it is a remark, which has nothing under it
+  assert.deepEqual(linked(box(rows, at(0, 0)).rows), ['See <HDDS-2> first', '[ ] <HDDS-21>']);
 });

@@ -4,6 +4,10 @@
 // wasm_exec.js shim can be patched for the installed TinyGo version.
 import "./wasm_exec.js";
 import { createRuntimeContext, loadModule } from "./runtime.mjs";
+import { PROTOCOL } from "./room.mjs";
+
+// The rooms of the plans, where the browsers share their lists (see room.mjs)
+export { GoalsRoom } from "./room.mjs";
 
 let mod;
 // The Go program serving the requests of this isolate: a promise of its binding and memory. Starting one
@@ -57,7 +61,8 @@ function startServer(env, ctx) {
   return started;
 }
 
-async function fetch(req, env, ctx) {
+/** Answers a request with the Go program. */
+async function serve(req, env, ctx) {
   const current = (server = server || startServer(env, ctx));
   try {
     const { binding, memory } = await current;
@@ -70,6 +75,40 @@ async function fetch(req, env, ctx) {
     if (server === current) server = undefined;
     throw err;
   }
+}
+
+const room = (env, doc) => env.GOALS.get(env.GOALS.idFromName(doc));
+
+/**
+ * Lets a browser into the room of a plan, with a WebSocket. A browser can't send headers with one: its session comes
+ * as the second protocol it asks for. The API says whose it is, and the document of their plan or of the plan that is
+ * shared with them (GET /api/goals/live), or refuses.
+ */
+async function live(req, env, ctx) {
+  const [protocol, session] = (req.headers.get("Sec-WebSocket-Protocol") || "").split(",").map((each) => each.trim());
+  if (protocol !== PROTOCOL || !session) return new Response(null, { status: 400 });
+  const asked = await serve(new Request(req.url, { headers: { Authorization: `Bearer ${session}` } }), env, ctx);
+  if (!asked.ok) return asked;
+  const { doc, login, owner } = await asked.json();
+  const url = new URL("https://room/live");
+  url.search = String(new URLSearchParams({ doc, login, owner: owner ? "1" : "" }));
+  return room(env, doc).fetch(new Request(url, req));
+}
+
+async function fetch(req, env, ctx) {
+  if (req.headers.get("Upgrade") === "websocket" && new URL(req.url).pathname === "/api/goals/live") return live(req, env, ctx);
+  const res = await serve(req, env, ctx);
+  // The API changed something of a plan: its room tells the browsers that are in it
+  const doc = res.headers.get("X-Goals-Doc");
+  if (!doc) return res;
+  ctx.waitUntil(
+    room(env, doc)
+      .fetch("https://room/changed", { method: "POST" })
+      .catch((err) => console.error("telling the room failed:", err)),
+  );
+  const answer = new Response(res.body, res);
+  answer.headers.delete("X-Goals-Doc");
+  return answer;
 }
 
 async function scheduled(event, env, ctx) {

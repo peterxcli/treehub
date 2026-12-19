@@ -199,9 +199,16 @@ LIMIT @page_size;
 -- name: GetGoals :one
 SELECT * FROM goals WHERE login = ?;
 
--- The first plan. No row when the user has one already.
+-- The plan of a user, if they share it with a guest: see migrations/0009_goal_docs.sql. GitHub takes logins the
+-- same in any case.
+-- name: GetSharedGoals :one
+SELECT * FROM goals
+WHERE lower(goals.login) = lower(@of)
+  AND EXISTS (SELECT 1 FROM goal_shares WHERE goal_shares.login = goals.login AND goal_shares.guest = @guest);
+
+-- The first plan, with a new name for its lists. No row when the user has one already.
 -- name: InsertGoals :one
-INSERT INTO goals (login, plan) VALUES (?, ?)
+INSERT INTO goals (login, plan, doc) VALUES (?, ?, lower(hex(randomblob(16))))
 ON CONFLICT (login) DO NOTHING
 RETURNING *;
 
@@ -216,9 +223,17 @@ RETURNING *;
 UPDATE goals SET progress = @progress, checked_at = @checked_at
 WHERE login = @login AND (checked_at IS NULL OR checked_at < @checked_at);
 
--- name: DeleteGoals :exec
-DELETE FROM goals WHERE login = ?;
+-- The name of the lists that went with the plan. No row without a plan.
+-- name: DeleteGoals :one
+DELETE FROM goals WHERE login = ? RETURNING doc;
 
 -- The issues of the plan, see migrations/0008_goal_issues.sql. A pull saves them in internal/api/goals.go.
 -- name: ListGoalIssues :many
 SELECT key, state FROM goal_issues WHERE login = ? ORDER BY key;
+
+-- Who a user shares their plan with (the rows of their login), and whose plans are shared with them (the rows they
+-- are the guest of: `guest` is their login in lower case). Each in the order of the names.
+-- name: ListGoalSharing :many
+SELECT login, guest FROM goal_shares
+WHERE login = @login OR guest = @guest
+ORDER BY guest, login COLLATE NOCASE;

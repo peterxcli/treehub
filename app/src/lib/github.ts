@@ -20,7 +20,6 @@ import {
   FIRST_GOALS_PAGES,
   buildGoalsQuery,
   buildLinksQuery,
-  linksOf,
   readGoalsPages,
   readLinks,
   scopeOf,
@@ -380,9 +379,9 @@ export async function fetchAsked(token: string, me: string, since: number): Prom
 
 /**
  * How far the user (the token's) is with a plan: their pull requests that were merged and those they reviewed during
- * it, and the states of the pull requests and issues it links to.
+ * it, and the states of the pull requests and issues that its lists link to (`refs`).
  */
-export async function fetchProgress(token: string, me: string, plan: Plan): Promise<Progress> {
+export async function fetchProgress(token: string, me: string, plan: Plan, refs: PRRef[]): Promise<Progress> {
   const progress: Progress = {scope: scopeOf(plan), merged: [], reviewed: [], links: []};
   let pages = FIRST_GOALS_PAGES;
   while (pages.length) {
@@ -391,7 +390,6 @@ export async function fetchProgress(token: string, me: string, plan: Plan): Prom
     if (!data || pages.some(({search}) => !data[search])) throw new GitHubError(200, 'GitHub did not say which pull requests count for your goals.');
     pages = readGoalsPages(data, plan, progress);
   }
-  const refs = linksOf(plan);
   if (refs.length) progress.links = readLinks(refs, (await graphql<LinksData>(token, buildLinksQuery(refs))).data);
   return progress;
 }

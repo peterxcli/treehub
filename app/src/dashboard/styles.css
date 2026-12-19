@@ -69,6 +69,12 @@
   box-sizing: border-box;
 }
 
+/* What the browser scrolls to (the caret, as the user writes) doesn't end up under the top bar, nor under the tools
+   of a list of the goals */
+html {
+  scroll-padding-top: 112px;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -1124,34 +1130,123 @@ a.chip:hover {
   font-variant-numeric: tabular-nums;
 }
 
-.goal-items {
-  display: grid;
-  gap: 6px;
-  margin: 16px 0 0;
-  padding: 12px 0 0;
-  border-top: 1px solid var(--border-muted);
-  list-style: none;
-  overflow-wrap: anywhere;
+/* What to get done in a phase, written as it shows (ItemsEditor.vue) */
+.goal-editor {
+  margin: 4px 0 0;
 }
 
-.goal-items li {
+/* Its tools show while the user is in it. They have their room above the rows, which don't move when they come, and
+   stay under the top bar while a long list scrolls */
+.goal-editor-bar {
+  position: sticky;
+  top: 56px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 37px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border-muted);
+  background: var(--bg);
+  /* One line of room, however narrow the window */
+  overflow: hidden;
+}
+
+.goal-editor-bar > * {
+  flex: none;
+  visibility: hidden;
+}
+
+.goal-editor:focus-within > .goal-editor-bar {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.goal-editor:focus-within > .goal-editor-bar > * {
+  visibility: visible;
+}
+
+.goal-editor .goal-editor-bar input[type='text'] {
+  flex: 1;
+  width: auto;
+  min-width: 200px;
+  height: 28px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+/* The subtasks to choose from, under the tools */
+.goal-subtasks {
+  display: grid;
+  flex-basis: 100%;
+  gap: 6px;
+  max-height: 40vh;
+  margin: 4px 0 0;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: auto;
+}
+
+.goal-subtasks legend {
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.goal-subtasks label {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
   gap: 8px;
 }
 
-.goal-items li.remark {
-  grid-template-columns: minmax(0, 1fr);
-  color: var(--fg-muted);
+.goal-subtasks input {
+  margin: 3px 0 0;
 }
 
-.goal-items li.done > span {
-  color: var(--fg-muted);
+.goal-subtasks .chip {
+  vertical-align: 1px;
 }
 
-/* The checkbox of an item is drawn: the same where the list is read, and where it is written (.goal-rows) */
-.goal-items input,
+.goal-subtasks .btn {
+  justify-self: start;
+}
+
+.goal-page {
+  position: relative;
+}
+
+.goal-rows {
+  min-height: 21px;
+  padding: 12px 0 0;
+  outline: none;
+  overflow-wrap: anywhere;
+  /* Spaces are as they are typed */
+  white-space: pre-wrap;
+  cursor: text;
+}
+
+.goal-rows > div {
+  position: relative;
+  min-height: 21px;
+}
+
+.goal-rows > div + div {
+  margin-top: 6px;
+}
+
+.goal-rows > [data-done] {
+  margin-left: calc(var(--depth) * 24px);
+  padding-left: 24px;
+}
+
+/* The checkbox of an item is drawn */
 .goal-rows > [data-done]::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 0;
   width: 16px;
   height: 16px;
   border: 1px solid var(--fg-muted);
@@ -1160,26 +1255,158 @@ a.chip:hover {
   cursor: pointer;
 }
 
-.goal-items input {
-  margin: 3px 0 0;
-  appearance: none;
-}
-
-.goal-items input:checked,
 .goal-rows > [data-done='true']::before {
   border-color: var(--accent);
   background-color: var(--accent);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23fff' d='M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z'/%3E%3C/svg%3E");
 }
 
-.goal-items input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+.goal-rows > :not([data-done]),
+.goal-rows > [data-done='true'] {
+  color: var(--fg-muted);
 }
 
-.goal-items .chip {
+.goal-rows a,
+.goal-told {
+  cursor: pointer;
+}
+
+.goal-rows .chip {
   margin-left: 6px;
   vertical-align: 1px;
+}
+
+/* Nothing written yet */
+.goal-rows.blank > div::after {
+  content: 'Something to get done';
+  position: absolute;
+  top: 0;
+  left: 24px;
+  color: var(--fg-muted);
+  pointer-events: none;
+}
+
+.goal-rows.blank > :not([data-done])::after {
+  left: 0;
+}
+
+.goal-reading {
+  margin: 12px 0 0;
+  font-size: 12px;
+}
+
+/* Where the other editors are in the rows: what they selected, their caret and their pointer, each in their color */
+.goal-peers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.goal-peers > span {
+  position: absolute;
+  --shade: color-mix(in srgb, var(--peer), var(--fg) var(--peer-mix, 0%));
+}
+
+.goal-peer-selected {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--peer) 28%, transparent);
+}
+
+.goal-peer-caret {
+  margin-left: -1px;
+  background: var(--shade);
+}
+
+/* Whose it is shows for a moment when it moves: after, its color says it, as on who is here */
+@keyframes goal-peer-name {
+  0%,
+  75% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+.goal-peers b {
+  animation: goal-peer-name 3s forwards;
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  padding: 0 4px;
+  border-radius: 3px 3px 3px 0;
+  background: var(--peer);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+/* The pointer: an arrow, with whose it is */
+.goal-peer-pointer {
+  transition:
+    left 80ms linear,
+    top 80ms linear;
+}
+
+.goal-peer-pointer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 12px;
+  height: 16px;
+  background: var(--shade);
+  clip-path: polygon(0 0, 0 14px, 4px 10px, 7px 16px, 9px 15px, 6px 9px, 11px 9px);
+}
+
+.goal-peer-pointer > b {
+  top: 16px;
+  bottom: auto;
+  left: 10px;
+  border-radius: 3px;
+}
+
+/* Who else has the plan open */
+.goal-here {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.goal-here i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--peer);
+}
+
+/* The user's plan, and those that others share with them */
+.goal-plans {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+
+.goal-plans [aria-current] {
+  border-color: var(--accent-border);
+  background: var(--accent-muted);
+  color: var(--accent);
+}
+
+.goal-share {
+  display: grid;
+  gap: 12px;
+  max-width: 560px;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
 }
 
 .goal-form {
@@ -1222,7 +1449,7 @@ a.chip:hover {
 }
 
 .goal-field > input,
-.goal-editor-bar input {
+.goal-editor-bar input[type='text'] {
   width: 100%;
   height: 32px;
   padding: 5px 12px;
@@ -1234,86 +1461,9 @@ a.chip:hover {
 }
 
 .goal-field > input:focus,
-.goal-editor-bar input:focus,
-.goal-editor:focus-within {
+.goal-editor-bar input[type='text']:focus {
   border-color: var(--accent);
   outline: 1px solid var(--accent);
-}
-
-/* What to get done, written as it shows (ItemsEditor.vue): its rows are the list of .goal-items */
-.goal-editor {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg);
-}
-
-.goal-editor-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 6px;
-  border-bottom: 1px solid var(--border-muted);
-  border-radius: var(--radius) var(--radius) 0 0;
-  background: var(--bg-muted);
-}
-
-.goal-editor-bar input {
-  flex: 1;
-  width: auto;
-  min-width: 200px;
-  height: 26px;
-  padding: 2px 8px;
-  font-size: 12px;
-}
-
-.goal-rows {
-  min-height: 100px;
-  padding: 12px;
-  outline: none;
-  overflow-wrap: anywhere;
-  /* Spaces are as they are typed */
-  white-space: pre-wrap;
-  cursor: text;
-}
-
-.goal-rows > div {
-  position: relative;
-  min-height: 21px;
-}
-
-.goal-rows > div + div {
-  margin-top: 6px;
-}
-
-.goal-rows > [data-done] {
-  margin-left: calc(var(--depth) * 24px);
-  padding-left: 24px;
-}
-
-.goal-rows > [data-done]::before {
-  content: '';
-  position: absolute;
-  top: 3px;
-  left: 0;
-}
-
-.goal-rows > :not([data-done]),
-.goal-rows > [data-done='true'] {
-  color: var(--fg-muted);
-}
-
-/* Nothing written yet */
-.goal-rows.blank > div::after {
-  content: 'Something to get done';
-  position: absolute;
-  top: 0;
-  left: 24px;
-  color: var(--fg-muted);
-  pointer-events: none;
-}
-
-.goal-rows.blank > :not([data-done])::after {
-  left: 0;
 }
 
 .goal-phase-form {

@@ -47,11 +47,14 @@ protojson does not work under TinyGo). The extension parses responses with proto
 | POST | `/api/activity` | saves what a browser read of the user's activity on GitHub (body `SaveActivityRequest`: up to 50 items, and until when with the last ones); an item that is there stays as it is → `ActivityStatus`. Stores nothing while paused |
 | DELETE | `/api/activity` | clears the activity, for good: what happened until now isn't saved again → `ActivityStatus` |
 | GET / PUT | `/api/activity/status` | `ActivityStatus`: until when it is saved, from when, and `paused` (all a PUT takes); what happens while it is paused stays out once it is resumed |
-| GET | `/api/goals` | `Goals`: the plan, its version, how far the user is with it and when that was read, and the issues in Apache's Jira that the plan links to, with their version and until when Jira was read; empty without a plan |
+| GET | `/api/goals` | `Goals`: the plan, its version, how far the user is with it and when that was read, the issues in Apache's Jira that the plan links to, with their version and until when Jira was read, and who the plan is shared with; without a plan, only whose plans are shared with the user, which is there as well |
+| GET | `/api/goals?of=<login>` | `Goals` of the plan that this user shares with the one who asks, without who else it is shared with; `404` when there is no such plan |
 | PUT | `/api/goals?version=` | saves the plan (body `PutGoalsRequest`) changed from that version of it, 0 for the first plan → `Goals` |
+| PUT | `/api/goals/shares` | shares the plan with these users instead of those it was shared with (body `PutGoalSharesRequest`: at most 20 logins on GitHub, not the user's own) → `Goals`; `404` without a plan |
+| GET | `/api/goals/live`, `/api/goals/live?of=<login>` | `GoalsLive`: the name of the lists of the user's plan, or of the plan that this user shares with them, and who asks; `404` when there is no such plan. The Worker asks before it connects a browser to those who write the lists |
 | PUT | `/api/goals/progress` | saves what a browser read on GitHub of how far the user is (body `SaveGoalsProgressRequest`, with when the read started); a later read that is there stays → `Goals` as they are then |
-| POST | `/api/goals/issues` | saves a pull of the issues the plan links to in Apache's Jira (body `SaveGoalIssuesRequest`: the version it was made from, the issues that were read, the keys of all those the plan links to, at most 50, and until when Jira was read) → `OkResponse`; `409` if another browser pulled meanwhile, or without a plan |
-| DELETE | `/api/goals` | deletes the plan, how far the user is and its issues (idempotent) → `OkResponse` |
+| POST | `/api/goals/issues` | saves a pull of the issues the plan links to in Apache's Jira (body `SaveGoalIssuesRequest`: the version it was made from, the issues that were read, the keys of all those the plan links to, at most 200, and until when Jira was read) → `OkResponse`; `409` if another browser pulled meanwhile, or without a plan |
+| DELETE | `/api/goals` | deletes the plan, how far the user is, its issues, its lists and who it is shared with (idempotent) → `OkResponse` |
 
 Errors are `ErrorResponse` (`login_required`, `invalid_request`, `invalid_repo`, `invalid_number`,
 `invalid_body`, `not_found`, `method_not_allowed`, `limit_reached`, `internal`, …). Limits per
@@ -60,7 +63,7 @@ entries (a new one pushes out the oldest; views are never refused). History entr
 `retention_days` after their last view. The activity keeps a year, and at most the 10000 latest items. The goals
 are one plan per user, a JSON object of at most 32 KB, and how far the user is, one of at most 128 KB: the
 extension writes and reads both (`../app/src/lib/goals.ts`), the server doesn't look into them. Nor into the issues
-of the plan: at most 50, each a JSON object of at most 1 KB.
+of the plan: at most 200, each a JSON object of at most 4 KB. A plan is shared with at most 20 people.
 
 ### Several browsers
 
@@ -71,8 +74,24 @@ which version it was made from, and is refused with `409 version_conflict` if th
   stays (`internal/api/activity.go`), so browsers that read the same on GitHub save it once. Each browser remembers
   what it read, not to read it again (`pullActivity` in `../app/src/lib/hub.ts`).
 - **The goals** have a version that counts the changes of the plan: `PUT /api/goals?version=N` saves a plan changed
-  from version N, and ticking off something to get done is such a change. How far the user is doesn't move the
-  version: each browser reads it whole on GitHub, and the latest read is kept (`internal/api/goals.go`).
+  from version N. How far the user is doesn't move the version: each browser reads it whole on GitHub, and the
+  latest read is kept (`internal/api/goals.go`).
+- **The lists of the goals**, what to get done in each phase, aren't in the plan: they are a document that the user's
+  browsers, and those of the people the plan is shared with (`goal_shares`), write at once. Nothing is refused: the
+  changes of all of them make the same lists in whatever order they come (a CRDT). The Durable Object `GoalsRoom`
+  (`worker-shim`) connects those who write a document and keeps their changes in `goal_updates`, which the Go code
+  never touches (`migrations/0009_goal_docs.sql`). `GET /api/goals/live` tells the Worker which document a browser
+  may write. An answer to a request that changed something of a plan names its document in the header
+  `X-Goals-Doc`, which the Worker takes off and tells the room: that is every `PUT`, `POST` and `DELETE` under
+  `/api/goals`, and `DELETE /api/me`.
+  A browser opens a WebSocket on `/api/goals/live`, asking for the protocols `treehub` and its session: it can't
+  send headers with one. The room (`worker-shim/room.mjs`) tells it who it is and who else is there, sends the rows
+  of `goal_updates`, then `loaded`. From then on it passes each change on to the others at once, keeps the changes
+  of half a second as one row, and tells who made them once they are kept: a browser sends again what wasn't. A
+  browser that read many rows has the room keep the document as one. Where the users are in the lists (caret,
+  selection, pointer) is passed on and not kept. The room closes the sockets with `4404` when the plan is deleted,
+  and that of a user it isn't shared with anymore with `4403`. It keeps nothing of its own (its class has to be an
+  SQLite one for the Workers free plan), and sleeps between messages (WebSocket hibernation).
 - **The issues of the goals**, in Apache's Jira, are pulled like the queue: `Goals.issues_version` counts the pulls,
   and `POST /api/goals/issues` checks it, saves the issues that were read, removes those the plan doesn't link to
   anymore and moves the version, in one transaction. A pull asks Jira for the issues that the server lacks, and of

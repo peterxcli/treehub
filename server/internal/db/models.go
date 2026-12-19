@@ -29,12 +29,24 @@ type Goal struct {
 	CheckedAt       *string
 	IssuesVersion   int64
 	IssuesCheckedAt *string
+	Doc             string
 }
 
 type GoalIssue struct {
 	Login string
 	Key   string
 	State string
+}
+
+type GoalShare struct {
+	Login string
+	Guest string
+}
+
+type GoalUpdate struct {
+	Doc  string
+	Seq  int64
+	Data []byte
 }
 
 type History struct {

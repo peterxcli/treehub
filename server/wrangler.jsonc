@@ -13,6 +13,12 @@
       "migrations_dir": "migrations"
     }
   ],
+  // The rooms of the plans: one Durable Object for each, where the browsers that have its lists open meet (see
+  // worker-shim/room.mjs). They keep nothing of their own: the lists are in the database.
+  "durable_objects": {
+    "bindings": [{ "name": "GOALS", "class_name": "GoalsRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GoalsRoom"] }],
   "vars": {
     // Non-secret config. Secrets (GITHUB_CLIENT_SECRET, SESSION_SECRET) go through `wrangler secret put`.
     "GITHUB_CLIENT_ID": "Ov23liKyOwKsuF8gMRts",

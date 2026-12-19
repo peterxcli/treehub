@@ -18,6 +18,7 @@ import {
   OkResponseSchema,
   PatchItemRequestSchema,
   PutBookmarkRequestSchema,
+  PutGoalSharesRequestSchema,
   PutGoalsRequestSchema,
   PutQueueItemRequestSchema,
   QueueItemSchema,
@@ -463,25 +464,37 @@ export async function setActivityPaused(session: string, paused: boolean): Promi
 
 // ---------- Goals ----------
 
-const toGoals = ({plan, version, progress, checkedAt, issues, issuesVersion, issuesCheckedAt}: GoalsMessage): Goals => ({
-  plan: plan ? JSON.parse(plan) : undefined,
-  version,
-  progress: progress ? JSON.parse(progress) : undefined,
-  checkedAt,
-  issues: issues.map(({key, state}) => ({...JSON.parse(state), key})),
-  issuesVersion,
-  issuesCheckedAt
+const toGoals = (goals: GoalsMessage): Goals => ({
+  plan: goals.plan ? JSON.parse(goals.plan) : undefined,
+  version: goals.version,
+  progress: goals.progress ? JSON.parse(goals.progress) : undefined,
+  checkedAt: goals.checkedAt,
+  issues: goals.issues.map(({key, state}) => ({...JSON.parse(state), key})),
+  issuesVersion: goals.issuesVersion,
+  issuesCheckedAt: goals.issuesCheckedAt,
+  sharedWith: goals.sharedWith,
+  others: goals.others
 });
 
-/** The user's plan and how far they are with it; without a plan, only version 0. */
-export async function getGoals(session: string): Promise<Goals> {
-  return toGoals(await call(GoalsSchema, 'GET', '/api/goals', session));
+/**
+ * The user's plan and how far they are with it; without a plan, only version 0, and whose plans are shared with
+ * them.
+ * @param of the login of another user, for the plan they share with this one. Refused if they don't
+ */
+export async function getGoals(session: string, of?: string): Promise<Goals> {
+  return toGoals(await call(GoalsSchema, 'GET', `/api/goals${of ? `?of=${encodeURIComponent(of)}` : ''}`, session));
 }
 
 /** Saves the plan, changed from a version of it (0 for the first plan). */
 export async function putGoals(session: string, plan: Plan, version: number): Promise<Goals> {
   const body = toJson(PutGoalsRequestSchema, create(PutGoalsRequestSchema, {plan: JSON.stringify(plan)}), {useProtoFieldName: true});
   return toGoals(await call(GoalsSchema, 'PUT', `/api/goals?version=${version}`, session, body));
+}
+
+/** Shares the plan with these users, by their logins on GitHub, instead of those it was shared with. */
+export async function putGoalShares(session: string, guests: string[]): Promise<Goals> {
+  const body = toJson(PutGoalSharesRequestSchema, create(PutGoalSharesRequestSchema, {guests}), {useProtoFieldName: true});
+  return toGoals(await call(GoalsSchema, 'PUT', '/api/goals/shares', session, body));
 }
 
 /**

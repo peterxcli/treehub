@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net/http"
@@ -48,8 +49,13 @@ func versionConflict() *HTTPError {
 
 func jsonEndpoint(handler func(*http.Request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		body, err := handler(r)
+		// The lists of the plan that the request changed something of, if the handler says so (tellRoom)
+		var doc string
+		body, err := handler(r.WithContext(context.WithValue(r.Context(), roomKey{}, &doc)))
 		if err == nil {
+			if doc != "" {
+				w.Header().Set(goalsDocHeader, doc)
+			}
 			writeJSON(w, http.StatusOK, body)
 			return
 		}

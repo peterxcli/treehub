@@ -5,7 +5,7 @@ import test, {beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {labelOf, type ActivityEntry, type CommitNode, type GitHubEvent} from '../app/src/lib/activity.ts';
-import {NO_GOALS, addDays, dayOf, newPlan, type Goals, type Plan} from '../app/src/lib/goals.ts';
+import {NO_GOALS, addDays, dayOf, newPlan, signOf, type Goals, type Linked, type Plan} from '../app/src/lib/goals.ts';
 import {prKey, type PRNode, type PRRef, type QueueQueryResult} from '../app/src/lib/status.ts';
 import type {ActivityStatus, Hub, QueueEntry, RefreshFailure} from '../app/src/lib/storage.ts';
 
@@ -53,9 +53,12 @@ let detailReads: string[]; // what was read to complete the events: heads, and n
 let askedSince: string[]; // from when the reviews asked were read
 let saves: Array<{ids: string[]; until?: string}>; // on the server
 
-// The goals. On the server: the plan, its version, and the progress with when it was read. On GitHub: the pull
-// requests that the searches of the progress find, and the state of what the plan links to.
-let goals: {plan?: string; version: number; progress?: string; checked_at?: string};
+// The goals. On the server: the plan, its version, the progress with when it was read, and who the plan is shared
+// with. On GitHub: the pull requests that the searches of the progress find, and the state of what the lists of the
+// plan link to. The lists themselves are a document that only the dashboard reads: it tells what they link to.
+let goals: {plan?: string; version: number; progress?: string; checked_at?: string; shared_with?: string[]};
+// The goals of the users who share their plan with this one, on the server, by their logins
+let theirs: Map<string, object>;
 // The issues of the plan, on the server: their states by key, the version that counts their pulls, and until when
 // Jira was read
 let issues: {states: Map<string, string>; version: number; checkedAt?: string};
@@ -67,6 +70,13 @@ let jiraReads: string[];
 let jiraAnswer: () => Response;
 
 function answerGoals(method: string, url: URL, body: Record<string, any>): [number, object] {
+  const of = url.searchParams.get('of');
+  if (of) return theirs.has(of) ? [200, theirs.get(of)!] : [404, {error: 'not_found'}];
+  if (url.pathname === '/api/goals/shares') {
+    if (!goals.plan) return [404, {error: 'not_found'}];
+    goals.shared_with = body.guests || [];
+    return [200, goals];
+  }
   if (url.pathname === '/api/goals/issues') {
     if (!goals.plan || (body.version || 0) !== issues.version) return [409, {error: 'version_conflict'}];
     for (const {key, state} of body.items || []) issues.states.set(key, state);
@@ -88,7 +98,7 @@ function answerGoals(method: string, url: URL, body: Record<string, any>): [numb
     return [200, {ok: true}];
   }
   const list = [...issues.states].sort().map(([key, state]) => ({key, state}));
-  return [200, {...goals, issues: list, issues_version: issues.version, issues_checked_at: issues.checkedAt}];
+  return [200, {...goals, issues: list, issues_version: issues.version, issues_checked_at: issues.checkedAt, others: [...theirs.keys()]}];
 }
 
 function answerActivity(method: string, path: string, body: Record<string, any>): [number, object] {
@@ -306,6 +316,7 @@ beforeEach(async () => {
   askedSince = [];
   saves = [];
   goals = {version: 0};
+  theirs = new Map();
   issues = {states: new Map(), version: 0};
   found = {merged: [], reviewed: []};
   goalReads = [];
@@ -762,7 +773,7 @@ test('the queue and the activity do not wait for each other to work', async () =
   assert.equal((await listed()).length, 2);
 });
 
-/** A plan of 60 days that started 10 days ago, in two phases. */
+/** A plan of 60 days that started 10 days ago, in two phases. What to get done in them isn't in it. */
 function plan(changes: Partial<Plan> = {}): Plan {
   const start = addDays(dayOf(Date.now()), -10);
   return {
@@ -772,13 +783,15 @@ function plan(changes: Partial<Plan> = {}): Plan {
     merged: 15,
     reviewed: 30,
     phases: [
-      {title: '30 days', end: addDays(start, 29), text: '- [ ] The design: https://github.com/apache/ozone-site/pull/608'},
-      {title: '60 days', end: addDays(start, 59), text: ''}
+      {id: 'p1', title: '30 days', end: addDays(start, 29)},
+      {id: 'p2', title: '60 days', end: addDays(start, 59)}
     ],
     ...changes
   };
 }
 const counted = (number: number, fields: object) => ({number, title: `Title of ${number}`, repository: {nameWithOwner: REPO}, ...fields});
+/** What the lists link to, as the dashboard tells: a design on GitHub. */
+const DESIGN: Linked = {refs: [{repo: 'apache/ozone-site', number: 608}], jira: []};
 
 test('the progress of the goals is read on GitHub along with the queue, and saved for all browsers', async () => {
   // Without a plan, GitHub isn't asked
@@ -794,66 +807,97 @@ test('the progress of the goals is read on GitHub along with the queue, and save
   };
   await settle();
   await hub.pull();
-  assert.deepEqual(goalReads, ['counts', 'links']);
-  const saved: Goals = await hub.getGoals();
+  // What the lists link to isn't in the plan: nobody told yet
+  assert.deepEqual(goalReads, ['counts']);
+  const first: Goals = await hub.getGoals();
   // Not a change of the user
-  assert.equal(saved.version, 1);
-  assert.deepEqual(saved.plan, made);
-  assert.equal(saved.checkedAt, goals.checked_at);
-  assert.deepEqual(saved.progress!.merged.map(({number, title}) => [number, title]), [[1, 'Title of 1']]);
-  assert.deepEqual(saved.progress!.reviewed.map(({number}) => number), [2]);
+  assert.equal(first.version, 1);
+  assert.deepEqual(first.plan, made);
+  assert.equal(first.checkedAt, goals.checked_at);
+  assert.deepEqual(first.progress!.merged.map(({number, title}) => [number, title]), [[1, 'Title of 1']]);
+  assert.deepEqual(first.progress!.reviewed.map(({number}) => number), [2]);
+  assert.deepEqual([first.progress!.links, 'linked' in first.progress!], [[], false]);
+
+  // The dashboard has the lists, and tells what they link to
+  goalReads = [];
+  await settle();
+  const saved: Goals = await hub.refreshGoals(undefined, DESIGN);
+  assert.deepEqual(goalReads, ['counts', 'links']);
   assert.deepEqual(saved.progress!.links, [{repo: 'apache/ozone-site', number: 608, title: 'A design', state: 'draft'}]);
+  assert.deepEqual([saved.progress!.linked, signOf(DESIGN)], ['apache/ozone-site#608', 'apache/ozone-site#608']);
+  assert.deepEqual(await hub.getGoals(), saved);
 
   // Just read: the dashboard shows it without asking GitHub again, unless the user asks
   goalReads = [];
-  assert.deepEqual(await hub.refreshGoals(60 * 1000), saved);
+  assert.deepEqual(await hub.refreshGoals(60 * 1000, DESIGN), saved);
   assert.deepEqual(goalReads, []);
+  // A pull with the queue doesn't have the lists: it goes on with what they linked to
   found.merged.push(counted(4, {mergedAt: ago(0)}));
   await settle();
-  const refreshed: Goals = await hub.refreshGoals();
-  assert.deepEqual([goalReads, refreshed.progress!.merged.length], [['counts', 'links'], 2]);
-  assert.ok(Date.parse(refreshed.checkedAt!) > Date.parse(saved.checkedAt!));
+  await hub.pull();
+  const pulled: Goals = await hub.getGoals();
+  assert.deepEqual([goalReads, pulled.progress!.merged.length], [['counts', 'links'], 2]);
+  assert.deepEqual([pulled.progress!.links, pulled.progress!.linked], [saved.progress!.links, saved.progress!.linked]);
+  assert.ok(Date.parse(pulled.checkedAt!) > Date.parse(saved.checkedAt!));
 
   // What another browser read later stays
-  const later = {...refreshed.progress!, merged: []};
+  const later = {...pulled.progress!, merged: []};
   meanwhile.push({pattern: /^PUT \/api\/goals\/progress/, change: () => Object.assign(goals, {progress: JSON.stringify(later), checked_at: ago(-60 * 1000)})});
-  assert.deepEqual((await hub.refreshGoals()).progress, later);
+  assert.deepEqual((await hub.refreshGoals(undefined, DESIGN)).progress, later);
+  Object.assign(goals, {checked_at: pulled.checkedAt});
+
+  // The lists link to nothing anymore: only what counts is asked for, by the dashboard and by the pulls after it
+  goalReads = [];
+  await settle();
+  const none: Goals = await hub.refreshGoals(undefined, {refs: [], jira: []});
+  assert.deepEqual([goalReads, none.progress!.links, none.progress!.linked], [['counts'], [], '']);
+  await settle();
+  await hub.pull();
+  const after: Goals = await hub.getGoals();
+  assert.deepEqual([goalReads, after.progress!.links, after.progress!.linked], [['counts', 'counts'], [], '']);
 });
 
 test('a plan is changed from the version the user saw, and read again when other pull requests count', async () => {
   const made = plan();
   const first: Goals = await hub.saveGoals(made, 0);
-  // Ticking an item keeps the progress
-  await hub.refreshGoals();
-  const ticked = plan({phases: made.phases.map((phase) => ({...phase, text: phase.text.replace('[ ]', '[x]')}))});
-  assert.equal((await hub.saveGoals(ticked, first.version)).version, 2);
+  await hub.refreshGoals(undefined, DESIGN);
+  // Another goal, or other names, keep the progress
+  const renamed = plan({title: 'The first 60 days', merged: 20, phases: made.phases.map((phase) => ({...phase, title: `${phase.title}, or so`}))});
+  assert.equal((await hub.saveGoals(renamed, first.version)).version, 2);
   goalReads = [];
-  await hub.refreshGoals(60 * 1000);
+  await hub.refreshGoals(60 * 1000, DESIGN);
   assert.deepEqual(goalReads, []);
   // Changed in another browser meanwhile: nothing is saved
   await assert.rejects(hub.saveGoals(made, first.version), {code: 'version_conflict'});
-  assert.deepEqual(JSON.parse(goals.plan!), ticked);
+  assert.deepEqual(JSON.parse(goals.plan!), renamed);
 
   // Other repositories: what was read isn't its progress anymore
   const wider = plan({repos: [REPO, 'apache/ratis']});
   await hub.saveGoals(wider, 2);
-  await hub.refreshGoals(60 * 1000);
+  await settle();
+  await hub.refreshGoals(60 * 1000, DESIGN);
   assert.deepEqual(goalReads, ['counts', 'links']);
 
   // Over, and read since: nothing more can count
   const over = plan({start: addDays(dayOf(Date.now()), -70)});
-  over.phases = [{title: '', end: addDays(over.start, 29), text: ''}];
+  over.phases = [{id: 'p1', title: '', end: addDays(over.start, 29)}];
   await hub.saveGoals(over, 3);
   goalReads = [];
   await settle();
   await hub.pull();
+  // ... nor does the progress of other days tell what the lists link to: the dashboard does, when it is open
   assert.deepEqual(goalReads, ['counts']);
+  const read: Goals = await hub.getGoals();
+  assert.deepEqual([read.progress!.links, 'linked' in read.progress!], [[], false]);
   await settle();
   await hub.pull();
   assert.deepEqual(goalReads, ['counts']);
   // ... unless the user asks
   await hub.refreshGoals();
   assert.deepEqual(goalReads, ['counts', 'counts']);
+  await settle();
+  assert.equal((await hub.refreshGoals(undefined, DESIGN)).progress!.linked, signOf(DESIGN));
+  assert.deepEqual(goalReads, ['counts', 'counts', 'counts', 'links']);
 
   await hub.deleteGoals();
   assert.deepEqual(copy(await hub.getGoals()), NO_GOALS);
@@ -861,52 +905,66 @@ test('a plan is changed from the version the user saw, and read again when other
   await assert.rejects(hub.saveGoals(made, 4), {code: 'version_conflict'});
 });
 
-test("the issues a plan links to in Apache's Jira are pulled like the queue, once the user allows it", async () => {
-  const link = (key: string) => `- https://issues.apache.org/jira/browse/${key}`;
-  const linking = (...keys: string[]) => plan({phases: [{title: '', end: addDays(dayOf(Date.now()), 20), text: keys.map(link).join('\n')}]});
-  const issue = (key: string, name: string, category: string, resolution?: string) =>
-    ({key, fields: {summary: `Title of ${key}`, status: {name, statusCategory: {key: category}}, resolution: resolution ? {name: resolution} : null}});
+test("the issues that lists link to in Apache's Jira are pulled like the queue, once the user allows it", async () => {
+  /** What the lists link to in Jira, as the dashboard tells. */
+  const linking = (...keys: string[]): Linked => ({refs: [], jira: keys});
+  const issue = (key: string, name: string, category: string, resolution?: string, more: {parent?: string; subtasks?: string[]} = {}) => ({
+    key,
+    fields: {
+      summary: `Title of ${key}`,
+      status: {name, statusCategory: {key: category}},
+      resolution: resolution ? {name: resolution} : null,
+      parent: more.parent ? {key: more.parent} : undefined,
+      subtasks: (more.subtasks || []).map((each) => ({key: each}))
+    }
+  });
   const answers = (...found: object[]) => {
     jiraReads = [];
     jiraAnswer = () => Response.json({issues: found});
   };
-  /** A pull, and what the issues are after it. */
-  const pulled = async () => {
+  /** A pull, and what the issues are after it. Without what the lists link to, it is one made with the queue. */
+  const pulled = async (linked?: Linked) => {
     await settle();
-    const {issues: list, issuesVersion, issuesCheckedAt} = await hub.refreshGoals();
+    const {issues: list, issuesVersion, issuesCheckedAt} = await hub.refreshGoals(undefined, linked);
     return {told: list.map(({key, status, resolution}) => `${key} ${status}${resolution ? ` (${resolution})` : ''}`), version: issuesVersion, at: issuesCheckedAt};
   };
-  await hub.saveGoals(linking('HDDS-1', 'RATIS-2'), 0);
+  /** What Jira is asked: these issues and their subtasks. */
+  const all = (...keys: string[]) => `key in \\(${keys.join()}\\) OR parent in \\(${keys.join()}\\)`;
+  const changed = (...keys: string[]) => `\\(\\(${all(...keys)}\\) AND updated >= -6[01]m\\)`;
+  const asked = (...parts: string[]) => new RegExp(`^/jira/rest/api/2/search ${parts.join(' OR ')} omit$`);
+  await hub.saveGoals(plan(), 0);
+  const both = linking('HDDS-1', 'RATIS-2');
 
   // Not allowed: Jira isn't asked
-  assert.deepEqual([await pulled(), jiraReads, goalReads], [{told: [], version: 0, at: undefined}, [], ['counts']]);
+  assert.deepEqual([await pulled(both), jiraReads, goalReads], [{told: [], version: 0, at: undefined}, [], ['counts']]);
 
   // The first pull asks for all the issues, as anyone: without the user's cookies there
   jiraAllowed = true;
   answers(issue('RATIS-2', 'Patch Available', 'indeterminate'), issue('HDDS-1', 'Open', 'new'));
-  const first = await pulled();
+  const first = await pulled(both);
   assert.deepEqual([first.told, first.version], [['HDDS-1 Open', 'RATIS-2 Patch Available'], 1]);
-  assert.deepEqual(jiraReads, ['/jira/rest/api/2/search key in (HDDS-1,RATIS-2) omit']);
+  assert.deepEqual(jiraReads, ['/jira/rest/api/2/search key in (HDDS-1,RATIS-2) OR parent in (HDDS-1,RATIS-2) omit']);
   assert.deepEqual((await hub.getGoals()).issues[0], {key: 'HDDS-1', title: 'Title of HDDS-1', status: 'Open', category: 'new'});
 
-  // The next ones, of any browser, only for what changed since then (and an hour more): nothing, then one of them
-  const changed = /^\/jira\/rest\/api\/2\/search \(key in \(HDDS-1,RATIS-2\) AND updated >= -6[01]m\) omit$/;
+  // The next ones, of any browser, only for what changed since then (and an hour more): nothing, then one of them.
+  // A pull with the queue doesn't have the lists: it goes on with the issues there are
   answers();
   const second = await pulled();
   assert.deepEqual([second.told, second.version, second.at! > first.at!], [first.told, 2, true]);
-  assert.match(jiraReads.join(), changed);
+  assert.match(jiraReads.join(), asked(changed('HDDS-1', 'RATIS-2')));
   answers(issue('HDDS-1', 'Resolved', 'done', 'Fixed'));
-  const third = await pulled();
+  const third = await pulled(both);
   assert.deepEqual([third.told, third.version], [['HDDS-1 Resolved (Fixed)', 'RATIS-2 Patch Available'], 3]);
+  assert.match(jiraReads.join(), asked(changed('HDDS-1', 'RATIS-2')));
 
   // Jira doesn't answer: the issues stay, and how far they were read, with what GitHub says now
   jiraAnswer = () => new Response('Bad gateway', {status: 502});
   found.merged.push(counted(1, {mergedAt: ago(DAY)}));
-  assert.deepEqual([await pulled(), (await hub.getGoals()).progress!.merged.length], [third, 1]);
+  assert.deepEqual([await pulled(both), (await hub.getGoals()).progress!.merged.length], [third, 1]);
   jiraAnswer = () => {
     throw new TypeError('Failed to fetch');
   };
-  assert.deepEqual(await pulled(), third);
+  assert.deepEqual(await pulled(both), third);
 
   // Another browser pulled meanwhile: this pull is refused, and isn't made again
   answers(issue('RATIS-2', 'Resolved', 'done', 'Duplicate'));
@@ -917,32 +975,91 @@ test("the issues a plan links to in Apache's Jira are pulled like the queue, onc
       issues.version++;
     }
   });
-  assert.deepEqual([await pulled(), jiraReads.length], [{told: ['HDDS-1 Closed', 'RATIS-2 Patch Available'], version: 4, at: third.at}, 1]);
+  assert.deepEqual([await pulled(both), jiraReads.length], [{told: ['HDDS-1 Closed', 'RATIS-2 Patch Available'], version: 4, at: third.at}, 1]);
   // The next one goes on from there
-  const fifth = await pulled();
+  const fifth = await pulled(both);
   assert.deepEqual([fifth.told, fifth.version, fifth.at! > third.at!], [['HDDS-1 Closed', 'RATIS-2 Resolved (Duplicate)'], 5, true]);
 
   // A browser that isn't allowed leaves them as they are
   jiraAllowed = false;
   answers();
-  assert.deepEqual([await pulled(), jiraReads], [fifth, []]);
+  assert.deepEqual([await pulled(both), jiraReads], [fifth, []]);
 
-  // The plan links to another issue, which is asked for whenever it changed, and not to one anymore, which goes
+  // The lists link to another issue, which is asked for whenever it changed, and not to one anymore, which goes
   jiraAllowed = true;
-  await hub.saveGoals(linking('HDDS-3', 'HDDS-1'), 1);
   answers(issue('HDDS-3', 'Open', 'new'));
-  assert.deepEqual([(await pulled()).told, jiraReads.length], [['HDDS-1 Closed', 'HDDS-3 Open'], 1]);
-  assert.match(jiraReads[0], /search key in \(HDDS-3\) OR \(key in \(HDDS-1\) AND updated >= -6[01]m\) omit$/);
+  assert.deepEqual([(await pulled(linking('HDDS-3', 'HDDS-1'))).told, jiraReads.length], [['HDDS-1 Closed', 'HDDS-3 Open'], 1]);
+  assert.match(jiraReads[0], asked(all('HDDS-3'), changed('HDDS-1')));
   // One that Jira doesn't know is asked for again
-  await hub.saveGoals(linking('HDDS-1', 'NOPE-9'), 2);
   answers();
-  assert.deepEqual([(await pulled()).told, (await pulled()).told], [['HDDS-1 Closed'], ['HDDS-1 Closed']]);
-  assert.match(jiraReads.join('\n'), /search key in \(NOPE-9\) OR \(key in \(HDDS-1\) AND.*\n.*search key in \(NOPE-9\) OR \(key in \(HDDS-1\) AND/);
+  const unknown = linking('HDDS-1', 'NOPE-9');
+  assert.deepEqual([(await pulled(unknown)).told, (await pulled(unknown)).told], [['HDDS-1 Closed'], ['HDDS-1 Closed']]);
+  assert.deepEqual([jiraReads.length, jiraReads.every((read) => asked(all('NOPE-9'), changed('HDDS-1')).test(read))], [2, true]);
+
+  // An issue with subtasks: they are read with it, and kept with it though no list links to them
+  const parent = issue('HDDS-5', 'Open', 'new', undefined, {subtasks: ['HDDS-52', 'HDDS-51', 'HDDS-53']});
+  const subtask = (key: string, name = 'Open', resolution?: string) => issue(key, name, resolution ? 'done' : 'new', resolution, {parent: 'HDDS-5'});
+  answers(parent, subtask('HDDS-51', 'Resolved', 'Fixed'), subtask('HDDS-52'));
+  const withSubtasks = linking('HDDS-1', 'HDDS-5');
+  const sixth = await pulled(withSubtasks);
+  assert.deepEqual(sixth.told, ['HDDS-1 Closed', 'HDDS-5 Open', 'HDDS-51 Resolved (Fixed)', 'HDDS-52 Open']);
+  assert.match(jiraReads[0], asked(all('HDDS-5'), changed('HDDS-1')));
+  const kept: Goals = await hub.getGoals();
+  assert.deepEqual(kept.issues.slice(1, 3), [
+    {key: 'HDDS-5', title: 'Title of HDDS-5', status: 'Open', category: 'new', subtasks: ['HDDS-52', 'HDDS-51', 'HDDS-53']},
+    {key: 'HDDS-51', title: 'Title of HDDS-51', status: 'Resolved', category: 'done', resolution: 'Fixed', parent: 'HDDS-5'}
+  ]);
+  // Then what changed of them, and what came since: a subtask more. Jira is asked for the one it didn't tell of yet
+  answers(subtask('HDDS-52', 'Patch Available'), subtask('HDDS-54'));
+  assert.deepEqual((await pulled(withSubtasks)).told, [...sixth.told.slice(0, 3), 'HDDS-52 Patch Available', 'HDDS-54 Open']);
+  assert.match(jiraReads[0], asked(changed('HDDS-1', 'HDDS-5')));
+  // A pull with the queue goes on with all of them, and keeps what is a subtask of one of them
+  answers(subtask('HDDS-53'), issue('HDDS-9', 'Open', 'new'));
+  const seventh = await pulled();
+  assert.deepEqual(seventh.told, [...sixth.told.slice(0, 3), 'HDDS-52 Patch Available', 'HDDS-53 Open', 'HDDS-54 Open']);
+  assert.match(jiraReads[0], asked(changed('HDDS-1', 'HDDS-5', 'HDDS-51', 'HDDS-52', 'HDDS-54')));
+
+  // The lists link to one of the subtasks themselves, and not to the issue anymore: the others go with it
+  answers();
+  assert.deepEqual((await pulled(linking('HDDS-1', 'HDDS-5', 'HDDS-53'))).told, seventh.told);
+  assert.deepEqual((await pulled(linking('HDDS-1', 'HDDS-53'))).told, ['HDDS-1 Closed', 'HDDS-53 Open']);
+  assert.match(jiraReads[1], asked(changed('HDDS-1', 'HDDS-53')));
 
   // No such links anymore: the issues go, and Jira isn't asked
-  await hub.saveGoals(plan(), 3);
   answers();
-  assert.deepEqual([await pulled(), jiraReads], [{told: [], version: 9, at: (await hub.getGoals()).issuesCheckedAt}, []]);
-  // ... nor when there is nothing to remove
-  assert.equal((await pulled()).version, 9);
+  const before = (await hub.getGoals()).issuesVersion;
+  assert.deepEqual([await pulled(linking()), jiraReads], [{told: [], version: before + 1, at: (await hub.getGoals()).issuesCheckedAt}, []]);
+  // ... nor when there is nothing to remove, with the lists or without
+  assert.deepEqual([(await pulled(linking())).version, (await pulled()).version, jiraReads], [before + 1, before + 1, []]);
+});
+
+test('a plan is shared with other users, and the plan of another is read by their login', async () => {
+  // Without a plan, there is nothing to share
+  await assert.rejects(hub.shareGoals(['octocat']), {code: 'not_found'});
+  const made = plan();
+  await hub.saveGoals(made, 0);
+  assert.deepEqual((await hub.getGoals()).sharedWith, []);
+  assert.deepEqual((await hub.shareGoals(['octocat', 'hubot'])).sharedWith, ['octocat', 'hubot']);
+  // With these users, and no others
+  const shared: Goals = await hub.shareGoals(['hubot']);
+  assert.deepEqual([shared.sharedWith, shared.plan, shared.version], [['hubot'], made, 1]);
+  assert.deepEqual((await hub.getGoals()).sharedWith, ['hubot']);
+  assert.deepEqual((await hub.shareGoals([])).sharedWith, []);
+
+  // What another user shares is told with the user's own goals, and read by their login
+  const other = plan({title: 'The plan of octocat', repos: ['octocat/hello-world']});
+  theirs.set('octocat', {
+    plan: JSON.stringify(other),
+    version: 3,
+    issues: [{key: 'HDDS-1', state: JSON.stringify({title: 'Title of HDDS-1', status: 'Open', category: 'new'})}],
+    issues_version: 2,
+    shared_with: [ME]
+  });
+  assert.deepEqual((await hub.getGoals()).others, ['octocat']);
+  const read: Goals = await hub.getGoals('octocat');
+  assert.deepEqual([read.plan, read.version, read.issues.map(({key, status}) => `${key} ${status}`), read.issuesVersion], [other, 3, ['HDDS-1 Open'], 2]);
+  // The user's own stay their own
+  assert.deepEqual((await hub.getGoals()).plan, made);
+  // One who doesn't share theirs
+  await assert.rejects(hub.getGoals('hubot'), {code: 'not_found'});
 });

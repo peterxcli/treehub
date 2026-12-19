@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -205,17 +206,24 @@ func TestGoalIssues(t *testing.T) {
 		t.Errorf("signed out: got %d", res.Code)
 	}
 
+	// As many as a plan may link to, one with as long a state as it may have: an issue comes with its subtasks
+	long := issue("HDDS-1", strings.Repeat("a", maxIssueState-len(`{"status":""}`)))
+	wantOK(t, pull(token, 5, at, many[:maxGoalIssues], long))
+	if g := decode[treehubv1.Goals](t, e.do("GET", "/api/goals", token, ""), http.StatusOK); g.IssuesVersion != 6 || len(g.Issues) != 2 || g.Issues[0].State != long.State {
+		t.Fatalf("got v%d, %d issues, the first of %d bytes", g.IssuesVersion, len(g.Issues), len(g.Issues[0].State))
+	}
+
 	// The plan links to none anymore
-	wantOK(t, pull(token, 5, at, nil))
-	want(get(token), "v6  at 2026-12-19T10:00:00.000Z")
-	wantOK(t, pull(token, 6, at, two, issue("HDDS-1", "Open")))
+	wantOK(t, pull(token, 6, at, nil))
+	want(get(token), "v7  at 2026-12-19T10:00:00.000Z")
+	wantOK(t, pull(token, 7, at, two, issue("HDDS-1", "Open")))
 
 	// The issues go with the plan: a pull made from it is refused, and those of a new plan start over
 	wantOK(t, e.do("DELETE", "/api/goals", token, ""))
 	if n := e.count("SELECT COUNT(*) FROM goal_issues"); n != 0 {
 		t.Fatalf("%d issues left of a deleted plan", n)
 	}
-	conflict(pull(token, 7, at, two, issue("HDDS-1", "Open")))
+	conflict(pull(token, 8, at, two, issue("HDDS-1", "Open")))
 	plan(0, "Next 90 days")
 	want(get(token), "v0  at ")
 	wantOK(t, pull(token, 0, at, two, issue("HDDS-1", "Open")))
@@ -226,4 +234,200 @@ func TestGoalIssues(t *testing.T) {
 	if n := e.count("SELECT COUNT(*) FROM goal_issues"); n != 0 {
 		t.Fatalf("%d issues left of a deleted account", n)
 	}
+}
+
+func TestGoalShares(t *testing.T) {
+	e := newTestEnv(t, Config{})
+	// GitHub takes a login the same in any case
+	owner := e.session("Octocat", 1)
+	guest := e.session("hubot", 2)
+	stranger := e.session("monalisa", 3)
+	e.now = time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+
+	// The goals as a browser reads them: the plan, who it is shared with, and whose plans are shared with the user
+	told := func(rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		g := decode[treehubv1.Goals](t, rec, http.StatusOK)
+		return fmt.Sprintf("%s | with %s | of %s", g.GetPlan(), strings.Join(g.SharedWith, ","), strings.Join(g.Others, ","))
+	}
+	get := func(token, of string) *httptest.ResponseRecorder {
+		t.Helper()
+		return e.do("GET", "/api/goals"+of, token, "")
+	}
+	plan := func(token string, version int, title string) *httptest.ResponseRecorder {
+		t.Helper()
+		body := jsonBody(t, &treehubv1.PutGoalsRequest{Plan: fmt.Sprintf(`{"title":%q}`, title)})
+		return e.do("PUT", fmt.Sprintf("/api/goals?version=%d", version), token, body)
+	}
+	share := func(token string, guests ...string) *httptest.ResponseRecorder {
+		t.Helper()
+		return e.do("PUT", "/api/goals/shares", token, jsonBody(t, &treehubv1.PutGoalSharesRequest{Guests: guests}))
+	}
+	// Which lists a browser may write, and as who
+	live := func(token, of string) string {
+		t.Helper()
+		l := decode[treehubv1.GoalsLive](t, e.do("GET", "/api/goals/live"+of, token, ""), http.StatusOK)
+		if len(l.Doc) != 32 {
+			t.Fatalf("the lists are named %q", l.Doc)
+		}
+		return fmt.Sprintf("%s as %s, owner %t", l.Doc, l.Login, l.Owner)
+	}
+	// The lists whose room the Worker tells of a request
+	room := func(rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d; body: %s", rec.Code, rec.Body)
+		}
+		return rec.Header().Get(goalsDocHeader)
+	}
+	missing := func(rec *httptest.ResponseRecorder) {
+		t.Helper()
+		wantError(t, rec, http.StatusNotFound, "not_found")
+		if doc := rec.Header().Get(goalsDocHeader); doc != "" {
+			t.Fatalf("a refused request tells the room of %s", doc)
+		}
+	}
+	want := func(got, want string) {
+		t.Helper()
+		if got != want {
+			t.Fatalf("got  %s\nwant %s", got, want)
+		}
+	}
+
+	// Without a plan, there is nothing to share, nor lists to write
+	missing(share(owner, "hubot"))
+	missing(e.do("GET", "/api/goals/live", owner, ""))
+	want(told(get(owner, "")), " | with  | of ")
+
+	// A plan comes with a name for its lists. Changing the plan tells their room
+	doc := room(plan(owner, 0, "First 90 days"))
+	want(live(owner, ""), doc+" as Octocat, owner true")
+	want(live(owner, "?of=octocat"), doc+" as Octocat, owner true")
+	want(room(plan(owner, 1, "90 days")), doc)
+	wantError(t, plan(owner, 1, "Changed in another browser"), http.StatusConflict, "version_conflict")
+	if rec := plan(owner, 1, "Changed in another browser"); rec.Header().Get(goalsDocHeader) != "" {
+		t.Fatal("a refused change tells the room")
+	}
+	if rec := get(owner, ""); room(rec) != "" {
+		t.Fatal("reading the goals tells the room")
+	}
+
+	// Nobody else reads it, nor writes its lists, until it is shared with them
+	missing(get(guest, "?of=octocat"))
+	missing(e.do("GET", "/api/goals/live?of=octocat", guest, ""))
+	want(told(get(guest, "")), " | with  | of ")
+
+	// Shared with two people, each once, one of whom has no account
+	rec := share(owner, "Hubot", "a-friend", "hubot")
+	want(room(rec), doc)
+	want(told(rec), `{"title":"90 days"} | with a-friend,hubot | of `)
+	want(told(get(owner, "")), `{"title":"90 days"} | with a-friend,hubot | of `)
+	// The guest reads the plan as its user does, but not who else it is shared with
+	want(told(get(guest, "?of=OCTOCAT")), `{"title":"90 days"} | with  | of `)
+	want(told(get(guest, "")), " | with  | of Octocat")
+	want(live(guest, "?of=octocat"), doc+" as hubot, owner false")
+	missing(get(stranger, "?of=Octocat"))
+	missing(e.do("GET", "/api/goals/live?of=Octocat", stranger, ""))
+	missing(get(guest, "?of=nobody"))
+	if res := e.do("GET", "/api/goals/live", "", ""); res.Code != http.StatusUnauthorized {
+		t.Errorf("signed out: got %d", res.Code)
+	}
+
+	// What the browsers of its user read of the plan is for the guest too, and tells the room
+	progress := jsonBody(t, &treehubv1.SaveGoalsProgressRequest{Progress: `{"merged":6}`, CheckedAt: "2026-12-19T09:30:00Z"})
+	want(room(e.do("PUT", "/api/goals/progress", owner, progress)), doc)
+	issues := jsonBody(t, &treehubv1.SaveGoalIssuesRequest{
+		CheckedAt: "2026-12-19T09:30:00Z", Keys: []string{"HDDS-1"}, Items: []*treehubv1.GoalIssue{{Key: "HDDS-1", State: `{"status":"Open"}`}},
+	})
+	want(room(e.do("POST", "/api/goals/issues", owner, issues)), doc)
+	shared := decode[treehubv1.Goals](t, get(guest, "?of=octocat"), http.StatusOK)
+	if shared.GetProgress() != `{"merged":6}` || len(shared.Issues) != 1 || shared.Issues[0].Key != "HDDS-1" {
+		t.Fatalf("the guest reads %v", shared)
+	}
+	// ... while what a guest reads on GitHub is of a plan of their own, which they don't have
+	want(room(e.do("PUT", "/api/goals/progress", guest, progress)), "")
+	wantError(t, e.do("POST", "/api/goals/issues", guest, issues), http.StatusConflict, "version_conflict")
+
+	// Shared with someone else instead
+	want(told(share(owner, "monalisa")), `{"title":"90 days"} | with monalisa | of `)
+	missing(get(guest, "?of=octocat"))
+	missing(e.do("GET", "/api/goals/live?of=octocat", guest, ""))
+	want(told(get(guest, "")), " | with  | of ")
+	want(live(stranger, "?of=octocat"), doc+" as monalisa, owner false")
+
+	many := make([]string, maxGoalGuests+1)
+	for i := range many {
+		many[i] = fmt.Sprintf("guest-%d", i)
+	}
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"too many":      share(owner, many...),
+		"not a login":   share(owner, "not a login"),
+		"none":          share(owner, ""),
+		"with a dash":   share(owner, "-hubot"),
+		"too long":      share(owner, strings.Repeat("a", 40)),
+		"their own":     share(owner, "hubot", "OCTOCAT"),
+		"not the names": e.do("PUT", "/api/goals/shares", owner, `{"guests":"hubot"}`),
+	} {
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: got %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	want(told(share(owner, many[:maxGoalGuests]...)), `{"title":"90 days"} | with `+strings.Join(sorted(many[:maxGoalGuests]), ",")+` | of `)
+	want(told(share(owner, "monalisa", "hubot")), `{"title":"90 days"} | with hubot,monalisa | of `)
+
+	// A user who changes their login on GitHub keeps their plan, and who it is shared with
+	owner = e.session("The-Octocat", 1)
+	want(told(get(guest, "")), " | with  | of The-Octocat")
+	want(live(guest, "?of=the-octocat"), doc+" as hubot, owner false")
+
+	// The lists are kept by their room, as the changes the editors made. They go with the plan, and so does who it
+	// is shared with: its room is told. Then there is nothing to tell
+	if _, err := e.db.Exec("INSERT INTO goal_updates (doc, seq, data) VALUES (?, 1, x'00'), (?, 2, x'01')", doc, doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.Exec("INSERT INTO goal_updates (doc, seq, data) VALUES ('no-such-lists', 1, x'00')"); err == nil {
+		t.Fatal("changes were kept of lists without a plan")
+	}
+	want(room(e.do("DELETE", "/api/goals", owner, "")), doc)
+	want(room(e.do("DELETE", "/api/goals", owner, "")), "")
+	if n := e.count("SELECT (SELECT COUNT(*) FROM goal_updates) + (SELECT COUNT(*) FROM goal_shares)"); n != 0 {
+		t.Fatalf("%d rows left of a deleted plan", n)
+	}
+	missing(get(guest, "?of=the-octocat"))
+	missing(e.do("GET", "/api/goals/live?of=the-octocat", guest, ""))
+	want(told(get(guest, "")), " | with  | of ")
+
+	// The lists of a new plan have another name, and it is shared with nobody
+	next := room(plan(owner, 0, "Next 90 days"))
+	if next == doc || len(next) != 32 {
+		t.Fatalf("the lists of a new plan are named %q, after %q", next, doc)
+	}
+	want(told(get(owner, "")), `{"title":"Next 90 days"} | with  | of `)
+	missing(get(guest, "?of=the-octocat"))
+
+	// A plan of one's own, next to the plans of others
+	wantOK(t, e.do("DELETE", "/api/goals", guest, ""))
+	room(plan(guest, 0, "Mine"))
+	want(told(share(owner, "hubot")), `{"title":"Next 90 days"} | with hubot | of `)
+	want(told(share(guest, "the-octocat")), `{"title":"Mine"} | with the-octocat | of The-Octocat`)
+	want(told(get(owner, "")), `{"title":"Next 90 days"} | with hubot | of hubot`)
+
+	// An account takes its plan with it: the room of its lists is told, and nobody reads it anymore
+	if _, err := e.db.Exec("INSERT INTO goal_updates (doc, seq, data) VALUES (?, 1, x'00')", next); err != nil {
+		t.Fatal(err)
+	}
+	want(room(e.do("DELETE", "/api/me", owner, "")), next)
+	if n := e.count("SELECT (SELECT COUNT(*) FROM goal_updates) + (SELECT COUNT(*) FROM goal_shares WHERE login <> 'hubot')"); n != 0 {
+		t.Fatalf("%d rows left of a deleted account", n)
+	}
+	missing(get(guest, "?of=the-octocat"))
+	// Who the others share their plans with stays, also with a user who is gone
+	want(told(get(guest, "")), `{"title":"Mine"} | with the-octocat | of `)
+	want(room(e.do("DELETE", "/api/me", stranger, "")), "")
+}
+
+func sorted(values []string) []string {
+	out := append([]string{}, values...)
+	sort.Strings(out)
+	return out
 }

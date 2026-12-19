@@ -238,9 +238,12 @@ message SaveActivityRequest {
 }
 
 // The user's goals (GET /api/goals): a plan for a stretch of time, and how far they are, going by GitHub. One of the
-// user's browsers reads that on GitHub, and saves it here for all of them. Without a plan, all fields are absent.
+// user's browsers reads that on GitHub, and saves it here for all of them. Without a plan, all fields but `others`
+// are absent. GET /api/goals?of= answers those of the plan that the user `of` shares with this one, without
+// shared_with and others; 404 not_found when there is no such plan.
 message Goals {
-  // JSON (Plan in app/src/lib/goals.ts), at most 32 KB. The server doesn't look into it.
+  // JSON (Plan in app/src/lib/goals.ts), at most 32 KB. The server doesn't look into it. What to get done in each
+  // phase isn't in it: these lists are a document that the editors of the plan write together (GoalsLive).
   optional string plan = 1;
   // Counts the changes of the plan: one is refused (version_conflict) when made from another version. 0 without a plan
   int32 version = 2;
@@ -252,18 +255,39 @@ message Goals {
   repeated GoalIssue issues = 5;
   int32 issues_version = 6; // of the issues, to save a pull made from it (SaveGoalIssuesRequest)
   optional string issues_checked_at = 7; // RFC 3339, until when the changes in Jira are in the issues. Absent at first
+  // Who the user shares the plan with: logins on GitHub, in lower case (PutGoalSharesRequest)
+  repeated string shared_with = 8;
+  // Whose plans are shared with the user: their logins. Also without a plan of their own
+  repeated string others = 9;
 }
 
 message GoalIssue {
   string key = 1; // in Jira, like "HDDS-1234"
-  // JSON (JiraIssue in app/src/lib/goals.ts), at most 1 KB. The server doesn't look into it.
+  // JSON (JiraIssue in app/src/lib/goals.ts), at most 4 KB. The server doesn't look into it.
   string state = 2;
 }
 
 // Body of PUT /api/goals?version=: the plan, made from that version of it (0 for the first plan). Returns the Goals.
-// DELETE /api/goals removes the plan and its progress.
+// DELETE /api/goals removes the plan with its progress, its lists and who it is shared with.
 message PutGoalsRequest {
   string plan = 1;
+}
+
+// Body of PUT /api/goals/shares: who the user shares their plan with, instead of who it was shared with before. They
+// may read the plan, with how far the user is and its issues (GET /api/goals?of=), and write its lists. Returns the
+// Goals; 404 not_found without a plan.
+message PutGoalSharesRequest {
+  // Logins on GitHub, in any case, at most 20, not the user's own. They need no TreeHub account yet
+  repeated string guests = 1;
+}
+
+// GET /api/goals/live, and GET /api/goals/live?of= for the plan that the user `of` shares with this one: where the
+// lists of the plan are written. The Worker asks for it before it connects a browser to the editors of that document
+// (worker-shim); 404 not_found when there is no such plan.
+message GoalsLive {
+  string doc = 1; // names the lists of the plan: a new name for each plan a user makes
+  string login = 2; // who asks
+  bool owner = 3; // whether the plan is theirs
 }
 
 // Body of PUT /api/goals/progress: what a browser read on GitHub, and when it started to. An older read than the one
@@ -279,6 +303,6 @@ message SaveGoalsProgressRequest {
 message SaveGoalIssuesRequest {
   int32 version = 1; // issues_version of the Goals
   string checked_at = 2; // RFC 3339: until when the issues have the changes in Jira. It never goes back
-  repeated string keys = 3; // of all the issues the plan links to, at most 50: the others are removed
+  repeated string keys = 3; // of all the issues the plan links to, at most 200: the others are removed
   repeated GoalIssue items = 4; // those read: the ones not there yet, and those that changed. None if nothing changed
 }

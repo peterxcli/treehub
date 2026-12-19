@@ -32,7 +32,7 @@ import {
   fetchRepos,
   fetchViewerActivity
 } from './github.ts';
-import {isOver, jiraOf, jiraSearch, progressOf, type Goals, type Plan} from './goals.ts';
+import {isOver, issuesFor, jiraSearch, progressOf, signOf, type Goals, type Linked, type Plan} from './goals.ts';
 import {JIRA_ACCESS, fetchJira} from './jira.ts';
 import {
   knownOf,
@@ -929,31 +929,37 @@ export async function setActivityPaused(paused: boolean): Promise<ActivityStatus
 
 /**
  * Brings the progress of the user's plan on the backend up to date with GitHub: reads which pull requests count and
- * the states of what the plan links to, all of it each time, and saves it. The backend keeps the latest read,
- * whichever browser saves it: this needs no version. Along with it, pulls the issues the plan links to in Apache's
+ * the states of what its lists link to, all of it each time, and saves it. The backend keeps the latest read,
+ * whichever browser saves it: this needs no version. Along with it, pulls the issues the lists link to in Apache's
  * Jira (see pullIssues).
  * @param ifOlderThanMs leaves the progress as it is if it was read more recently than this, or once nothing more can
  *   count; without it, GitHub is read anyway
+ * @param linked what the lists link to, from the dashboard, which has them open. Without it, what they linked to
+ *   when one last told: the backend keeps the lists as a document, which only the dashboard reads
  */
-async function pullGoals(auth: Auth, ifOlderThanMs?: number): Promise<Goals> {
+async function pullGoals(auth: Auth, ifOlderThanMs?: number, linked?: Linked): Promise<Goals> {
   const startedAt = now();
   // The token right away, as for the activity
   const [goals, token] = await Promise.all([backend(api.getGoals(auth.session)), githubToken(auth)]);
   const {plan, checkedAt} = goals;
   if (!plan) return goals;
+  const known = progressOf(goals);
   // The progress of a plan with other days or repositories is of no use
-  if (ifOlderThanMs !== undefined && checkedAt && progressOf(goals)) {
+  if (ifOlderThanMs !== undefined && checkedAt && known) {
     if (isOver(goals) || Date.now() - Date.parse(checkedAt) < ifOlderThanMs) return goals;
   }
   if (!token) throw new Error('TreeHub has no GitHub token to read your progress with. Please sign in again.');
-  const [progress] = await Promise.all([fetchProgress(token, auth.account.login, plan), pullIssues(auth, goals)]);
+  const refs = linked ? linked.refs : (known ? known.links : []).map(({repo, number}) => ({repo, number}));
+  const keys = linked ? linked.jira : goals.issues.map(({key}) => key);
+  const [progress] = await Promise.all([fetchProgress(token, auth.account.login, plan, refs), pullIssues(auth, goals, keys)]);
+  progress.linked = linked ? signOf(linked) : known && known.linked;
   // With the issues as they are then
   return backend(api.saveGoalsProgress(auth.session, progress, startedAt));
 }
 
 /**
- * Brings the issues that the plan links to in Apache's Jira up to date on the backend, as a pull does the queue, in
- * a browser that the user allowed to read Jira:
+ * Brings the issues that the lists link to in Apache's Jira (`keys`), and their subtasks, up to date on the backend,
+ * as a pull does the queue, in a browser that the user allowed to read Jira:
  * 1. takes the issues, and how far Jira was read, from the backend (`goals`);
  * 2. asks Jira for the issues that the backend lacks, and for those of the others that changed since;
  * 3. saves them and the new position on the backend, all at once. Without changes, only the position.
@@ -961,8 +967,7 @@ async function pullGoals(auth: Auth, ifOlderThanMs?: number): Promise<Goals> {
  * pull goes on from there. Nor is one that Jira didn't answer, which is no reason not to tell of GitHub: the issues
  * stay as they are.
  */
-async function pullIssues(auth: Auth, goals: Goals): Promise<void> {
-  const keys = jiraOf(goals.plan!);
+async function pullIssues(auth: Auth, goals: Goals, keys: string[]): Promise<void> {
   // Nothing to read, nor to remove
   if (!keys.length && !goals.issues.length) return;
   if (!(await chrome.permissions.contains(JIRA_ACCESS))) return;
@@ -970,23 +975,31 @@ async function pullIssues(auth: Auth, goals: Goals): Promise<void> {
   const startedAt = now();
   try {
     const read = keys.length ? await fetchJira(jiraSearch(keys, goals, Date.now())) : [];
-    await backend(api.saveGoalIssues(auth.session, goals, keys, read, startedAt));
+    const kept = issuesFor(keys, [...goals.issues.filter(({key}) => !read.some((each) => each.key === key)), ...read]);
+    await backend(api.saveGoalIssues(auth.session, goals, kept, read.filter(({key}) => kept.includes(key)), startedAt));
   } catch (err) {
     if (!(err instanceof ConflictError)) console.warn("[TreeHub] reading Apache's Jira failed:", err);
   }
 }
 
-/** Brings the progress up to date for the dashboard, which waits for it. Returns the goals. */
-export function refreshGoals(ifOlderThanMs?: number): Promise<Goals> {
+/** Brings the progress up to date for the dashboard, which waits for it and tells what its lists link to. Returns the goals. */
+export function refreshGoals(ifOlderThanMs?: number, linked?: Linked): Promise<Goals> {
   // After the pull under way, which may do the same
-  const run = pulls.then(async () => pullGoals(await requireAuth(), ifOlderThanMs));
+  const run = pulls.then(async () => pullGoals(await requireAuth(), ifOlderThanMs, linked));
   pulls = run.catch(() => undefined);
   return run;
 }
 
-export async function getGoals(): Promise<Goals> {
+/** The user's goals, or those of a user who shares their plan with them (`of`). */
+export async function getGoals(of?: string): Promise<Goals> {
   const auth = await requireAuth();
-  return backend(api.getGoals(auth.session));
+  return backend(api.getGoals(auth.session, of));
+}
+
+/** Shares the user's plan with these users, and no others. */
+export async function shareGoals(guests: string[]): Promise<Goals> {
+  const auth = await requireAuth();
+  return backend(api.putGoalShares(auth.session, guests));
 }
 
 /** Saves the plan as the user changed it from a version of it. Refused if another browser changed it meanwhile. */

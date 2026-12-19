@@ -1,7 +1,7 @@
 // Messages that the dashboard and the content script (src/view.hub.js, src/view.credentials.js) send to the
 // background worker with chrome.runtime.sendMessage. The worker answers every request with a Reply.
 import type {CredentialProblem, ResponseInfo} from './credentials.ts';
-import type {Plan} from './goals.ts';
+import type {Linked, Plan} from './goals.ts';
 import type {FinishedRef} from './status.ts';
 
 export type Request =
@@ -34,8 +34,9 @@ export type Request =
   | {type: 'treehub:refreshActivity'; ifOlderThanMs?: number}
   | {type: 'treehub:clearActivity'}
   | {type: 'treehub:setActivityPaused'; paused: boolean}
-  | {type: 'treehub:getGoals'}
-  | {type: 'treehub:refreshGoals'; ifOlderThanMs?: number}
+  | {type: 'treehub:getGoals'; of?: string}
+  | {type: 'treehub:refreshGoals'; ifOlderThanMs?: number; linked?: Linked}
+  | {type: 'treehub:shareGoals'; guests: string[]}
   // `version`: the one of the plan the user changed, 0 for a new plan
   | {type: 'treehub:saveGoals'; plan: Plan; version: number}
   | {type: 'treehub:deleteGoals'};

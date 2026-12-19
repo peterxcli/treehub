@@ -107,9 +107,11 @@ async function handle(request: Request): Promise<unknown> {
     case 'treehub:setActivityPaused':
       return hub.setActivityPaused(request.paused);
     case 'treehub:getGoals':
-      return hub.getGoals();
+      return hub.getGoals(request.of);
     case 'treehub:refreshGoals':
-      return hub.refreshGoals(request.ifOlderThanMs);
+      return hub.refreshGoals(request.ifOlderThanMs, request.linked);
+    case 'treehub:shareGoals':
+      return hub.shareGoals(request.guests);
     case 'treehub:saveGoals':
       return hub.saveGoals(request.plan, request.version);
     case 'treehub:deleteGoals':

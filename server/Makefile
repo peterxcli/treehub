@@ -1,7 +1,7 @@
 # Build the Go Worker (TinyGo -> Wasm) and generate code from the proto / SQL specs.
 
 WASM_OUT := build/app.wasm
-SHIM := worker-shim/worker.mjs worker-shim/runtime.mjs worker-shim/wasm_exec.js
+SHIM := worker-shim/worker.mjs worker-shim/room.mjs worker-shim/runtime.mjs worker-shim/wasm_exec.js
 
 .PHONY: all gen proto sqlc worker dev deploy test clean
 

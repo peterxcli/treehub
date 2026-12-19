@@ -1,10 +1,10 @@
 // What to get done in a phase, while the user writes it as it shows: what the keys and the buttons of the editor
 // (dashboard/components/ItemsEditor.vue) make of its rows. Pure functions, from the rows and what is selected in them
 // to the rows after the change, and what is selected then.
-import {labelOf, readItems, readParts, writeItems, writeParts, type Item, type Part} from './goals.ts';
+import {issueOf, issueUrl, labelOf, readItems, readParts, writeItems, writeParts, type Item, type Part} from './goals.ts';
 
 /** A line in the editor: an item of the list, or a remark, which has no `done`. One without parts is empty. */
-export type Row = Omit<Item, 'line'>;
+export type Row = Item;
 
 /** A place in the rows: in which of them, and after how many characters of its text. */
 export interface Point {
@@ -26,8 +26,9 @@ export interface Edit {
 
 const caret = (row: number, offset: number): Selected => ({from: {row, offset}, to: {row, offset}});
 export const isCaret = ({from, to}: Selected): boolean => from.row === to.row && from.offset === to.offset;
-/** A remark is always at the edge. */
-const line = (depth: number, done: boolean | undefined, parts: Part[]): Row => (done === undefined ? {depth: 0, parts} : {depth, done, parts});
+/** A remark is always at the edge, and has nothing under it. */
+const line = (depth: number, done: boolean | undefined, parts: Part[], subs?: string): Row =>
+  done === undefined ? {depth: 0, parts} : {depth, done, parts, ...(subs ? {subs} : {})};
 /** A row of the same kind as another, not done. */
 const like = (row: Row, parts: Part[] = []): Row => line(row.depth, row.done === undefined ? undefined : false, parts);
 
@@ -69,7 +70,7 @@ export function tidy(rows: Row[]): Row[] {
       while (above.length && row.depth < above[above.length - 1]) above.pop();
       if (!above.length || row.depth > above[above.length - 1]) above.push(row.depth);
     }
-    return line(above.length - 1, row.done, join(row.parts));
+    return line(above.length - 1, row.done, join(row.parts), row.subs);
   });
   return tidied.length ? tidied : [line(0, false, [])];
 }
@@ -79,7 +80,7 @@ const edit = (rows: Row[], selected: Selected): Edit => ({rows: tidy(rows), sele
 const swap = (rows: Row[], from: number, to: number, ...others: Row[]): Row[] => [...rows.slice(0, from), ...others, ...rows.slice(to + 1)];
 
 /** The lines of a text (see readItems), as rows. */
-export const readRows = (text: string): Row[] => readItems(text).map(({depth, done, parts}) => line(depth, done, parts));
+export const readRows = (text: string): Row[] => readItems(text);
 
 /** What was copied as text, as rows to put in. A line that isn't an item is what it says, with the spaces around it. */
 export function readPasted(text: string): Row[] {
@@ -145,8 +146,16 @@ export function copied(rows: Row[], {from, to}: Selected): string {
 export function split(rows: Row[], at: Point): Edit {
   const row = rows[at.row];
   if (!lengthOf(row)) return row.done === undefined ? {rows, selected: caret(at.row, 0)} : lift(rows, at.row);
+  // What was put under the row for its links (see withSubtasks) stays told with them, on whichever row they are now
+  const told = (half: Row): Row => line(half.depth, half.done, half.parts, half.parts.some(({url}) => issueOf(url)) ? row.subs : undefined);
+  // At the end of an item that has rows under it, the new one is the first of them: they stay under their item
+  if (at.offset === lengthOf(row) && under(rows, at.row) > at.row + 1) {
+    return edit(swap(rows, at.row + 1, at.row, line(row.depth + 1, false, [])), caret(at.row + 1, 0));
+  }
   // At its start, the row goes down as it is
-  const halves = at.offset ? [{...row, parts: slice(row.parts, 0, at.offset)}, like(row, slice(row.parts, at.offset))] : [like(row), row];
+  const halves = at.offset
+    ? [told({...row, parts: slice(row.parts, 0, at.offset)}), told(like(row, slice(row.parts, at.offset)))]
+    : [like(row), row];
   return edit(swap(rows, at.row, at.row, ...halves), caret(at.row + 1, 0));
 }
 
@@ -191,8 +200,48 @@ export function box(rows: Row[], selected: Selected): Edit {
   const within = (index: number) => index >= selected.from.row && index <= selected.to.row;
   const all = rows.every((row, index) => !within(index) || row.done !== undefined);
   return edit(
-    rows.map((row, index) => (within(index) ? line(row.depth, all ? undefined : row.done || false, row.parts) : row)),
+    rows.map((row, index) => (within(index) ? line(row.depth, all ? undefined : row.done || false, row.parts, row.subs) : row)),
     selected
+  );
+}
+
+/** Where the rows end that are under one. */
+function under(rows: Row[], at: number): number {
+  let end = at + 1;
+  while (rows[at].done !== undefined && end < rows.length && rows[end].done !== undefined && rows[end].depth > rows[at].depth) end++;
+  return end;
+}
+
+/**
+ * Moves the rows that are selected up (`by` -1) or down (1), with the items under them, past the row before or after
+ * that is as far in, and what is under that one.
+ */
+export function move(rows: Row[], selected: Selected, by: 1 | -1): Edit {
+  const {from, to} = selected;
+  // From the outermost of them, with all that is under it
+  let start = from.row;
+  for (let at = from.row; at <= to.row; at++) if (rows[at].depth < rows[start].depth) start = at;
+  const top = rows[start].depth;
+  start = from.row;
+  let end = under(rows, to.row);
+  while (end < rows.length && rows[end].done !== undefined && rows[end].depth > top) end++;
+  // The row to pass: before, the nearest that is as far in, unless what they are under comes first
+  let [first, last] = [start, end];
+  if (by < 0) {
+    first = start - 1;
+    while (first >= 0 && rows[first].done !== undefined && rows[first].depth > top) first--;
+    if (first < 0 || (rows[first].depth < top && rows[first].done !== undefined) || (rows[first].done === undefined && top)) return {rows, selected};
+  } else {
+    if (end >= rows.length || (rows[end].done !== undefined && rows[end].depth < top) || (rows[end].done === undefined && top)) return {rows, selected};
+    last = under(rows, end);
+  }
+  const moved = rows.slice(start, end);
+  const passed = by < 0 ? rows.slice(first, start) : rows.slice(end, last);
+  const shift = by < 0 ? -passed.length : passed.length;
+  const place = ({row, offset}: Point): Point => ({row: row + shift, offset});
+  return edit(
+    [...rows.slice(0, first), ...(by < 0 ? [...moved, ...passed] : [...passed, ...moved]), ...rows.slice(last)],
+    {from: place(from), to: place(to)}
   );
 }
 
@@ -283,4 +332,67 @@ export function spaced(rows: Row[], at: Point): Edit | undefined {
   const box = row.done === undefined && before.length === 1 && !before[0].url && BOX.exec(before[0].text);
   if (!box) return linkBefore(rows, at);
   return edit(swap(rows, at.row, at.row, line(0, /x/i.test(box[1] || ''), slice(row.parts, at.offset))), caret(at.row, 0));
+}
+
+// ---------- Subtasks ----------
+
+/** A subtask of an issue in Jira, and whether it still is to do. */
+export interface Subtask {
+  key: string;
+  open: boolean;
+}
+
+/** The keys of the issues in Jira that the rows under one link to. */
+const linkedUnder = (rows: Row[], at: number): Set<string> =>
+  new Set(rows.slice(at + 1, under(rows, at)).flatMap(({parts}) => parts.flatMap(({url}) => issueOf(url) || [])));
+
+const subtaskRow = (depth: number, key: string): Row => line(depth, false, [{text: key, url: issueUrl(key)}]);
+
+/**
+ * With the subtasks of the issues that the items link to, each as an item under its own: those that are still to do,
+ * in the order Jira has them in, once. A subtask that the user took away doesn't come back, nor does one that is
+ * under the item already. Undefined when there is nothing to put.
+ * @param subtasksOf the subtasks of an issue, by its key; none for an issue without, or one that isn't known
+ */
+export function withSubtasks(rows: Row[], subtasksOf: (key: string) => Subtask[]): Row[] | undefined {
+  const all = [...rows];
+  let changed = false;
+  // From the last row: what is put under one doesn't move those before it
+  for (let at = all.length - 1; at >= 0; at--) {
+    const row = all[at];
+    if (row.done === undefined) continue;
+    // Each once, though the item links to their issue twice
+    const subtasks = [...new Map(row.parts.flatMap(({url}) => subtasksOf(issueOf(url) || '')).map((each) => [each.key, each])).values()];
+    const seen = new Set((row.subs || '').split(' '));
+    if (subtasks.every(({key}) => seen.has(key))) continue;
+    const there = linkedUnder(all, at);
+    const added = subtasks.filter(({key, open}) => open && !seen.has(key) && !there.has(key));
+    all[at] = {...row, subs: [...new Set([...(row.subs ? row.subs.split(' ') : []), ...subtasks.map(({key}) => key)])].join(' ')};
+    // After what is under the item
+    all.splice(under(all, at), 0, ...added.map(({key}) => subtaskRow(row.depth + 1, key)));
+    changed = true;
+  }
+  return changed ? tidy(all) : undefined;
+}
+
+/** Whether a subtask is under an item: the rows under it link to it. */
+export const hasSubtask = (rows: Row[], at: number, key: string): boolean => linkedUnder(rows, at).has(key);
+
+/**
+ * Puts a subtask under an item, after what is there, or takes away the rows under it that link to it, with what is
+ * under them.
+ */
+export function setSubtask(rows: Row[], at: number, key: string, on: boolean): Edit {
+  const end = under(rows, at);
+  // The user chose: it isn't put there, or back, for them anymore (see withSubtasks)
+  const item = {...rows[at], subs: [...new Set([...(rows[at].subs ? rows[at].subs!.split(' ') : []), key])].join(' ')};
+  if (on) return edit([...rows.slice(0, at), item, ...rows.slice(at + 1, end), subtaskRow(item.depth + 1, key), ...rows.slice(end)], caret(end, key.length));
+  const kept: Row[] = [];
+  for (let each = at + 1; each < end; ) {
+    const links = rows[each].parts.some(({url}) => issueOf(url) === key);
+    const next = links ? under(rows, each) : each + 1;
+    if (!links) kept.push(rows[each]);
+    each = next;
+  }
+  return edit([...rows.slice(0, at), item, ...kept, ...rows.slice(end)], caret(at, lengthOf(item)));
 }

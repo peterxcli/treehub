@@ -1,17 +1,21 @@
 <script setup lang="ts">
 // What to get done in a phase, written as it shows: a row with a checkbox for each item, under the one above when
-// it is moved in, and links by their text. What is kept is the text of the rows (writeItems in lib/goals.ts).
+// it is moved in, and links by their text, each with what GitHub or Jira says of what it is to. The rows are a text
+// that several editors write at once (lib/lists.ts): what this one changes goes into the text, and what the others
+// change comes from it, with where they are.
 //
 // The rows on the page are the user's to type in: the browser does that, and the rows are read back from the page.
 // Whatever changes the rows themselves (a new row, joining two, moving one in, pasting) is worked out apart from the
 // page (lib/items.ts), and the rows are drawn again.
-import {nextTick, onMounted, ref, useTemplateRef, watch} from 'vue';
-import {writeItems, type Part} from '../../lib/goals.ts';
+import {computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch} from 'vue';
+import * as Y from 'yjs';
+import {issueOf, subtasksOf, type Part} from '../../lib/goals.ts';
 import {
   besideLink,
   box,
   copied,
   cut,
+  hasSubtask,
   insert,
   isCaret,
   joinNext,
@@ -21,8 +25,9 @@ import {
   linkAll,
   linkAt,
   linkBefore,
+  move,
   readPasted,
-  readRows,
+  setSubtask,
   shift,
   spaced,
   split,
@@ -34,63 +39,115 @@ import {
   type Row,
   type Selected
 } from '../../lib/items.ts';
+import {anchorAt, held, hold, pointAt, readText, writeText, type Anchor, type Held} from '../../lib/lists.ts';
+import {jiraChip, toldOf, type Chip, type Known} from '../chips.ts';
+import {OCTICONS} from '../icons.ts';
+import type {Peer, Presence} from '../live.ts';
 import {readHtml} from '../pasted.ts';
 
 const props = defineProps<{
-  /** The text of the rows */
-  modelValue: string;
+  /** The rows, as the editors share them */
+  text: Y.Text;
+  /** Which list it is, for the other editors */
+  list: string;
   /** What the rows are, for who can't see them */
   label: string;
+  /** What GitHub and Jira said of what the rows link to */
+  known: Known;
+  /** The other editors, with where they are */
+  peers: Peer[];
 }>();
-const emit = defineEmits<{'update:modelValue': [text: string]}>();
+const emit = defineEmits<{
+  /** Where the user is in the rows now, or where their pointer is over them */
+  show: [presence: Presence];
+  /** The caret isn't in the rows anymore */
+  leave: [];
+}>();
 
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
+const ALT = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt+';
 // How wide the checkbox of an item is, with the space after it
 const BOX_PX = 24;
 // What is typed without a pause this long is undone at once
 const TYPING_MS = 1000;
-const MAX_UNDO = 200;
+// Text without width, for the caret to be in after what is told of a link at the end of a row
+const FILL = '\u200B';
+// More than a list ever is. What is put in at once (pasted, dictated) doesn't make it longer: the room takes a
+// change of up to 1 MB
+const MOST_CHARS = 100000;
+// The colors of the other editors: each has one that the others here don't
+const COLORS = ['#bf3989', '#1a7f37', '#bc4c00', '#8250df', '#1b7c83', '#9a6700', '#cf222e', '#6639ba'];
 
 const page = useTemplateRef<HTMLElement>('page');
 const address = useTemplateRef<HTMLInputElement>('address');
 
-/** The rows, and what was selected in them. */
-interface State {
-  rows: Row[];
-  selected?: Selected;
-}
-
+// What makes the changes of this editor, among those of the text
+const me = Symbol('editor');
 let rows: Row[] = [];
-// The text of the rows, as the form has it
-let told = '';
-// What Undo goes back to, and what Redo goes forth to again
-const past: State[] = [];
-const future: State[] = [];
-// How it was before the browser types, and when it last did
-let before: State = {rows};
-let typedAt = 0;
+// Counts the times the rows were drawn, for what shows along with them
+const drawn = ref(0);
+// What is selected, held to its text: it stays there while others write
+let holding: Held | undefined;
+// The row the caret is in
+const at = ref(0);
+let shown = false;
+// While the letters of another script are composed, the page isn't touched; whether the others wrote meanwhile
+let composing = false;
+let stale = false;
+let undo: Y.UndoManager;
 // The link being set: its address, what it is set on, and whether that is a link already
-const linking = ref<{url: string; selected: Selected; linked: boolean} | null>(null);
+const linking = ref<{url: string; held: Held; linked: boolean} | null>(null);
+// The item whose subtasks are being chosen: where it starts, and the issue it links to
+const choosing = ref<{from: Anchor; key: string} | null>(null);
 
 // ---------- The page ----------
 
-function rowElement({depth, done, parts}: Row): HTMLElement {
+const isTold = (node: Node | null): node is HTMLElement => node instanceof HTMLElement && node.dataset.told !== undefined;
+const clean = (text: string) => text.replaceAll(FILL, '');
+
+function chipElement({label, tone, icon}: Chip): HTMLElement {
+  const chip = document.createElement('span');
+  chip.className = `chip ${tone}`;
+  chip.innerHTML = `<svg class="octicon" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">${OCTICONS[icon]}</svg>`;
+  chip.append(` ${label}`);
+  return chip;
+}
+
+function rowElement({depth, done, parts, subs}: Row): HTMLElement {
   const element = document.createElement('div');
   if (done !== undefined) {
     element.dataset.done = String(done);
     element.style.setProperty('--depth', String(depth));
   }
-  for (const {text, url} of parts) {
-    if (!url) {
-      element.append(text);
-      continue;
+  // What doesn't show is on the row all the same, to read it back with what the browser typed
+  if (subs) element.dataset.subs = subs;
+  parts.forEach((part, index) => {
+    if (!part.url) {
+      element.append(part.text);
+      return;
     }
     const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.title = url;
-    anchor.textContent = text;
+    anchor.href = part.url;
+    anchor.title = part.url;
+    anchor.textContent = part.text;
     element.append(anchor);
-  }
+    const about = toldOf(props.known, part);
+    if (!about) return;
+    // Not text of the row: the caret goes past it
+    const told = document.createElement('span');
+    told.className = 'goal-told';
+    told.contentEditable = 'false';
+    told.dataset.told = '';
+    if (about.title) {
+      const title = document.createElement('span');
+      title.className = 'muted';
+      title.textContent = ` ${about.title}`;
+      told.append(title);
+    }
+    told.append(chipElement(about.chip));
+    element.append(told);
+    if (index === parts.length - 1) element.append(FILL);
+  });
   // An empty row has a line to put the caret on
   if (!parts.length) element.append(document.createElement('br'));
   return element;
@@ -99,18 +156,34 @@ function rowElement({depth, done, parts}: Row): HTMLElement {
 /** Shows rows, with something selected in them. */
 function draw(next: Row[], selected?: Selected) {
   rows = next;
-  page.value!.replaceChildren(...rows.map(rowElement));
+  const wanted = rows.map(rowElement);
+  for (const node of [...page.value!.childNodes]) if (!(node instanceof HTMLElement)) node.remove();
+  // Only the rows that aren't as they were
+  wanted.forEach((element, index) => {
+    const there = page.value!.children[index];
+    if (!there) page.value!.append(element);
+    else if (there.outerHTML !== element.outerHTML) there.replaceWith(element);
+  });
+  while (page.value!.children.length > wanted.length) page.value!.lastElementChild!.remove();
   if (selected) select(selected);
-  tell();
+  settle();
 }
 
-/** Tells the form the text of the rows, when it changed. */
-function tell() {
+/** What shows along with the rows. */
+function settle() {
   page.value!.classList.toggle('blank', rows.length === 1 && !lengthOf(rows[0]));
-  const text = writeItems(rows);
-  if (text === told) return;
-  told = text;
-  emit('update:modelValue', text);
+  drawn.value++;
+}
+
+/** The texts of a row, without what is told of its links. */
+function textsOf(element: Element): Text[] {
+  const texts: Text[] = [];
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    const told = text.parentElement!.closest('[data-told]');
+    if (!told || !element.contains(told)) texts.push(text as Text);
+  }
+  return texts;
 }
 
 /** The rows as they are on the page, after the browser typed in them. */
@@ -119,14 +192,15 @@ function read(): Row[] {
     // Text that isn't in a row is a row of its own
     if (!(node instanceof HTMLElement)) return node.nodeValue ? [{depth: 0, parts: [{text: node.nodeValue}]}] : [];
     const parts: Part[] = [];
-    const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+    for (const text of textsOf(node)) {
       const anchor = text.parentElement!.closest('a');
       const url = anchor && node.contains(anchor) && anchor.getAttribute('href');
-      parts.push(url ? {text: text.nodeValue!, url} : {text: text.nodeValue!});
+      const value = clean(text.nodeValue!);
+      if (value) parts.push(url ? {text: value, url} : {text: value});
     }
-    const {done} = node.dataset;
-    return [done === undefined ? {depth: 0, parts} : {depth: Number(node.style.getPropertyValue('--depth')), done: done === 'true', parts}];
+    const {done, subs} = node.dataset;
+    if (done === undefined) return [{depth: 0, parts}];
+    return [{depth: Number(node.style.getPropertyValue('--depth')), done: done === 'true', parts, ...(subs ? {subs} : {})}];
   });
 }
 
@@ -136,18 +210,25 @@ const isDrawn = () => page.value!.innerHTML === rows.map((row) => rowElement(row
 // ---------- What is selected ----------
 
 /** The place in the rows of a place on the page. */
-function pointAt(node: Node, offset: number): Point {
+function pointOn(node: Node, offset: number): Point {
   const elements = [...page.value!.children];
   const row = elements.findIndex((element) => element.contains(node));
   // Between the rows: at the start of the one after, or at the end of the last
   if (row < 0) {
     const last = elements.length - 1;
-    return offset > last ? {row: last, offset: elements[last].textContent!.length} : {row: offset, offset: 0};
+    return offset > last ? {row: last, offset: lengthOf(rows[last])} : {row: offset, offset: 0};
   }
-  const start = document.createRange();
-  start.setStart(elements[row], 0);
-  start.setEnd(node, offset);
-  return {row, offset: start.toString().length};
+  const before = document.createRange();
+  before.setStart(elements[row], 0);
+  before.setEnd(node, offset);
+  let count = 0;
+  for (const text of textsOf(elements[row])) {
+    if (text === node) return {row, offset: count + clean(text.nodeValue!.slice(0, offset)).length};
+    // All of it comes before the place, or none
+    if (before.comparePoint(text, text.length) > 0) break;
+    count += clean(text.nodeValue!).length;
+  }
+  return {row, offset: count};
 }
 
 /** What is selected in the rows; undefined when the caret is elsewhere. */
@@ -155,9 +236,9 @@ function selection(): Selected | undefined {
   const selected = getSelection()!;
   if (!selected.rangeCount || !page.value!.contains(selected.anchorNode) || !page.value!.contains(selected.focusNode)) return undefined;
   const range = selected.getRangeAt(0);
-  const [from, to] = [pointAt(range.startContainer, range.startOffset), pointAt(range.endContainer, range.endOffset)];
+  const [from, to] = [pointOn(range.startContainer, range.startOffset), pointOn(range.endContainer, range.endOffset)];
   // Three clicks select a row up to the start of the next one, which isn't meant
-  if (to.row > from.row && !to.offset) return {from, to: {row: to.row - 1, offset: page.value!.children[to.row - 1].textContent!.length}};
+  if (to.row > from.row && !to.offset) return {from, to: {row: to.row - 1, offset: lengthOf(rows[to.row - 1])}};
   return {from, to};
 }
 
@@ -167,15 +248,18 @@ function isInOneRow(): boolean {
   return [...page.value!.children].some((element) => element.contains(range.startContainer) && element.contains(range.endContainer));
 }
 
-/** The place on the page of a place in the rows. */
+/** The place on the page of a place in the rows: after what is told of a link that ends there. */
 function nodeAt({row, offset}: Point): [Node, number] {
   const element = page.value!.children[row];
-  const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   let left = offset;
-  let last: Node | null = null;
-  for (let text = texts.nextNode(); text; text = texts.nextNode()) {
-    if (left <= text.nodeValue!.length) return [text, left];
-    left -= text.nodeValue!.length;
+  let last: Text | undefined;
+  for (const text of textsOf(element)) {
+    const value = text.nodeValue!;
+    const length = clean(value).length;
+    const anchor = text.parentElement!.closest('a');
+    const told = left === length && anchor && element.contains(anchor) && isTold(anchor.nextSibling);
+    if (left <= length && !told) return [text, value === FILL ? 1 : left];
+    left -= length;
     last = text;
   }
   return last ? [last, last.nodeValue!.length] : [element, 0];
@@ -187,57 +271,124 @@ function select({from, to}: Selected) {
   page.value!.children[to.row].scrollIntoView({block: 'nearest'});
 }
 
+const endOf = (all: Row[]): Selected => {
+  const end = {row: all.length - 1, offset: lengthOf(all[all.length - 1])};
+  return {from: end, to: end};
+};
+
 /** What is selected, or else the end of the rows. */
-function selectedOrEnd(): Selected {
-  const end = {row: rows.length - 1, offset: lengthOf(rows[rows.length - 1])};
-  return selection() || {from: end, to: end};
+const selectedOrEnd = (): Selected => selection() || endOf(rows);
+
+/** What follows a place on the page, in its row; nothing at its end. */
+function after(node: Node, offset: number): Node | null {
+  if (node instanceof Text ? offset < node.length : node.childNodes[offset]) return node instanceof Text ? node : node.childNodes[offset];
+  let last = node;
+  while (last !== page.value && last.parentNode !== page.value && !last.nextSibling) last = last.parentNode!;
+  return last === page.value || last.parentNode === page.value ? null : last.nextSibling;
+}
+
+/** Whether a place in the rows is at the end of a link that something is told of. */
+function isAfterTold({row, offset}: Point): boolean {
+  let end = 0;
+  return rows[row].parts.some((part) => (end += part.text.length) === offset && !!part.url && !!toldOf(props.known, part));
+}
+
+/** Where the character before a place starts: all of it, when it is made of several. */
+function before({row, offset}: Point): Point {
+  const text = rows[row].parts.map((part) => part.text).join('').slice(0, offset);
+  const [last] = [...new Intl.Segmenter().segment(text)].slice(-1);
+  return {row, offset: last ? last.index : 0};
+}
+
+/** Follows what is selected: holds it to the text, and tells the other editors. */
+function onSelectionChange() {
+  const selected = selection();
+  if (!selected || document.activeElement !== page.value) return leave();
+  if (composing) return;
+  // The caret isn't between a link and what is told of it: what is typed there comes after both
+  const {anchorNode, anchorOffset} = getSelection()!;
+  if (isCaret(selected) && isTold(after(anchorNode!, anchorOffset))) return select(selected);
+  holding = hold(props.text, rows, selected);
+  at.value = selected.to.row;
+  shown = true;
+  emit('show', {list: props.list, held: holding});
+}
+
+function leave() {
+  if (shown) emit('leave');
+  shown = false;
 }
 
 // ---------- Changes ----------
 
-function remember(state: State = {rows, selected: selection()}) {
-  past.push(state);
-  if (past.length > MAX_UNDO) past.shift();
-  future.length = 0;
+/** Puts rows into the text: what differs from what it says. */
+function write(next: Row[]) {
+  rows = next;
+  props.text.doc!.transact(() => writeText(props.text, next), me);
 }
 
-/** Makes a change of the rows that the browser has no part in. */
-function change({rows: next, selected}: Edit) {
-  remember();
-  typedAt = 0;
+/**
+ * Makes a change of the rows that the browser has no part in: one to undo by itself, back to what was selected
+ * before it.
+ */
+function change({rows: next, selected}: Edit, before = selection()) {
+  if (before) holding = hold(props.text, rows, before);
+  undo.stopCapturing();
+  write(next);
+  undo.stopCapturing();
   draw(next, selected);
+  holding = hold(props.text, rows, selected);
 }
 
-/** The rows with others in place of what is selected. */
+const sizeOf = (all: Row[]): number => all.reduce((sum, {parts}) => sum + 1 + parts.reduce((length, {text, url}) => length + text.length + (url || '').length, 0), 0);
+
+/** The rows with others in place of what is selected; as they are, when that would be too much for a list. */
 function replaced(selected: Selected, added: Row[]): Edit {
   const cleared = cut(rows, selected);
+  if (sizeOf(cleared.rows) + sizeOf(added) > MOST_CHARS) return {rows, selected};
   return added.length ? insert(cleared.rows, cleared.selected.from, added) : cleared;
 }
 
-/** Goes back to how it was (from the past to the future), or forth again. */
-function travel(from: State[], to: State[]) {
-  const state = from.pop();
-  if (!state) return;
-  to.push({rows, selected: selection()});
-  typedAt = 0;
-  draw(state.rows, state.selected);
+/** What another editor changed, or what was undone: the rows as the text says them now. */
+function onText(_event: Y.YTextEvent, transaction: Y.Transaction) {
+  if (transaction.origin === me) return;
+  if (composing) {
+    stale = true;
+    return;
+  }
+  const next = readText(props.text);
+  draw(next, document.activeElement === page.value && holding ? held(props.text, next, holding) : undefined);
 }
 
-/** Starts over from a text. */
-function start(text: string) {
-  past.length = 0;
-  future.length = 0;
-  const first = tidy(readRows(text));
-  // The rows may be written otherwise than the text they were read from, which the form keeps until they change
-  told = writeItems(first);
-  draw(first);
-}
+onMounted(() => {
+  // What this editor changed is its own to undo, not what the others did
+  undo = new Y.UndoManager(props.text, {trackedOrigins: new Set([me]), captureTimeout: TYPING_MS});
+  // Back to what was selected before the change
+  undo.on('stack-item-added', ({stackItem}) => stackItem.meta.set('held', holding));
+  undo.on('stack-item-popped', ({stackItem}) => {
+    const selected = stackItem.meta.get('held') && held(props.text, rows, stackItem.meta.get('held'));
+    if (selected) select(selected);
+  });
+  props.text.observe(onText);
+  document.addEventListener('selectionchange', onSelectionChange);
+  draw(readText(props.text));
+  resized.observe(page.value!);
+});
+onBeforeUnmount(() => {
+  props.text.unobserve(onText);
+  undo.destroy();
+  document.removeEventListener('selectionchange', onSelectionChange);
+  resized.disconnect();
+  leave();
+  emit('show', {over: undefined, at: undefined});
+});
 
-onMounted(() => start(props.modelValue));
+// What is told of the links changed
 watch(
-  () => props.modelValue,
-  (text) => {
-    if (text !== told) start(text);
+  () => props.known,
+  () => {
+    if (composing) stale = true;
+    else draw(rows, document.activeElement === page.value && holding ? held(props.text, rows, holding) : undefined);
   }
 );
 
@@ -246,10 +397,8 @@ watch(
 function onBeforeInput(event: InputEvent) {
   const selected = selection();
   // What is being composed (the letters of another script) can't be kept from the page
-  if (!selected || event.isComposing || event.inputType === 'insertCompositionText') {
-    before = {rows, selected};
-    return;
-  }
+  if (!selected || event.isComposing || event.inputType === 'insertCompositionText') return;
+  holding = hold(props.text, rows, selected);
   const {from} = selected;
   const type = event.inputType;
   const inRow = isInOneRow();
@@ -263,25 +412,21 @@ function onBeforeInput(event: InputEvent) {
     // Lines at once (dictated, or put in by another program) are as if they were pasted
     if (/[\r\n]/.test(text)) next = replaced(selected, readPasted(text));
     // In a row, the browser types: but not next to a link, which it would take the text into
-    else if (inRow && !(isCaret(selected) && besideLink(rows, from))) {
-      before = {rows, selected};
-      return;
-    } else next = typeText(rows, selected, text);
+    else if (inRow && !(isCaret(selected) && besideLink(rows, from))) return;
+    else next = typeText(rows, selected, text);
   } else if (type.startsWith('delete')) {
     const back = type.endsWith('Backward');
     const atEdge = back ? !from.offset : from.offset === lengthOf(rows[from.row]);
-    // In a row, the browser deletes: but not over its start or its end
-    if (isCaret(selected) ? !atEdge : inRow) {
-      before = {rows, selected};
-      return;
-    }
+    // In a row, the browser deletes: but not over its start or its end, nor what is told of a link
+    if (isCaret(selected) ? !atEdge && !(back && isAfterTold(from)) : inRow) return;
     if (!isCaret(selected)) next = cut(rows, selected);
+    else if (!atEdge) next = cut(rows, {from: before(from), to: from});
     else if (back) next = lift(rows, from.row);
     else next = joinNext(rows, from.row);
   } else if (type === 'historyUndo') {
-    travel(past, future);
+    undo.undo();
   } else if (type === 'historyRedo') {
-    travel(future, past);
+    undo.redo();
   }
   // Anything else (bold, a drop) isn't for these rows
   event.preventDefault();
@@ -289,26 +434,37 @@ function onBeforeInput(event: InputEvent) {
 }
 
 function onInput(event: Event) {
-  const {data, inputType, isComposing, timeStamp} = event as InputEvent;
-  if (timeStamp - typedAt > TYPING_MS) remember(before);
-  future.length = 0;
-  typedAt = timeStamp;
-  rows = tidy(read());
-  if (isComposing) {
-    tell();
-    return;
-  }
+  const {data, inputType, isComposing} = event as InputEvent;
+  if (isComposing || composing) return;
+  const next = tidy(read());
+  write(next);
   const selected = selection();
-  const made = inputType === 'insertText' && data === ' ' && selected ? spaced(rows, selected.from) : undefined;
+  const made = inputType === 'insertText' && data === ' ' && selected ? spaced(next, selected.from) : undefined;
   if (made) change(made);
-  else if (isDrawn()) tell();
-  else draw(rows, selected);
+  else if (isDrawn()) settle();
+  else draw(next, selected);
 }
 
-function onCompositionEnd() {
-  rows = tidy(read());
-  if (isDrawn()) tell();
-  else draw(rows, selection());
+function onCompositionStart() {
+  composing = true;
+  stale = false;
+}
+
+function onCompositionEnd(event: CompositionEvent) {
+  composing = false;
+  if (!stale) {
+    const next = tidy(read());
+    write(next);
+    if (isDrawn()) settle();
+    else draw(next, selection());
+    return;
+  }
+  // The others wrote meanwhile: what was composed goes into the rows as they are now, where it was started
+  stale = false;
+  const next = readText(props.text);
+  const selected = (holding && held(props.text, next, holding)) || endOf(next);
+  draw(next);
+  change(event.data ? typeText(next, selected, event.data) : {rows: next, selected}, selected);
 }
 
 function onKeyDown(event: KeyboardEvent) {
@@ -320,13 +476,18 @@ function onKeyDown(event: KeyboardEvent) {
     // A remark has nowhere to move: Tab leaves the rows from it
     if (!rows.slice(selected.from.row, selected.to.row + 1).some(({done}) => done !== undefined)) return;
     change(shift(rows, selected, event.shiftKey ? -1 : 1));
+  } else if (event.altKey && event.shiftKey && !mod && (key === 'arrowup' || key === 'arrowdown')) {
+    change(move(rows, selected, key === 'arrowup' ? -1 : 1));
+  } else if (key === 'arrowleft' && !mod && !event.altKey && !event.shiftKey && isCaret(selected) && isAfterTold(selected.from)) {
+    // Past what is told of the link, into the link
+    select({from: before(selected.from), to: before(selected.from)});
   } else if (mod && key === 'z') {
-    if (event.shiftKey) travel(future, past);
-    else travel(past, future);
+    if (event.shiftKey) undo.redo();
+    else undo.undo();
   } else if (event.ctrlKey && key === 'y') {
-    travel(future, past);
+    undo.redo();
   } else if (mod && key === 'k') {
-    openLink();
+    void openLink();
   } else if (mod && key === 'enter') {
     change({rows: tick(rows, selected.to.row), selected});
   } else {
@@ -341,8 +502,22 @@ function onMouseDown(event: MouseEvent) {
   const row = elements.findIndex((element) => element.contains(event.target as Node));
   if (row < 0 || rows[row].done === undefined || event.clientX - elements[row].getBoundingClientRect().left >= BOX_PX) return;
   event.preventDefault();
-  remember();
-  draw(tick(rows, row), selection());
+  undo.stopCapturing();
+  write(tick(rows, row));
+  undo.stopCapturing();
+  draw(rows, document.activeElement === page.value ? selection() : undefined);
+}
+
+/** A click on a link opens it: with Alt, or after selecting in it, the caret is put there instead. */
+function onClick(event: MouseEvent) {
+  const target = event.target as Element;
+  const told = target.closest('[data-told]');
+  const anchor = told ? told.previousElementSibling : target.closest('a');
+  if (!(anchor instanceof HTMLAnchorElement) || !page.value!.contains(anchor)) return;
+  event.preventDefault();
+  const selected = selection();
+  if (event.altKey || (selected && !isCaret(selected))) return;
+  window.open(anchor.href, '_blank', 'noopener');
 }
 
 // ---------- Copying ----------
@@ -359,17 +534,19 @@ function onPaste(event: ClipboardEvent) {
   event.preventDefault();
   const selected = selection();
   if (!selected || !event.clipboardData) return;
-  // A page with lists or links, or else text, which may be written as the rows are kept
+  // A page with lists or links, or else text, which may be written as rows are as text
   const added = readHtml(event.clipboardData.getData('text/html')) || readPasted(event.clipboardData.getData('text/plain'));
   if (added.length) change(replaced(selected, added));
 }
 
 /** The addresses that were typed last are links when the user leaves. */
 function onBlur() {
+  leave();
   // ... but not for the address of a link, which is set on what is selected as it is
-  const linked = !linking.value && linkAll(rows);
+  const linked = !linking.value && !choosing.value && linkAll(rows);
   if (!linked) return;
-  remember();
+  undo.stopCapturing();
+  write(linked);
   draw(linked);
 }
 
@@ -381,24 +558,27 @@ const act = (make: (rows: Row[], selected: Selected) => Edit) => change(make(row
 async function openLink() {
   const selected = selectedOrEnd();
   const found = isCaret(selected) ? linkAt(rows, selected.from) : undefined;
-  linking.value = {url: found ? found.url : '', selected, linked: !!found};
+  linking.value = {url: found ? found.url : '', held: hold(props.text, rows, selected), linked: !!found};
   await nextTick();
   address.value!.focus();
   address.value!.select();
 }
 
+/** What a link is set on, as the rows are now. */
+const linked = () => held(props.text, rows, linking.value!.held) || endOf(rows);
+
 /** Back to the rows, as they were. */
 function leaveLink() {
-  const {selected} = linking.value!;
+  const selected = linked();
   linking.value = null;
   select(selected);
 }
 
 /** Links what was selected to an address, or to none anymore. */
 function setLink(url?: string) {
-  const {selected} = linking.value!;
+  const selected = linked();
   linking.value = null;
-  change(link(rows, selected, url));
+  change(link(rows, selected, url), selected);
 }
 
 function setTypedLink() {
@@ -406,6 +586,115 @@ function setTypedLink() {
   // "github.com/…" is an address too
   const url = /^https?:\/\//i.test(typed) ? typed : `https://${typed}`;
   if (/^\S+$/.test(typed) && URL.canParse(url)) setLink(url);
+}
+
+// ---------- Subtasks ----------
+
+/** The issue in Jira that the row of the caret links to, if it has subtasks. */
+const parent = computed(() => {
+  void drawn.value;
+  const row = rows[at.value];
+  if (!row || row.done === undefined) return undefined;
+  return row.parts.map(({url}) => issueOf(url) || '').find((key) => subtasksOf(props.known.issues, key).length);
+});
+
+/** The row whose subtasks are being chosen. */
+const chosenRow = (): number | undefined => (pointAt(props.text, rows, choosing.value!.from) || {row: undefined}).row;
+
+/** The subtasks to choose from, each with whether it is under the item. */
+const subtasks = computed(() => {
+  void drawn.value;
+  if (!choosing.value) return [];
+  const row = chosenRow();
+  return subtasksOf(props.known.issues, choosing.value.key).map((issue) => ({
+    ...issue,
+    chip: jiraChip(issue),
+    on: row !== undefined && hasSubtask(rows, row, issue.key)
+  }));
+});
+
+function openSubtasks() {
+  if (parent.value) choosing.value = {from: anchorAt(props.text, rows, {row: at.value, offset: 0}), key: parent.value};
+}
+
+function chooseSubtask(key: string, on: boolean) {
+  const row = chosenRow();
+  if (row === undefined) return;
+  undo.stopCapturing();
+  write(setSubtask(rows, row, key, on).rows);
+  undo.stopCapturing();
+  draw(rows);
+}
+
+// ---------- The other editors ----------
+
+/** What shows of another editor over the rows: what they selected, their caret, or their pointer. */
+interface Shape {
+  key: string;
+  kind: 'selected' | 'caret' | 'pointer';
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  color: string;
+  login: string;
+}
+
+const shapes = ref<Shape[]>([]);
+const resized = new ResizeObserver(() => drawn.value++);
+
+/** Where the caret would show at a place in the rows, on the screen. */
+function caretAt(point: Point): {left: number; top: number; height: number} {
+  const [node, offset] = nodeAt(point);
+  const range = document.createRange();
+  range.setStart(node, offset);
+  range.collapse(true);
+  const [rect] = range.getClientRects();
+  if (rect) return rect;
+  // An empty row: where its text would start
+  const element = page.value!.children[point.row];
+  const {left, top} = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
+  return {left: left + parseFloat(style.paddingLeft), top, height: parseFloat(style.lineHeight) || 21};
+}
+
+watch(
+  [() => props.peers, drawn],
+  () => {
+    if (!page.value) return;
+    const base = page.value.getBoundingClientRect();
+    const all: Shape[] = [];
+    for (const {id, slot, login, presence} of props.peers) {
+      const color = COLORS[slot % COLORS.length];
+      const selected = presence.list === props.list && presence.held ? held(props.text, rows, presence.held) : undefined;
+      if (selected) {
+        if (!isCaret(selected)) {
+          const range = document.createRange();
+          range.setStart(...nodeAt(selected.from));
+          range.setEnd(...nodeAt(selected.to));
+          [...range.getClientRects()].forEach(({left, top, width, height}, index) => {
+            if (width) all.push({key: `${id}-selected-${index}`, kind: 'selected', left: left - base.left, top: top - base.top, width, height, color, login});
+          });
+        }
+        const {left, top, height} = caretAt(selected.to);
+        all.push({key: `${id}-caret`, kind: 'caret', left: left - base.left, top: top - base.top, width: 2, height, color, login});
+      }
+      const over = presence.over === props.list ? pointAt(props.text, rows, presence.at) : undefined;
+      if (over) {
+        const {left, top, height} = caretAt(over);
+        all.push({key: `${id}-pointer`, kind: 'pointer', left: left - base.left, top: top - base.top + height / 2, width: 0, height: 0, color, login});
+      }
+    }
+    shapes.value = all;
+  },
+  {flush: 'post'}
+);
+
+/** Tells the others where the pointer is: at which place of the text. */
+function onPointerMove(event: PointerEvent) {
+  const range = document.caretRangeFromPoint(event.clientX, event.clientY);
+  if (!range || !page.value!.contains(range.startContainer)) return;
+  emit('show', {over: props.list, at: anchorAt(props.text, rows, pointOn(range.startContainer, range.startOffset))});
 }
 </script>
 
@@ -437,29 +726,74 @@ function setTypedLink() {
         <button type="button" class="btn btn-sm" title="Puts the item under the one above (Tab)" @mousedown.prevent @click="act((all, selected) => shift(all, selected, 1))">
           Move in
         </button>
+        <button type="button" class="btn btn-sm" :title="`Moves the line up, with what is under it (${ALT}Shift+↑)`" @mousedown.prevent @click="act((all, selected) => move(all, selected, -1))">
+          Move up
+        </button>
+        <button type="button" class="btn btn-sm" :title="`Moves the line down, with what is under it (${ALT}Shift+↓)`" @mousedown.prevent @click="act((all, selected) => move(all, selected, 1))">
+          Move down
+        </button>
         <button type="button" class="btn btn-sm" :title="`Links what is selected to an address (${MOD}K)`" @mousedown.prevent @click="openLink">Link</button>
+        <button
+          v-if="parent"
+          type="button"
+          class="btn btn-sm"
+          :aria-expanded="!!choosing"
+          :title="`Chooses which subtasks of ${parent} are under the item`"
+          @mousedown.prevent
+          @click="choosing ? (choosing = null) : openSubtasks()"
+        >
+          Subtasks
+        </button>
       </template>
+      <fieldset v-if="choosing" class="goal-subtasks" @keydown.esc.prevent="choosing = null">
+        <legend>Subtasks of {{ choosing.key }} under the item</legend>
+        <label v-for="subtask in subtasks" :key="subtask.key">
+          <input type="checkbox" :checked="subtask.on" @change="chooseSubtask(subtask.key, !subtask.on)" />
+          <span>
+            {{ subtask.key }} <span class="muted">{{ subtask.title }}</span>{{ ' ' }}<span class="chip" :class="subtask.chip.tone">{{ subtask.chip.label }}</span>
+          </span>
+        </label>
+        <button type="button" class="btn btn-sm" @click="choosing = null">Done</button>
+      </fieldset>
     </div>
-    <div
-      ref="page"
-      class="goal-rows"
-      contenteditable="true"
-      role="textbox"
-      aria-multiline="true"
-      :aria-label="label"
-      spellcheck="false"
-      @beforeinput="onBeforeInput"
-      @input="onInput"
-      @compositionend="onCompositionEnd"
-      @keydown="onKeyDown"
-      @mousedown="onMouseDown"
-      @copy="onCopy"
-      @cut="onCopy"
-      @paste="onPaste"
-      @blur="onBlur"
-      @focus="linking = null"
-      @dragstart.prevent
-      @drop.prevent
-    />
+    <div class="goal-page">
+      <div
+        ref="page"
+        class="goal-rows"
+        contenteditable="true"
+        role="textbox"
+        aria-multiline="true"
+        :aria-label="label"
+        spellcheck="false"
+        @beforeinput="onBeforeInput"
+        @input="onInput"
+        @compositionstart="onCompositionStart"
+        @compositionend="onCompositionEnd"
+        @keydown="onKeyDown"
+        @mousedown="onMouseDown"
+        @click="onClick"
+        @copy="onCopy"
+        @cut="onCopy"
+        @paste="onPaste"
+        @blur="onBlur"
+        @focus="linking = null"
+        @pointermove="onPointerMove"
+        @pointerleave="emit('show', {over: undefined, at: undefined})"
+        @dragstart.prevent
+        @drop.prevent
+      />
+      <!-- Where the other editors are -->
+      <div class="goal-peers" aria-hidden="true">
+        <span
+          v-for="shape in shapes"
+          :key="shape.key"
+          :class="`goal-peer-${shape.kind}`"
+          :style="{left: `${shape.left}px`, top: `${shape.top}px`, width: `${shape.width}px`, height: `${shape.height}px`, '--peer': shape.color}"
+        >
+          <!-- Made anew where the shape goes: its name shows again -->
+          <b v-if="shape.kind !== 'selected'" :key="`${shape.left} ${shape.top}`">{{ shape.login }}</b>
+        </span>
+      </div>
+    </div>
   </div>
 </template>

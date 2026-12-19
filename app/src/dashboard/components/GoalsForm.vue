@@ -3,7 +3,6 @@
 import {reactive, ref} from 'vue';
 import {checkPlan, nextPhase, readRepos, type Goals, type Plan} from '../../lib/goals.ts';
 import {busy, request} from '../store.ts';
-import ItemsEditor from './ItemsEditor.vue';
 import Octicon from './Octicon.vue';
 
 const props = defineProps<{
@@ -31,7 +30,7 @@ const written = (): Plan => ({
   // An empty field is no goal
   merged: Number(form.merged),
   reviewed: Number(form.reviewed),
-  phases: form.phases.map((phase) => ({title: phase.title.trim(), end: phase.end, text: phase.text}))
+  phases: form.phases.map(({id, title, end}) => ({id, title: title.trim(), end}))
 });
 
 async function save() {
@@ -92,15 +91,6 @@ async function remove() {
         <button v-if="form.phases.length > 1" type="button" class="btn goal-remove" @click="form.phases.splice(index, 1)">
           <Octicon name="trash" /> Remove
         </button>
-        <div class="goal-field full">
-          <span>What to get done</span>
-          <ItemsEditor v-model="phase.text" label="What to get done" />
-          <small v-if="!index" class="muted">
-            Enter starts a line, and Tab puts it under the one above. Backspace at the start of a line takes its checkbox
-            away: that makes a remark. Paste an address to link to it, or a list from a document with its links. You tick
-            the lines off on the page, where a link to a pull request or an issue on GitHub shows its state.
-          </small>
-        </div>
       </div>
     </fieldset>
 
