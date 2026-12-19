@@ -90,6 +90,10 @@ const FILL = '\u200B';
 // More than a list ever is. What is put in at once (pasted, dictated) doesn't make it longer: the room takes a
 // change of up to 1 MB
 const MOST_CHARS = 100000;
+// The pointer is on a letter when it is this near where the caret would be there
+const NEAR_PX = 8;
+// The pointer is over no list
+const AWAY: Presence = {over: undefined, at: undefined, x: undefined, y: undefined};
 // The colors of the other editors: each has one that the others here don't
 const COLORS = ['#bf3989', '#1a7f37', '#bc4c00', '#8250df', '#1b7c83', '#9a6700', '#cf222e', '#6639ba'];
 
@@ -410,7 +414,7 @@ onBeforeUnmount(() => {
   resized.disconnect();
   release();
   leave();
-  emit('show', {over: undefined, at: undefined});
+  emit('show', AWAY);
 });
 
 // What is told of the links changed
@@ -841,10 +845,13 @@ watch(
         const {left, top, height} = caretAt(selected.to);
         all.push({key: `${id}-caret`, kind: 'caret', left: left - base.left, top: top - base.top, width: 2, height, color, login});
       }
-      const over = presence.over === props.list ? pointAt(props.text, rows, presence.at) : undefined;
-      if (over) {
-        const {left, top, height} = caretAt(over);
-        all.push({key: `${id}-pointer`, kind: 'pointer', left: left - base.left, top: top - base.top + height / 2, width: 0, height: 0, color, login});
+      const near = presence.over === props.list ? pointAt(props.text, rows, presence.at) : undefined;
+      if (near) {
+        const {left, top} = caretAt(near);
+        // In the list, and not under the row: it may be less wide here, and the row have fewer lines
+        const {bottom} = page.value.children[near.row].getBoundingClientRect();
+        const [x, y] = [Math.min(left + (presence.x || 0), base.right), Math.min(top + (presence.y || 0), bottom)];
+        all.push({key: `${id}-pointer`, kind: 'pointer', left: x - base.left, top: y - base.top, width: 0, height: 0, color, login});
       }
     }
     shapes.value = all;
@@ -852,11 +859,22 @@ watch(
   {flush: 'post'}
 );
 
-/** Tells the others where the pointer is: at which place of the text. */
+/**
+ * Tells the others where the pointer is: how far from a place of the text, which is where it shows for them. That
+ * place is the letter under the pointer, which may be elsewhere on their screen; or the start of the row, when the
+ * pointer is on no letter (next to the text, or on what is told of a link, which the others may not see).
+ */
 function onPointerMove(event: PointerEvent) {
-  const range = document.caretRangeFromPoint(event.clientX, event.clientY);
-  if (!range || !page.value!.contains(range.startContainer)) return;
-  emit('show', {over: props.list, at: anchorAt(props.text, rows, pointOn(range.startContainer, range.startOffset))});
+  if (!props.peers.length) return;
+  const {clientX: x, clientY: y} = event;
+  const range = document.caretRangeFromPoint(x, y);
+  let point = range && page.value!.contains(range.startContainer) ? pointOn(range.startContainer, range.startOffset) : undefined;
+  let spot = point && caretAt(point);
+  if (!spot || Math.abs(x - spot.left) > NEAR_PX || y < spot.top || y > spot.top + spot.height) {
+    point = {row: rowAtY(y), offset: 0};
+    spot = caretAt(point);
+  }
+  emit('show', {over: props.list, at: anchorAt(props.text, rows, point!), x: Math.round(x - spot.left), y: Math.round(y - spot.top)});
 }
 </script>
 
@@ -940,7 +958,7 @@ function onPointerMove(event: PointerEvent) {
         @blur="onBlur"
         @focus="linking = null"
         @pointermove="onPointerMove"
-        @pointerleave="emit('show', {over: undefined, at: undefined})"
+        @pointerleave="emit('show', AWAY)"
         @dragstart.prevent
         @drop.prevent
       />

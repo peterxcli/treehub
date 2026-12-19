@@ -16,9 +16,14 @@ export interface Presence {
   /** The list (the id of its phase) that the caret is in, with what is selected there */
   list?: string;
   held?: Held;
-  /** The list that the pointer is over, and the place in its text */
+  /**
+   * The list that the pointer is over, a place in its text that the pointer is near, and how far right and down
+   * of that place it is (px): the same text may be elsewhere on the screen of the others
+   */
   over?: string;
   at?: Anchor;
+  x?: number;
+  y?: number;
 }
 
 /** Another browser in the room: whose it is, which of the colors it shows in, and what it says it is (its user agent). */
