@@ -1175,7 +1175,17 @@ a.chip:hover {
   font-size: 12px;
 }
 
-/* The subtasks to choose from, under the tools */
+/* The subtasks to choose from, under the tools. They show as long as they are there, also in a window that isn't the
+   one in use, where the tools hide: hidden, they would leave their room blank */
+.goal-editor-bar:has(> .goal-subtasks) {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.goal-editor-bar > .goal-subtasks {
+  visibility: visible;
+}
+
 .goal-subtasks {
   display: grid;
   flex-basis: 100%;

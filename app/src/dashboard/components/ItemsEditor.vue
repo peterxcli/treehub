@@ -99,6 +99,7 @@ const COLORS = ['#bf3989', '#1a7f37', '#bc4c00', '#8250df', '#1b7c83', '#9a6700'
 
 const page = useTemplateRef<HTMLElement>('page');
 const address = useTemplateRef<HTMLInputElement>('address');
+const panel = useTemplateRef<HTMLElement>('panel');
 
 // What makes the changes of this editor, among those of the text
 const me = Symbol('editor');
@@ -309,8 +310,8 @@ const endOf = (all: Row[]): Selected => {
   return {from: end, to: end};
 };
 
-/** What is selected, or else the end of the rows. */
-const selectedOrEnd = (): Selected => selection() || endOf(rows);
+/** What is selected; or what was, when the caret is elsewhere; or else the end of the rows. */
+const selectedOrEnd = (): Selected => selection() || (holding && held(props.text, rows, holding)) || endOf(rows);
 
 /** What follows a place on the page, in its row; nothing at its end. */
 function after(node: Node, offset: number): Node | null {
@@ -577,7 +578,7 @@ function onPaste(event: ClipboardEvent) {
 function onBlur() {
   leave();
   // ... but not for the address of a link, which is set on what is selected as it is
-  const linked = !linking.value && !choosing.value && linkAll(rows);
+  const linked = !linking.value && linkAll(rows);
   if (!linked) return;
   undo.stopCapturing();
   write(linked);
@@ -647,8 +648,23 @@ const subtasks = computed(() => {
   }));
 });
 
-function openSubtasks() {
-  if (parent.value) choosing.value = {from: anchorAt(props.text, rows, {row: at.value, offset: 0}), key: parent.value};
+/** Offers the subtasks of the item of the caret, which goes to them. */
+async function openSubtasks() {
+  if (!parent.value) return;
+  choosing.value = {from: anchorAt(props.text, rows, {row: at.value, offset: 0}), key: parent.value};
+  await nextTick();
+  panel.value!.querySelector('input')!.focus({preventScroll: true});
+}
+
+/** Back to the rows, where the caret was. */
+function closeSubtasks() {
+  choosing.value = null;
+  select(selectedOrEnd());
+}
+
+/** The user went elsewhere: the subtasks are chosen. Not when they left the window, where the subtasks wait for them. */
+function onSubtasksLeft(event: FocusEvent) {
+  if (!(event.currentTarget as Element).contains(event.relatedTarget as Node | null) && document.hasFocus()) choosing.value = null;
 }
 
 function chooseSubtask(key: string, on: boolean) {
@@ -920,12 +936,13 @@ function onPointerMove(event: PointerEvent) {
           :aria-expanded="!!choosing"
           :title="`Chooses which subtasks of ${parent} are under the item`"
           @mousedown.prevent
-          @click="choosing ? (choosing = null) : openSubtasks()"
+          @click="choosing ? closeSubtasks() : openSubtasks()"
         >
           Subtasks
         </button>
       </template>
-      <fieldset v-if="choosing" class="goal-subtasks" @keydown.esc.prevent="choosing = null">
+      <!-- Its room takes the focus too, as what is in it: a click there doesn't leave it -->
+      <fieldset v-if="choosing" ref="panel" class="goal-subtasks" tabindex="-1" @keydown.esc.prevent="closeSubtasks" @focusout="onSubtasksLeft">
         <legend>Subtasks of {{ choosing.key }} under the item</legend>
         <label v-for="subtask in subtasks" :key="subtask.key">
           <input type="checkbox" :checked="subtask.on" @change="chooseSubtask(subtask.key, !subtask.on)" />
@@ -933,7 +950,7 @@ function onPointerMove(event: PointerEvent) {
             {{ subtask.key }} <span class="muted">{{ subtask.title }}</span>{{ ' ' }}<span class="chip" :class="subtask.chip.tone">{{ subtask.chip.label }}</span>
           </span>
         </label>
-        <button type="button" class="btn btn-sm" @click="choosing = null">Done</button>
+        <button type="button" class="btn btn-sm" @click="closeSubtasks">Done</button>
       </fieldset>
     </div>
     <div class="goal-page" @pointermove="onHover" @pointerleave="dragging || (hovered = undefined)">
