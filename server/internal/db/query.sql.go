@@ -189,7 +189,7 @@ func (q *Queries) GetBookmark(ctx context.Context, arg GetBookmarkParams) (Bookm
 
 const getGoals = `-- name: GetGoals :one
 
-SELECT login, "plan", version, progress, checked_at FROM goals WHERE login = ?
+SELECT login, "plan", version, progress, checked_at, issues_version, issues_checked_at FROM goals WHERE login = ?
 `
 
 // ---------- goals ----------
@@ -203,6 +203,8 @@ func (q *Queries) GetGoals(ctx context.Context, login string) (Goal, error) {
 		&i.Version,
 		&i.Progress,
 		&i.CheckedAt,
+		&i.IssuesVersion,
+		&i.IssuesCheckedAt,
 	)
 	return i, err
 }
@@ -333,7 +335,7 @@ func (q *Queries) InsertBookmark(ctx context.Context, arg InsertBookmarkParams) 
 const insertGoals = `-- name: InsertGoals :one
 INSERT INTO goals (login, plan) VALUES (?, ?)
 ON CONFLICT (login) DO NOTHING
-RETURNING login, "plan", version, progress, checked_at
+RETURNING login, "plan", version, progress, checked_at, issues_version, issues_checked_at
 `
 
 type InsertGoalsParams struct {
@@ -351,6 +353,8 @@ func (q *Queries) InsertGoals(ctx context.Context, arg InsertGoalsParams) (Goal,
 		&i.Version,
 		&i.Progress,
 		&i.CheckedAt,
+		&i.IssuesVersion,
+		&i.IssuesCheckedAt,
 	)
 	return i, err
 }
@@ -536,6 +540,39 @@ func (q *Queries) ListBookmarks(ctx context.Context, login string) ([]Bookmark, 
 			&i.Details,
 			&i.Version,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGoalIssues = `-- name: ListGoalIssues :many
+SELECT key, state FROM goal_issues WHERE login = ? ORDER BY key
+`
+
+type ListGoalIssuesRow struct {
+	Key   string
+	State string
+}
+
+// The issues of the plan, see migrations/0008_goal_issues.sql. A pull saves them in internal/api/goals.go.
+func (q *Queries) ListGoalIssues(ctx context.Context, login string) ([]ListGoalIssuesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listGoalIssues, login)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListGoalIssuesRow{}
+	for rows.Next() {
+		var i ListGoalIssuesRow
+		if err := rows.Scan(&i.Key, &i.State); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -908,7 +945,7 @@ func (q *Queries) SetBookmarkNote(ctx context.Context, arg SetBookmarkNoteParams
 const setGoalsPlan = `-- name: SetGoalsPlan :one
 UPDATE goals SET plan = ?, version = version + 1
 WHERE login = ? AND version = ?
-RETURNING login, "plan", version, progress, checked_at
+RETURNING login, "plan", version, progress, checked_at, issues_version, issues_checked_at
 `
 
 type SetGoalsPlanParams struct {
@@ -927,6 +964,8 @@ func (q *Queries) SetGoalsPlan(ctx context.Context, arg SetGoalsPlanParams) (Goa
 		&i.Version,
 		&i.Progress,
 		&i.CheckedAt,
+		&i.IssuesVersion,
+		&i.IssuesCheckedAt,
 	)
 	return i, err
 }

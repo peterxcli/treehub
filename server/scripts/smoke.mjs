@@ -419,14 +419,45 @@ async function main() {
     await read(JSON.stringify({ merged: [] }), "yesterday", 400);
     ok("goals GET / PUT / progress (+ versions, reads in order, validation)");
 
+    // The issues of the plan follow Jira like the queue follows GitHub: a pull is saved from the version it started from.
+    const state = (status) => JSON.stringify({ status });
+    const pull = (version, status, keys, items, checkedAt) =>
+      expectJSON("POST", "/api/goals/issues", status, { token: session, body: { version, checked_at: checkedAt, keys, items } });
+    const issues = async () => {
+      const g = await expectJSON("GET", "/api/goals", 200, { token: session });
+      return { version: g.issues_version || 0, at: g.issues_checked_at, list: (g.issues || []).map((i) => `${i.key} ${i.state}`).join(", ") };
+    };
+    check((await issues()).version === 0 && (await issues()).list === "", "no issues at first", await issues());
+    await pull(0, 200, ["HDDS-1", "RATIS-2"], [{ key: "RATIS-2", state: state("Open") }, { key: "HDDS-1", state: state("Open") }], at(9));
+    const pulled = await issues();
+    check(pulled.version === 1 && pulled.list === `HDDS-1 ${state("Open")}, RATIS-2 ${state("Open")}` && pulled.at, "the first pull of the issues", pulled);
+    const twice = await pull(0, 409, ["HDDS-1"], [{ key: "HDDS-1", state: state("Resolved") }], at(8));
+    check(twice.error === "version_conflict" && (await issues()).list === pulled.list, "a pull from an older version", twice);
+    await pull(1, 200, ["HDDS-1", "HDDS-3"], [{ key: "HDDS-1", state: state("Resolved") }, { key: "HDDS-3", state: state("Open") }], at(5));
+    const changed = await issues();
+    check(changed.version === 2 && changed.list === `HDDS-1 ${state("Resolved")}, HDDS-3 ${state("Open")}` && changed.at > pulled.at, "a pull with a change, a new issue and one less", changed);
+    await pull(2, 200, ["HDDS-1", "HDDS-3"], [], at(8));
+    const moved = await issues();
+    check(moved.version === 3 && moved.list === changed.list && moved.at === changed.at, "a pull without changes; the time doesn't go back", moved);
+    const kept = await put(3, 200, { plan: plan("Fourth") });
+    check(kept.version === 4 && kept.issues_version === 3 && kept.issues.length === 2, "a change of the plan keeps the issues", kept);
+    for (const [keys, items] of [[["hdds-1"], []], [["HDDS-1) OR (key = X-1"], []], [["HDDS-1"], [{ key: "HDDS-1", state: "[]" }]], [["HDDS-1"], [{ state: "{}" }]]]) {
+      const bad = await pull(3, 400, keys, items, at(1));
+      check(bad.error === "invalid_body", "invalid issues", bad);
+    }
+    await pull(3, 400, ["HDDS-1"], [], "yesterday");
+    ok("goal issues POST (+ versions, changes, removal, validation)");
+
     const del = await expectJSON("DELETE", "/api/goals", 200, { token: session });
     check(del.ok === true, "DELETE goals", del);
     await expectJSON("DELETE", "/api/goals", 200, { token: session });
     const gone = await expectJSON("GET", "/api/goals", 200, { token: session });
     check(Object.keys(gone).length === 0, "goals still there after DELETE", gone);
-    const lost = await put(3, 409, { plan: plan("Changed after it was deleted") });
+    const lost = await put(4, 409, { plan: plan("Changed after it was deleted") });
     check(lost.error === "version_conflict", "a change of a deleted plan", lost);
-    ok("goals DELETE (idempotent), and no change of a deleted plan");
+    const late = await expectJSON("POST", "/api/goals/issues", 409, { token: session, body: { version: 3, checked_at: new Date().toISOString(), keys: ["HDDS-1"], items: [] } });
+    check(late.error === "version_conflict", "a pull of the issues of a deleted plan", late);
+    ok("goals DELETE (idempotent), and no change of a deleted plan, nor of its issues");
   }
 
   // A rename keeps data and sessions, which needs D1 to run ON UPDATE CASCADE.
@@ -438,6 +469,8 @@ async function main() {
     await expectJSON("PUT", "/api/queue/octo-org/rename-check/7", 200, { token: session, body: { title: "Rename check" } });
     await expectJSON("PUT", "/api/history/pulls/octo-org/rename-check/7", 200, { token: session, body: { title: "Rename check" } });
     await expectJSON("PUT", "/api/goals?version=0", 200, { token: session, body: { plan: "{}" } });
+    const issue = { key: "HDDS-7", state: "{}" };
+    await expectJSON("POST", "/api/goals/issues", 200, { token: session, body: { version: 0, checked_at: new Date().toISOString(), keys: ["HDDS-7"], items: [issue] } });
     const renamed = login.toUpperCase();
     await devLogin(renamed);
     const me = await expectJSON("GET", "/api/me", 200, { token: session });
@@ -453,6 +486,7 @@ async function main() {
     await expectJSON("DELETE", "/api/history/pulls/octo-org/rename-check/7", 200, { token: session });
     const goals = await expectJSON("GET", "/api/goals", 200, { token: session });
     check(goals.plan === "{}" && goals.version === 1, "goals lost by the rename", goals);
+    check(JSON.stringify(goals.issues) === JSON.stringify([issue]) && goals.issues_version === 1, "issues of the goals lost by the rename", goals);
     await expectJSON("DELETE", "/api/goals", 200, { token: session });
     ok(`rename ${login} -> ${renamed} keeps the session, bookmarks, queue, history and goals`);
   }

@@ -17,7 +17,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file treehub/v1/api.proto.
  */
 export const file_treehub_v1_api: GenFile = /*@__PURE__*/
-  fileDesc("ChR0cmVlaHViL3YxL2FwaS5wcm90bxIKdHJlZWh1Yi52MSKEAQoEVXNlchINCgVsb2dpbhgBIAEoCRIVCglnaXRodWJfaWQYAiABKANCAjABEhEKBG5hbWUYAyABKAlIAIgBARIXCgphdmF0YXJfdXJsGAQgASgJSAGIAQESEgoKY3JlYXRlZF9hdBgFIAEoCUIHCgVfbmFtZUINCgtfYXZhdGFyX3VybCIsCgpNZVJlc3BvbnNlEh4KBHVzZXIYASABKAsyEC50cmVlaHViLnYxLlVzZXIiKQoWUmVmcmVzaFNlc3Npb25SZXNwb25zZRIPCgdzZXNzaW9uGAEgASgJIjIKGVJlZnJlc2hHaXRIdWJUb2tlblJlcXVlc3QSFQoNcmVmcmVzaF90b2tlbhgBIAEoCSK9AQoLR2l0SHViVG9rZW4SFAoMYWNjZXNzX3Rva2VuGAEgASgJEhcKCmV4cGlyZXNfYXQYAiABKAlIAIgBARIaCg1yZWZyZXNoX3Rva2VuGAMgASgJSAGIAQESJQoYcmVmcmVzaF90b2tlbl9leHBpcmVzX2F0GAQgASgJSAKIAQFCDQoLX2V4cGlyZXNfYXRCEAoOX3JlZnJlc2hfdG9rZW5CGwoZX3JlZnJlc2hfdG9rZW5fZXhwaXJlc19hdCJ7CghCb29rbWFyaxIMCgRyZXBvGAEgASgJEhIKCmNyZWF0ZWRfYXQYAiABKAkSEQoEbm90ZRgDIAEoCUgAiAEBEg8KB3ZlcnNpb24YBCABKAUSFAoHZGV0YWlscxgFIAEoCUgBiAEBQgcKBV9ub3RlQgoKCF9kZXRhaWxzIjAKElB1dEJvb2ttYXJrUmVxdWVzdBIRCgRub3RlGAEgASgJSACIAQFCBwoFX25vdGUiIAoQUGF0Y2hJdGVtUmVxdWVzdBIMCgRub3RlGAEgASgJIkEKGlNhdmVCb29rbWFya0RldGFpbHNSZXF1ZXN0EiMKBWl0ZW1zGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayJAChVMaXN0Qm9va21hcmtzUmVzcG9uc2USJwoJYm9va21hcmtzGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayKwAgoJUXVldWVJdGVtEgwKBHJlcG8YASABKAkSDgoGbnVtYmVyGAIgASgFEhIKBXRpdGxlGAMgASgJSACIAQESEAoIYWRkZWRfYXQYBCABKAkSGQoMbGFzdF9zZWVuX2F0GAUgASgJSAGIAQESEQoEbm90ZRgGIAEoCUgCiAEBEhgKC2ZpbmlzaGVkX2F0GAcgASgJSAOIAQESHgoRZmluaXNoZWRfaGVhZF9vaWQYCCABKAlIBIgBARIPCgd2ZXJzaW9uGAkgASgFEhIKBXN0YXRlGAogASgJSAWIAQFCCAoGX3RpdGxlQg8KDV9sYXN0X3NlZW5fYXRCBwoFX25vdGVCDgoMX2ZpbmlzaGVkX2F0QhQKEl9maW5pc2hlZF9oZWFkX29pZEIICgZfc3RhdGUicgoRTGlzdFF1ZXVlUmVzcG9uc2USJAoFaXRlbXMYASADKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbRIPCgd2ZXJzaW9uGAIgASgFEhcKCmNoZWNrZWRfYXQYAyABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJ4ChdTYXZlUXVldWVVcGRhdGVzUmVxdWVzdBIPCgd2ZXJzaW9uGAEgASgFEiQKBWl0ZW1zGAIgAygLMhUudHJlZWh1Yi52MS5RdWV1ZUl0ZW0SFwoKY2hlY2tlZF9hdBgDIAEoCUgAiAEBQg0KC19jaGVja2VkX2F0IlMKGFNhdmVRdWV1ZVVwZGF0ZXNSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgFEhcKCmNoZWNrZWRfYXQYAiABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJPChNQdXRRdWV1ZUl0ZW1SZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQESEQoEbm90ZRgCIAEoCUgBiAEBQggKBl90aXRsZUIHCgVfbm90ZSJLChZGaW5pc2hRdWV1ZUl0ZW1SZXF1ZXN0Eg0KBWFzX29mGAEgASgJEhUKCGhlYWRfb2lkGAIgASgJSACIAQFCCwoJX2hlYWRfb2lkIqABCgxTZWFyY2hSZXN1bHQSDAoEa2luZBgBIAEoCRIMCgRyZXBvGAIgASgJEg4KBm51bWJlchgDIAEoBRISCgpyZXBvX21hdGNoGAQgASgJEhgKC3RpdGxlX21hdGNoGAUgASgJSACIAQESFwoKbm90ZV9tYXRjaBgGIAEoCUgBiAEBQg4KDF90aXRsZV9tYXRjaEINCgtfbm90ZV9tYXRjaCI7Cg5TZWFyY2hSZXNwb25zZRIpCgdyZXN1bHRzGAEgAygLMhgudHJlZWh1Yi52MS5TZWFyY2hSZXN1bHQiuQEKDUVycm9yUmVzcG9uc2USDQoFZXJyb3IYASABKAkSFAoHbWVzc2FnZRgCIAEoCUgAiAEBEi4KCnF1ZXVlX2l0ZW0YAyABKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbUgBiAEBEisKCGJvb2ttYXJrGAQgASgLMhQudHJlZWh1Yi52MS5Cb29rbWFya0gCiAEBQgoKCF9tZXNzYWdlQg0KC19xdWV1ZV9pdGVtQgsKCV9ib29rbWFyayIYCgpPa1Jlc3BvbnNlEgoKAm9rGAEgASgIIpwBCgtIaXN0b3J5SXRlbRIMCgRraW5kGAEgASgJEgwKBHJlcG8YAiABKAkSDgoGbnVtYmVyGAMgASgFEhIKBXRpdGxlGAQgASgJSACIAQESFwoPZmlyc3Rfdmlld2VkX2F0GAUgASgJEhYKDmxhc3Rfdmlld2VkX2F0GAYgASgJEhIKCnZpZXdfY291bnQYByABKAVCCAoGX3RpdGxlImcKE0xpc3RIaXN0b3J5UmVzcG9uc2USJgoFaXRlbXMYASADKAsyFy50cmVlaHViLnYxLkhpc3RvcnlJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQFCDgoMX25leHRfY3Vyc29yIjEKEVJlY29yZFZpZXdSZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQFCCAoGX3RpdGxlIlkKElJlY29yZFZpZXdSZXNwb25zZRIqCgRpdGVtGAEgASgLMhcudHJlZWh1Yi52MS5IaXN0b3J5SXRlbUgAiAEBEg4KBnBhdXNlZBgCIAEoCEIHCgVfaXRlbSI5Cg9IaXN0b3J5U2V0dGluZ3MSFgoOcmV0ZW50aW9uX2RheXMYASABKAUSDgoGcGF1c2VkGAIgASgIIjcKDEFjdGl2aXR5SXRlbRIKCgJpZBgBIAEoCRIKCgJhdBgCIAEoCRIPCgdkZXRhaWxzGAMgASgJImQKDkFjdGl2aXR5U3RhdHVzEhcKCmNoZWNrZWRfYXQYASABKAlIAIgBARIOCgZwYXVzZWQYAiABKAgSEQoEZnJvbRgDIAEoCUgBiAEBQg0KC19jaGVja2VkX2F0QgcKBV9mcm9tIpUBChRMaXN0QWN0aXZpdHlSZXNwb25zZRInCgVpdGVtcxgBIAMoCzIYLnRyZWVodWIudjEuQWN0aXZpdHlJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQESKgoGc3RhdHVzGAMgASgLMhoudHJlZWh1Yi52MS5BY3Rpdml0eVN0YXR1c0IOCgxfbmV4dF9jdXJzb3IiZgoTU2F2ZUFjdGl2aXR5UmVxdWVzdBInCgVpdGVtcxgBIAMoCzIYLnRyZWVodWIudjEuQWN0aXZpdHlJdGVtEhcKCmNoZWNrZWRfYXQYAiABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCKAAQoFR29hbHMSEQoEcGxhbhgBIAEoCUgAiAEBEg8KB3ZlcnNpb24YAiABKAUSFQoIcHJvZ3Jlc3MYAyABKAlIAYgBARIXCgpjaGVja2VkX2F0GAQgASgJSAKIAQFCBwoFX3BsYW5CCwoJX3Byb2dyZXNzQg0KC19jaGVja2VkX2F0Ih8KD1B1dEdvYWxzUmVxdWVzdBIMCgRwbGFuGAEgASgJIkAKGFNhdmVHb2Fsc1Byb2dyZXNzUmVxdWVzdBIQCghwcm9ncmVzcxgBIAEoCRISCgpjaGVja2VkX2F0GAIgASgJQkFaP2dpdGh1Yi5jb20vcGV0ZXJ4Y2xpL3RyZWVodWIvc2VydmVyL2dlbi9nby90cmVlaHViL3YxO3RyZWVodWJ2MWIGcHJvdG8z");
+  fileDesc("ChR0cmVlaHViL3YxL2FwaS5wcm90bxIKdHJlZWh1Yi52MSKEAQoEVXNlchINCgVsb2dpbhgBIAEoCRIVCglnaXRodWJfaWQYAiABKANCAjABEhEKBG5hbWUYAyABKAlIAIgBARIXCgphdmF0YXJfdXJsGAQgASgJSAGIAQESEgoKY3JlYXRlZF9hdBgFIAEoCUIHCgVfbmFtZUINCgtfYXZhdGFyX3VybCIsCgpNZVJlc3BvbnNlEh4KBHVzZXIYASABKAsyEC50cmVlaHViLnYxLlVzZXIiKQoWUmVmcmVzaFNlc3Npb25SZXNwb25zZRIPCgdzZXNzaW9uGAEgASgJIjIKGVJlZnJlc2hHaXRIdWJUb2tlblJlcXVlc3QSFQoNcmVmcmVzaF90b2tlbhgBIAEoCSK9AQoLR2l0SHViVG9rZW4SFAoMYWNjZXNzX3Rva2VuGAEgASgJEhcKCmV4cGlyZXNfYXQYAiABKAlIAIgBARIaCg1yZWZyZXNoX3Rva2VuGAMgASgJSAGIAQESJQoYcmVmcmVzaF90b2tlbl9leHBpcmVzX2F0GAQgASgJSAKIAQFCDQoLX2V4cGlyZXNfYXRCEAoOX3JlZnJlc2hfdG9rZW5CGwoZX3JlZnJlc2hfdG9rZW5fZXhwaXJlc19hdCJ7CghCb29rbWFyaxIMCgRyZXBvGAEgASgJEhIKCmNyZWF0ZWRfYXQYAiABKAkSEQoEbm90ZRgDIAEoCUgAiAEBEg8KB3ZlcnNpb24YBCABKAUSFAoHZGV0YWlscxgFIAEoCUgBiAEBQgcKBV9ub3RlQgoKCF9kZXRhaWxzIjAKElB1dEJvb2ttYXJrUmVxdWVzdBIRCgRub3RlGAEgASgJSACIAQFCBwoFX25vdGUiIAoQUGF0Y2hJdGVtUmVxdWVzdBIMCgRub3RlGAEgASgJIkEKGlNhdmVCb29rbWFya0RldGFpbHNSZXF1ZXN0EiMKBWl0ZW1zGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayJAChVMaXN0Qm9va21hcmtzUmVzcG9uc2USJwoJYm9va21hcmtzGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayKwAgoJUXVldWVJdGVtEgwKBHJlcG8YASABKAkSDgoGbnVtYmVyGAIgASgFEhIKBXRpdGxlGAMgASgJSACIAQESEAoIYWRkZWRfYXQYBCABKAkSGQoMbGFzdF9zZWVuX2F0GAUgASgJSAGIAQESEQoEbm90ZRgGIAEoCUgCiAEBEhgKC2ZpbmlzaGVkX2F0GAcgASgJSAOIAQESHgoRZmluaXNoZWRfaGVhZF9vaWQYCCABKAlIBIgBARIPCgd2ZXJzaW9uGAkgASgFEhIKBXN0YXRlGAogASgJSAWIAQFCCAoGX3RpdGxlQg8KDV9sYXN0X3NlZW5fYXRCBwoFX25vdGVCDgoMX2ZpbmlzaGVkX2F0QhQKEl9maW5pc2hlZF9oZWFkX29pZEIICgZfc3RhdGUicgoRTGlzdFF1ZXVlUmVzcG9uc2USJAoFaXRlbXMYASADKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbRIPCgd2ZXJzaW9uGAIgASgFEhcKCmNoZWNrZWRfYXQYAyABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJ4ChdTYXZlUXVldWVVcGRhdGVzUmVxdWVzdBIPCgd2ZXJzaW9uGAEgASgFEiQKBWl0ZW1zGAIgAygLMhUudHJlZWh1Yi52MS5RdWV1ZUl0ZW0SFwoKY2hlY2tlZF9hdBgDIAEoCUgAiAEBQg0KC19jaGVja2VkX2F0IlMKGFNhdmVRdWV1ZVVwZGF0ZXNSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgFEhcKCmNoZWNrZWRfYXQYAiABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJPChNQdXRRdWV1ZUl0ZW1SZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQESEQoEbm90ZRgCIAEoCUgBiAEBQggKBl90aXRsZUIHCgVfbm90ZSJLChZGaW5pc2hRdWV1ZUl0ZW1SZXF1ZXN0Eg0KBWFzX29mGAEgASgJEhUKCGhlYWRfb2lkGAIgASgJSACIAQFCCwoJX2hlYWRfb2lkIqABCgxTZWFyY2hSZXN1bHQSDAoEa2luZBgBIAEoCRIMCgRyZXBvGAIgASgJEg4KBm51bWJlchgDIAEoBRISCgpyZXBvX21hdGNoGAQgASgJEhgKC3RpdGxlX21hdGNoGAUgASgJSACIAQESFwoKbm90ZV9tYXRjaBgGIAEoCUgBiAEBQg4KDF90aXRsZV9tYXRjaEINCgtfbm90ZV9tYXRjaCI7Cg5TZWFyY2hSZXNwb25zZRIpCgdyZXN1bHRzGAEgAygLMhgudHJlZWh1Yi52MS5TZWFyY2hSZXN1bHQiuQEKDUVycm9yUmVzcG9uc2USDQoFZXJyb3IYASABKAkSFAoHbWVzc2FnZRgCIAEoCUgAiAEBEi4KCnF1ZXVlX2l0ZW0YAyABKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbUgBiAEBEisKCGJvb2ttYXJrGAQgASgLMhQudHJlZWh1Yi52MS5Cb29rbWFya0gCiAEBQgoKCF9tZXNzYWdlQg0KC19xdWV1ZV9pdGVtQgsKCV9ib29rbWFyayIYCgpPa1Jlc3BvbnNlEgoKAm9rGAEgASgIIpwBCgtIaXN0b3J5SXRlbRIMCgRraW5kGAEgASgJEgwKBHJlcG8YAiABKAkSDgoGbnVtYmVyGAMgASgFEhIKBXRpdGxlGAQgASgJSACIAQESFwoPZmlyc3Rfdmlld2VkX2F0GAUgASgJEhYKDmxhc3Rfdmlld2VkX2F0GAYgASgJEhIKCnZpZXdfY291bnQYByABKAVCCAoGX3RpdGxlImcKE0xpc3RIaXN0b3J5UmVzcG9uc2USJgoFaXRlbXMYASADKAsyFy50cmVlaHViLnYxLkhpc3RvcnlJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQFCDgoMX25leHRfY3Vyc29yIjEKEVJlY29yZFZpZXdSZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQFCCAoGX3RpdGxlIlkKElJlY29yZFZpZXdSZXNwb25zZRIqCgRpdGVtGAEgASgLMhcudHJlZWh1Yi52MS5IaXN0b3J5SXRlbUgAiAEBEg4KBnBhdXNlZBgCIAEoCEIHCgVfaXRlbSI5Cg9IaXN0b3J5U2V0dGluZ3MSFgoOcmV0ZW50aW9uX2RheXMYASABKAUSDgoGcGF1c2VkGAIgASgIIjcKDEFjdGl2aXR5SXRlbRIKCgJpZBgBIAEoCRIKCgJhdBgCIAEoCRIPCgdkZXRhaWxzGAMgASgJImQKDkFjdGl2aXR5U3RhdHVzEhcKCmNoZWNrZWRfYXQYASABKAlIAIgBARIOCgZwYXVzZWQYAiABKAgSEQoEZnJvbRgDIAEoCUgBiAEBQg0KC19jaGVja2VkX2F0QgcKBV9mcm9tIpUBChRMaXN0QWN0aXZpdHlSZXNwb25zZRInCgVpdGVtcxgBIAMoCzIYLnRyZWVodWIudjEuQWN0aXZpdHlJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQESKgoGc3RhdHVzGAMgASgLMhoudHJlZWh1Yi52MS5BY3Rpdml0eVN0YXR1c0IOCgxfbmV4dF9jdXJzb3IiZgoTU2F2ZUFjdGl2aXR5UmVxdWVzdBInCgVpdGVtcxgBIAMoCzIYLnRyZWVodWIudjEuQWN0aXZpdHlJdGVtEhcKCmNoZWNrZWRfYXQYAiABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCL1AQoFR29hbHMSEQoEcGxhbhgBIAEoCUgAiAEBEg8KB3ZlcnNpb24YAiABKAUSFQoIcHJvZ3Jlc3MYAyABKAlIAYgBARIXCgpjaGVja2VkX2F0GAQgASgJSAKIAQESJQoGaXNzdWVzGAUgAygLMhUudHJlZWh1Yi52MS5Hb2FsSXNzdWUSFgoOaXNzdWVzX3ZlcnNpb24YBiABKAUSHgoRaXNzdWVzX2NoZWNrZWRfYXQYByABKAlIA4gBAUIHCgVfcGxhbkILCglfcHJvZ3Jlc3NCDQoLX2NoZWNrZWRfYXRCFAoSX2lzc3Vlc19jaGVja2VkX2F0IicKCUdvYWxJc3N1ZRILCgNrZXkYASABKAkSDQoFc3RhdGUYAiABKAkiHwoPUHV0R29hbHNSZXF1ZXN0EgwKBHBsYW4YASABKAkiQAoYU2F2ZUdvYWxzUHJvZ3Jlc3NSZXF1ZXN0EhAKCHByb2dyZXNzGAEgASgJEhIKCmNoZWNrZWRfYXQYAiABKAkicAoVU2F2ZUdvYWxJc3N1ZXNSZXF1ZXN0Eg8KB3ZlcnNpb24YASABKAUSEgoKY2hlY2tlZF9hdBgCIAEoCRIMCgRrZXlzGAMgAygJEiQKBWl0ZW1zGAQgAygLMhUudHJlZWh1Yi52MS5Hb2FsSXNzdWVCQVo/Z2l0aHViLmNvbS9wZXRlcnhjbGkvdHJlZWh1Yi9zZXJ2ZXIvZ2VuL2dvL3RyZWVodWIvdjE7dHJlZWh1YnYxYgZwcm90bzM");
 
 /**
  * A GitHub user signed in to TreeHub. The GitHub handle (login) identifies the user.
@@ -1719,6 +1719,27 @@ export type Goals = Message<"treehub.v1.Goals"> & {
    * @generated from field: optional string checked_at = 4;
    */
   checkedAt?: string | undefined;
+
+  /**
+   * The issues in Apache's Jira that the plan links to, as the user's browsers read them there, by key
+   *
+   * @generated from field: repeated treehub.v1.GoalIssue issues = 5;
+   */
+  issues: GoalIssue[];
+
+  /**
+   * of the issues, to save a pull made from it (SaveGoalIssuesRequest)
+   *
+   * @generated from field: int32 issues_version = 6;
+   */
+  issuesVersion: number;
+
+  /**
+   * RFC 3339, until when the changes in Jira are in the issues. Absent at first
+   *
+   * @generated from field: optional string issues_checked_at = 7;
+   */
+  issuesCheckedAt?: string | undefined;
 };
 
 /**
@@ -1756,6 +1777,27 @@ export type GoalsJson = {
    * @generated from field: optional string checked_at = 4;
    */
   checkedAt?: string;
+
+  /**
+   * The issues in Apache's Jira that the plan links to, as the user's browsers read them there, by key
+   *
+   * @generated from field: repeated treehub.v1.GoalIssue issues = 5;
+   */
+  issues?: GoalIssueJson[];
+
+  /**
+   * of the issues, to save a pull made from it (SaveGoalIssuesRequest)
+   *
+   * @generated from field: int32 issues_version = 6;
+   */
+  issuesVersion?: number;
+
+  /**
+   * RFC 3339, until when the changes in Jira are in the issues. Absent at first
+   *
+   * @generated from field: optional string issues_checked_at = 7;
+   */
+  issuesCheckedAt?: string;
 };
 
 /**
@@ -1764,6 +1806,51 @@ export type GoalsJson = {
  */
 export const GoalsSchema: GenMessage<Goals, {jsonType: GoalsJson}> = /*@__PURE__*/
   messageDesc(file_treehub_v1_api, 29);
+
+/**
+ * @generated from message treehub.v1.GoalIssue
+ */
+export type GoalIssue = Message<"treehub.v1.GoalIssue"> & {
+  /**
+   * in Jira, like "HDDS-1234"
+   *
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * JSON (JiraIssue in app/src/lib/goals.ts), at most 1 KB. The server doesn't look into it.
+   *
+   * @generated from field: string state = 2;
+   */
+  state: string;
+};
+
+/**
+ * @generated from message treehub.v1.GoalIssue
+ */
+export type GoalIssueJson = {
+  /**
+   * in Jira, like "HDDS-1234"
+   *
+   * @generated from field: string key = 1;
+   */
+  key?: string;
+
+  /**
+   * JSON (JiraIssue in app/src/lib/goals.ts), at most 1 KB. The server doesn't look into it.
+   *
+   * @generated from field: string state = 2;
+   */
+  state?: string;
+};
+
+/**
+ * Describes the message treehub.v1.GoalIssue.
+ * Use `create(GoalIssueSchema)` to create a new message.
+ */
+export const GoalIssueSchema: GenMessage<GoalIssue, {jsonType: GoalIssueJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 30);
 
 /**
  * Body of PUT /api/goals?version=: the plan, made from that version of it (0 for the first plan). Returns the Goals.
@@ -1796,7 +1883,7 @@ export type PutGoalsRequestJson = {
  * Use `create(PutGoalsRequestSchema)` to create a new message.
  */
 export const PutGoalsRequestSchema: GenMessage<PutGoalsRequest, {jsonType: PutGoalsRequestJson}> = /*@__PURE__*/
-  messageDesc(file_treehub_v1_api, 30);
+  messageDesc(file_treehub_v1_api, 31);
 
 /**
  * Body of PUT /api/goals/progress: what a browser read on GitHub, and when it started to. An older read than the one
@@ -1843,5 +1930,86 @@ export type SaveGoalsProgressRequestJson = {
  * Use `create(SaveGoalsProgressRequestSchema)` to create a new message.
  */
 export const SaveGoalsProgressRequestSchema: GenMessage<SaveGoalsProgressRequest, {jsonType: SaveGoalsProgressRequestJson}> = /*@__PURE__*/
-  messageDesc(file_treehub_v1_api, 31);
+  messageDesc(file_treehub_v1_api, 32);
+
+/**
+ * Body of POST /api/goals/issues: what a browser read in Jira since it got the Goals. All of it is saved in one
+ * transaction, or nothing if the issues have another version by then, or the plan is gone: 409 version_conflict, as
+ * another browser pulled meanwhile. (This version only counts pulls.)
+ *
+ * @generated from message treehub.v1.SaveGoalIssuesRequest
+ */
+export type SaveGoalIssuesRequest = Message<"treehub.v1.SaveGoalIssuesRequest"> & {
+  /**
+   * issues_version of the Goals
+   *
+   * @generated from field: int32 version = 1;
+   */
+  version: number;
+
+  /**
+   * RFC 3339: until when the issues have the changes in Jira. It never goes back
+   *
+   * @generated from field: string checked_at = 2;
+   */
+  checkedAt: string;
+
+  /**
+   * of all the issues the plan links to, at most 50: the others are removed
+   *
+   * @generated from field: repeated string keys = 3;
+   */
+  keys: string[];
+
+  /**
+   * those read: the ones not there yet, and those that changed. None if nothing changed
+   *
+   * @generated from field: repeated treehub.v1.GoalIssue items = 4;
+   */
+  items: GoalIssue[];
+};
+
+/**
+ * Body of POST /api/goals/issues: what a browser read in Jira since it got the Goals. All of it is saved in one
+ * transaction, or nothing if the issues have another version by then, or the plan is gone: 409 version_conflict, as
+ * another browser pulled meanwhile. (This version only counts pulls.)
+ *
+ * @generated from message treehub.v1.SaveGoalIssuesRequest
+ */
+export type SaveGoalIssuesRequestJson = {
+  /**
+   * issues_version of the Goals
+   *
+   * @generated from field: int32 version = 1;
+   */
+  version?: number;
+
+  /**
+   * RFC 3339: until when the issues have the changes in Jira. It never goes back
+   *
+   * @generated from field: string checked_at = 2;
+   */
+  checkedAt?: string;
+
+  /**
+   * of all the issues the plan links to, at most 50: the others are removed
+   *
+   * @generated from field: repeated string keys = 3;
+   */
+  keys?: string[];
+
+  /**
+   * those read: the ones not there yet, and those that changed. None if nothing changed
+   *
+   * @generated from field: repeated treehub.v1.GoalIssue items = 4;
+   */
+  items?: GoalIssueJson[];
+};
+
+/**
+ * Describes the message treehub.v1.SaveGoalIssuesRequest.
+ * Use `create(SaveGoalIssuesRequestSchema)` to create a new message.
+ */
+export const SaveGoalIssuesRequestSchema: GenMessage<SaveGoalIssuesRequest, {jsonType: SaveGoalIssuesRequestJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 33);
 

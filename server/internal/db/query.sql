@@ -218,3 +218,7 @@ WHERE login = @login AND (checked_at IS NULL OR checked_at < @checked_at);
 
 -- name: DeleteGoals :exec
 DELETE FROM goals WHERE login = ?;
+
+-- The issues of the plan, see migrations/0008_goal_issues.sql. A pull saves them in internal/api/goals.go.
+-- name: ListGoalIssues :many
+SELECT key, state FROM goal_issues WHERE login = ? ORDER BY key;

@@ -6,6 +6,7 @@ import {
   dayAt,
   jiraOf,
   newPlan,
+  NO_GOALS,
   phaseAt,
   progressOf,
   readItems,
@@ -109,7 +110,7 @@ function saved(latest: Goals) {
 
 function deleted() {
   draft.value = null;
-  goals.value = {version: 0};
+  goals.value = NO_GOALS;
 }
 
 /** Ticks an item at once, and saves the plan with all the ticks made until then. */
@@ -218,7 +219,7 @@ const tiles = computed(() =>
 
 const links = computed(() => new Map((progress.value ? progress.value.links : []).map((link) => [prKey(link), link])));
 const jiraKeys = computed(() => (plan.value ? jiraOf(plan.value) : []));
-const jira = computed(() => new Map(((progress.value && progress.value.jira) || []).map((issue) => [issue.key, issue])));
+const jira = computed(() => new Map((goals.value ? goals.value.issues : []).map((issue) => [issue.key, issue])));
 
 /** How an issue in Apache's Jira shows: by its status, with how it was resolved when not by fixing it. */
 const jiraChip = ({status, category, resolution}: JiraIssue): Chip => ({

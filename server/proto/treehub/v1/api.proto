@@ -248,6 +248,16 @@ message Goals {
   // into it.
   optional string progress = 3;
   optional string checked_at = 4; // RFC 3339; absent before the first read
+  // The issues in Apache's Jira that the plan links to, as the user's browsers read them there, by key
+  repeated GoalIssue issues = 5;
+  int32 issues_version = 6; // of the issues, to save a pull made from it (SaveGoalIssuesRequest)
+  optional string issues_checked_at = 7; // RFC 3339, until when the changes in Jira are in the issues. Absent at first
+}
+
+message GoalIssue {
+  string key = 1; // in Jira, like "HDDS-1234"
+  // JSON (JiraIssue in app/src/lib/goals.ts), at most 1 KB. The server doesn't look into it.
+  string state = 2;
 }
 
 // Body of PUT /api/goals?version=: the plan, made from that version of it (0 for the first plan). Returns the Goals.
@@ -261,4 +271,14 @@ message PutGoalsRequest {
 message SaveGoalsProgressRequest {
   string progress = 1;
   string checked_at = 2; // RFC 3339
+}
+
+// Body of POST /api/goals/issues: what a browser read in Jira since it got the Goals. All of it is saved in one
+// transaction, or nothing if the issues have another version by then, or the plan is gone: 409 version_conflict, as
+// another browser pulled meanwhile. (This version only counts pulls.)
+message SaveGoalIssuesRequest {
+  int32 version = 1; // issues_version of the Goals
+  string checked_at = 2; // RFC 3339: until when the issues have the changes in Jira. It never goes back
+  repeated string keys = 3; // of all the issues the plan links to, at most 50: the others are removed
+  repeated GoalIssue items = 4; // those read: the ones not there yet, and those that changed. None if nothing changed
 }

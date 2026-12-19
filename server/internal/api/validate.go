@@ -79,6 +79,25 @@ func isJSONObject(s string, limit int) bool {
 	return len(s) >= 2 && len(s) <= limit && s[0] == '{' && json.Valid([]byte(s))
 }
 
+// validIssueKey accepts the key of an issue in Jira: a project, like "HDDS", a
+// dash and a number.
+func validIssueKey(s string) bool {
+	dash := strings.LastIndexByte(s, '-')
+	if len(s) > maxIssueKey || dash < 1 || dash == len(s)-1 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isDigit := c >= '0' && c <= '9'
+		switch {
+		case i == dash, i > dash && isDigit, i < dash && c >= 'A' && c <= 'Z', i > 0 && i < dash && (isDigit || c == '_'):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // validNonce accepts 16-64 base64url characters.
 func validNonce(s string) bool {
 	if len(s) < 16 || len(s) > 64 {

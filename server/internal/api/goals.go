@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,15 +15,32 @@ import (
 // The goals are a plan of the user for a stretch of time: how many pull requests
 // to get merged and to review in each of its phases, and what to get done by
 // then. The extension reads on GitHub how far they are, and saves it here. The
-// server keeps both as JSON, without looking into them.
+// server keeps both as JSON, without looking into them. So it does the issues
+// in Apache's Jira that the plan links to, which the extension reads there.
 
 const (
 	maxGoalsPlan     = 32 << 10  // bytes
 	maxGoalsProgress = 128 << 10 // bytes
+	maxGoalIssues    = 50
+	maxIssueState    = 1 << 10 // bytes
+	maxIssueKey      = 64
+	maxIssuesBody    = maxGoalIssues * (2*maxIssueState + 2*maxIssueKey + 64)
 )
 
-func goalsProto(g db.Goal) *treehubv1.Goals {
-	return &treehubv1.Goals{Plan: &g.Plan, Version: int32(g.Version), Progress: g.Progress, CheckedAt: g.CheckedAt}
+// goalsOf answers the goals of a user with the issues of their plan.
+func (s *Server) goalsOf(ctx context.Context, g db.Goal) (*treehubv1.Goals, error) {
+	rows, err := s.Q.ListGoalIssues(ctx, g.Login)
+	if err != nil {
+		return nil, err
+	}
+	issues := make([]*treehubv1.GoalIssue, 0, len(rows))
+	for _, row := range rows {
+		issues = append(issues, &treehubv1.GoalIssue{Key: row.Key, State: row.State})
+	}
+	return &treehubv1.Goals{
+		Plan: &g.Plan, Version: int32(g.Version), Progress: g.Progress, CheckedAt: g.CheckedAt,
+		Issues: issues, IssuesVersion: int32(g.IssuesVersion), IssuesCheckedAt: g.IssuesCheckedAt,
+	}, nil
 }
 
 // getGoals handles GET /api/goals. Without a plan, the goals are empty.
@@ -33,7 +52,7 @@ func (s *Server) getGoals(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return goalsProto(g), nil
+	return s.goalsOf(r.Context(), g)
 }
 
 // putGoals handles PUT /api/goals?version=: the plan, changed from that version
@@ -64,7 +83,7 @@ func (s *Server) putGoals(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return goalsProto(g), nil
+	return s.goalsOf(r.Context(), g)
 }
 
 // saveGoalsProgress handles PUT /api/goals/progress, and returns the goals as
@@ -88,6 +107,85 @@ func (s *Server) saveGoalsProgress(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return s.getGoals(r)
+}
+
+// A pull of the issues is saved like one of the queue (see updates.go), by
+// these statements in one transaction. The first two only change the issues if
+// they still are at the version of the pull: one saves those that were read,
+// the other removes those the plan doesn't link to anymore. The last one moves
+// the issues to the next version, and returns no row if they weren't at that
+// one, or if the plan is gone.
+const saveIssuesQuery = `INSERT INTO goal_issues (login, key, state)
+SELECT ?2, j.value ->> '$.key', j.value ->> '$.state' FROM json_each(?1) AS j
+WHERE (SELECT issues_version FROM goals WHERE login = ?2) = ?3
+ON CONFLICT (login, key) DO UPDATE SET state = excluded.state`
+
+const dropIssuesQuery = `DELETE FROM goal_issues
+WHERE login = ?2 AND key NOT IN (SELECT value FROM json_each(?1))
+  AND (SELECT issues_version FROM goals WHERE login = ?2) = ?3`
+
+const moveIssuesQuery = `UPDATE goals SET
+  issues_version = issues_version + 1,
+  issues_checked_at = COALESCE(MAX(issues_checked_at, ?1), ?1)
+WHERE login = ?2 AND issues_version = ?3
+RETURNING issues_version AS version`
+
+// saveGoalIssues handles POST /api/goals/issues.
+func (s *Server) saveGoalIssues(r *http.Request) (any, error) {
+	u := userFrom(r.Context())
+	var body treehubv1.SaveGoalIssuesRequest
+	if err := readJSONUpTo(r, &body, maxIssuesBody); err != nil {
+		return nil, badRequest("invalid_body", err)
+	}
+	if len(body.Keys) > maxGoalIssues || len(body.Items) > maxGoalIssues {
+		return nil, badRequest("invalid_body", fmt.Errorf("at most %d issues", maxGoalIssues))
+	}
+	at, err := s.timeParam("checked_at", body.CheckedAt)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range body.Keys {
+		if !validIssueKey(key) {
+			return nil, badRequest("invalid_body", errors.New("expected the keys of the issues"))
+		}
+	}
+	type savedIssue struct {
+		Key   string `json:"key"`
+		State string `json:"state"`
+	}
+	items := make([]savedIssue, 0, len(body.Items))
+	for _, it := range body.Items {
+		if it == nil || !validIssueKey(it.Key) || !isJSONObject(it.State, maxIssueState) {
+			return nil, badRequest("invalid_body", fmt.Errorf("expected the key of each issue, and a JSON object of at most %d bytes", maxIssueState))
+		}
+		items = append(items, savedIssue{Key: it.Key, State: it.State})
+	}
+	read, err := json.Marshal(items)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := json.Marshal(append([]string{}, body.Keys...))
+	if err != nil {
+		return nil, err
+	}
+
+	version := int64(body.Version)
+	results, err := s.Transact(r.Context(), []db.Statement{
+		{Query: saveIssuesQuery, Args: []any{string(read), u.Login, version}},
+		{Query: dropIssuesQuery, Args: []any{string(keys), u.Login, version}},
+		{Query: moveIssuesQuery, Args: []any{at, u.Login, version}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	var moved []struct{}
+	if err := json.Unmarshal(results[len(results)-1], &moved); err != nil {
+		return nil, err
+	}
+	if len(moved) == 0 {
+		return nil, versionConflict()
+	}
+	return &treehubv1.OkResponse{Ok: true}, nil
 }
 
 // deleteGoals is idempotent: removing a missing plan succeeds.

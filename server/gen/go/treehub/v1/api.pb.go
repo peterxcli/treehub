@@ -1782,10 +1782,14 @@ type Goals struct {
 	Version int32 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
 	// What GitHub said at checked_at: JSON (Progress in app/src/lib/goals.ts), at most 128 KB. The server doesn't look
 	// into it.
-	Progress      *string `protobuf:"bytes,3,opt,name=progress,proto3,oneof" json:"progress,omitempty"`
-	CheckedAt     *string `protobuf:"bytes,4,opt,name=checked_at,json=checkedAt,proto3,oneof" json:"checked_at,omitempty"` // RFC 3339; absent before the first read
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Progress  *string `protobuf:"bytes,3,opt,name=progress,proto3,oneof" json:"progress,omitempty"`
+	CheckedAt *string `protobuf:"bytes,4,opt,name=checked_at,json=checkedAt,proto3,oneof" json:"checked_at,omitempty"` // RFC 3339; absent before the first read
+	// The issues in Apache's Jira that the plan links to, as the user's browsers read them there, by key
+	Issues          []*GoalIssue `protobuf:"bytes,5,rep,name=issues,proto3" json:"issues,omitempty"`
+	IssuesVersion   int32        `protobuf:"varint,6,opt,name=issues_version,json=issuesVersion,proto3" json:"issues_version,omitempty"`              // of the issues, to save a pull made from it (SaveGoalIssuesRequest)
+	IssuesCheckedAt *string      `protobuf:"bytes,7,opt,name=issues_checked_at,json=issuesCheckedAt,proto3,oneof" json:"issues_checked_at,omitempty"` // RFC 3339, until when the changes in Jira are in the issues. Absent at first
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Goals) Reset() {
@@ -1846,6 +1850,80 @@ func (x *Goals) GetCheckedAt() string {
 	return ""
 }
 
+func (x *Goals) GetIssues() []*GoalIssue {
+	if x != nil {
+		return x.Issues
+	}
+	return nil
+}
+
+func (x *Goals) GetIssuesVersion() int32 {
+	if x != nil {
+		return x.IssuesVersion
+	}
+	return 0
+}
+
+func (x *Goals) GetIssuesCheckedAt() string {
+	if x != nil && x.IssuesCheckedAt != nil {
+		return *x.IssuesCheckedAt
+	}
+	return ""
+}
+
+type GoalIssue struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Key   string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"` // in Jira, like "HDDS-1234"
+	// JSON (JiraIssue in app/src/lib/goals.ts), at most 1 KB. The server doesn't look into it.
+	State         string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GoalIssue) Reset() {
+	*x = GoalIssue{}
+	mi := &file_treehub_v1_api_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GoalIssue) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GoalIssue) ProtoMessage() {}
+
+func (x *GoalIssue) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GoalIssue.ProtoReflect.Descriptor instead.
+func (*GoalIssue) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *GoalIssue) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *GoalIssue) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
 // Body of PUT /api/goals?version=: the plan, made from that version of it (0 for the first plan). Returns the Goals.
 // DELETE /api/goals removes the plan and its progress.
 type PutGoalsRequest struct {
@@ -1857,7 +1935,7 @@ type PutGoalsRequest struct {
 
 func (x *PutGoalsRequest) Reset() {
 	*x = PutGoalsRequest{}
-	mi := &file_treehub_v1_api_proto_msgTypes[30]
+	mi := &file_treehub_v1_api_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1869,7 +1947,7 @@ func (x *PutGoalsRequest) String() string {
 func (*PutGoalsRequest) ProtoMessage() {}
 
 func (x *PutGoalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_treehub_v1_api_proto_msgTypes[30]
+	mi := &file_treehub_v1_api_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1882,7 +1960,7 @@ func (x *PutGoalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutGoalsRequest.ProtoReflect.Descriptor instead.
 func (*PutGoalsRequest) Descriptor() ([]byte, []int) {
-	return file_treehub_v1_api_proto_rawDescGZIP(), []int{30}
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *PutGoalsRequest) GetPlan() string {
@@ -1904,7 +1982,7 @@ type SaveGoalsProgressRequest struct {
 
 func (x *SaveGoalsProgressRequest) Reset() {
 	*x = SaveGoalsProgressRequest{}
-	mi := &file_treehub_v1_api_proto_msgTypes[31]
+	mi := &file_treehub_v1_api_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1916,7 +1994,7 @@ func (x *SaveGoalsProgressRequest) String() string {
 func (*SaveGoalsProgressRequest) ProtoMessage() {}
 
 func (x *SaveGoalsProgressRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_treehub_v1_api_proto_msgTypes[31]
+	mi := &file_treehub_v1_api_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1929,7 +2007,7 @@ func (x *SaveGoalsProgressRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveGoalsProgressRequest.ProtoReflect.Descriptor instead.
 func (*SaveGoalsProgressRequest) Descriptor() ([]byte, []int) {
-	return file_treehub_v1_api_proto_rawDescGZIP(), []int{31}
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *SaveGoalsProgressRequest) GetProgress() string {
@@ -1944,6 +2022,77 @@ func (x *SaveGoalsProgressRequest) GetCheckedAt() string {
 		return x.CheckedAt
 	}
 	return ""
+}
+
+// Body of POST /api/goals/issues: what a browser read in Jira since it got the Goals. All of it is saved in one
+// transaction, or nothing if the issues have another version by then, or the plan is gone: 409 version_conflict, as
+// another browser pulled meanwhile. (This version only counts pulls.)
+type SaveGoalIssuesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Version       int32                  `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`                     // issues_version of the Goals
+	CheckedAt     string                 `protobuf:"bytes,2,opt,name=checked_at,json=checkedAt,proto3" json:"checked_at,omitempty"` // RFC 3339: until when the issues have the changes in Jira. It never goes back
+	Keys          []string               `protobuf:"bytes,3,rep,name=keys,proto3" json:"keys,omitempty"`                            // of all the issues the plan links to, at most 50: the others are removed
+	Items         []*GoalIssue           `protobuf:"bytes,4,rep,name=items,proto3" json:"items,omitempty"`                          // those read: the ones not there yet, and those that changed. None if nothing changed
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveGoalIssuesRequest) Reset() {
+	*x = SaveGoalIssuesRequest{}
+	mi := &file_treehub_v1_api_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveGoalIssuesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveGoalIssuesRequest) ProtoMessage() {}
+
+func (x *SaveGoalIssuesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveGoalIssuesRequest.ProtoReflect.Descriptor instead.
+func (*SaveGoalIssuesRequest) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *SaveGoalIssuesRequest) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *SaveGoalIssuesRequest) GetCheckedAt() string {
+	if x != nil {
+		return x.CheckedAt
+	}
+	return ""
+}
+
+func (x *SaveGoalIssuesRequest) GetKeys() []string {
+	if x != nil {
+		return x.Keys
+	}
+	return nil
+}
+
+func (x *SaveGoalIssuesRequest) GetItems() []*GoalIssue {
+	if x != nil {
+		return x.Items
+	}
+	return nil
 }
 
 var File_treehub_v1_api_proto protoreflect.FileDescriptor
@@ -2116,22 +2265,35 @@ const file_treehub_v1_api_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2\x18.treehub.v1.ActivityItemR\x05items\x12\"\n" +
 	"\n" +
 	"checked_at\x18\x02 \x01(\tH\x00R\tcheckedAt\x88\x01\x01B\r\n" +
-	"\v_checked_at\"\xa4\x01\n" +
+	"\v_checked_at\"\xc1\x02\n" +
 	"\x05Goals\x12\x17\n" +
 	"\x04plan\x18\x01 \x01(\tH\x00R\x04plan\x88\x01\x01\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x05R\aversion\x12\x1f\n" +
 	"\bprogress\x18\x03 \x01(\tH\x01R\bprogress\x88\x01\x01\x12\"\n" +
 	"\n" +
-	"checked_at\x18\x04 \x01(\tH\x02R\tcheckedAt\x88\x01\x01B\a\n" +
+	"checked_at\x18\x04 \x01(\tH\x02R\tcheckedAt\x88\x01\x01\x12-\n" +
+	"\x06issues\x18\x05 \x03(\v2\x15.treehub.v1.GoalIssueR\x06issues\x12%\n" +
+	"\x0eissues_version\x18\x06 \x01(\x05R\rissuesVersion\x12/\n" +
+	"\x11issues_checked_at\x18\a \x01(\tH\x03R\x0fissuesCheckedAt\x88\x01\x01B\a\n" +
 	"\x05_planB\v\n" +
 	"\t_progressB\r\n" +
-	"\v_checked_at\"%\n" +
+	"\v_checked_atB\x14\n" +
+	"\x12_issues_checked_at\"3\n" +
+	"\tGoalIssue\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\"%\n" +
 	"\x0fPutGoalsRequest\x12\x12\n" +
 	"\x04plan\x18\x01 \x01(\tR\x04plan\"U\n" +
 	"\x18SaveGoalsProgressRequest\x12\x1a\n" +
 	"\bprogress\x18\x01 \x01(\tR\bprogress\x12\x1d\n" +
 	"\n" +
-	"checked_at\x18\x02 \x01(\tR\tcheckedAtBAZ?github.com/peterxcli/treehub/server/gen/go/treehub/v1;treehubv1b\x06proto3"
+	"checked_at\x18\x02 \x01(\tR\tcheckedAt\"\x91\x01\n" +
+	"\x15SaveGoalIssuesRequest\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\x05R\aversion\x12\x1d\n" +
+	"\n" +
+	"checked_at\x18\x02 \x01(\tR\tcheckedAt\x12\x12\n" +
+	"\x04keys\x18\x03 \x03(\tR\x04keys\x12+\n" +
+	"\x05items\x18\x04 \x03(\v2\x15.treehub.v1.GoalIssueR\x05itemsBAZ?github.com/peterxcli/treehub/server/gen/go/treehub/v1;treehubv1b\x06proto3"
 
 var (
 	file_treehub_v1_api_proto_rawDescOnce sync.Once
@@ -2145,7 +2307,7 @@ func file_treehub_v1_api_proto_rawDescGZIP() []byte {
 	return file_treehub_v1_api_proto_rawDescData
 }
 
-var file_treehub_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
+var file_treehub_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
 var file_treehub_v1_api_proto_goTypes = []any{
 	(*User)(nil),                       // 0: treehub.v1.User
 	(*MeResponse)(nil),                 // 1: treehub.v1.MeResponse
@@ -2177,8 +2339,10 @@ var file_treehub_v1_api_proto_goTypes = []any{
 	(*ListActivityResponse)(nil),       // 27: treehub.v1.ListActivityResponse
 	(*SaveActivityRequest)(nil),        // 28: treehub.v1.SaveActivityRequest
 	(*Goals)(nil),                      // 29: treehub.v1.Goals
-	(*PutGoalsRequest)(nil),            // 30: treehub.v1.PutGoalsRequest
-	(*SaveGoalsProgressRequest)(nil),   // 31: treehub.v1.SaveGoalsProgressRequest
+	(*GoalIssue)(nil),                  // 30: treehub.v1.GoalIssue
+	(*PutGoalsRequest)(nil),            // 31: treehub.v1.PutGoalsRequest
+	(*SaveGoalsProgressRequest)(nil),   // 32: treehub.v1.SaveGoalsProgressRequest
+	(*SaveGoalIssuesRequest)(nil),      // 33: treehub.v1.SaveGoalIssuesRequest
 }
 var file_treehub_v1_api_proto_depIdxs = []int32{
 	0,  // 0: treehub.v1.MeResponse.user:type_name -> treehub.v1.User
@@ -2194,11 +2358,13 @@ var file_treehub_v1_api_proto_depIdxs = []int32{
 	25, // 10: treehub.v1.ListActivityResponse.items:type_name -> treehub.v1.ActivityItem
 	26, // 11: treehub.v1.ListActivityResponse.status:type_name -> treehub.v1.ActivityStatus
 	25, // 12: treehub.v1.SaveActivityRequest.items:type_name -> treehub.v1.ActivityItem
-	13, // [13:13] is the sub-list for method output_type
-	13, // [13:13] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	30, // 13: treehub.v1.Goals.issues:type_name -> treehub.v1.GoalIssue
+	30, // 14: treehub.v1.SaveGoalIssuesRequest.items:type_name -> treehub.v1.GoalIssue
+	15, // [15:15] is the sub-list for method output_type
+	15, // [15:15] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_treehub_v1_api_proto_init() }
@@ -2232,7 +2398,7 @@ func file_treehub_v1_api_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_treehub_v1_api_proto_rawDesc), len(file_treehub_v1_api_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   32,
+			NumMessages:   34,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

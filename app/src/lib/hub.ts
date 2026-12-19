@@ -32,7 +32,7 @@ import {
   fetchRepos,
   fetchViewerActivity
 } from './github.ts';
-import {isOver, jiraOf, progressOf, type Goals, type JiraIssue, type Plan} from './goals.ts';
+import {isOver, jiraOf, jiraSearch, progressOf, type Goals, type Plan} from './goals.ts';
 import {JIRA_ACCESS, fetchJira} from './jira.ts';
 import {
   knownOf,
@@ -929,8 +929,9 @@ export async function setActivityPaused(paused: boolean): Promise<ActivityStatus
 
 /**
  * Brings the progress of the user's plan on the backend up to date with GitHub: reads which pull requests count and
- * the states of what the plan links to, there and in Apache's Jira, all of it each time, and saves it. The backend
- * keeps the latest read, whichever browser saves it: this needs no version.
+ * the states of what the plan links to, all of it each time, and saves it. The backend keeps the latest read,
+ * whichever browser saves it: this needs no version. Along with it, pulls the issues the plan links to in Apache's
+ * Jira (see pullIssues).
  * @param ifOlderThanMs leaves the progress as it is if it was read more recently than this, or once nothing more can
  *   count; without it, GitHub is read anyway
  */
@@ -945,23 +946,34 @@ async function pullGoals(auth: Auth, ifOlderThanMs?: number): Promise<Goals> {
     if (isOver(goals) || Date.now() - Date.parse(checkedAt) < ifOlderThanMs) return goals;
   }
   if (!token) throw new Error('TreeHub has no GitHub token to read your progress with. Please sign in again.');
-  const [progress, jira] = await Promise.all([fetchProgress(token, auth.account.login, plan), jiraIssues(goals)]);
-  return backend(api.saveGoalsProgress(auth.session, {...progress, jira}, startedAt));
+  const [progress] = await Promise.all([fetchProgress(token, auth.account.login, plan), pullIssues(auth, goals)]);
+  // With the issues as they are then
+  return backend(api.saveGoalsProgress(auth.session, progress, startedAt));
 }
 
 /**
- * The issues in Apache's Jira that the plan links to. Read there if the user allowed it in this browser. If not, or
- * if Jira doesn't answer, as a browser read them last: Jira is no reason not to tell of GitHub.
+ * Brings the issues that the plan links to in Apache's Jira up to date on the backend, as a pull does the queue, in
+ * a browser that the user allowed to read Jira:
+ * 1. takes the issues, and how far Jira was read, from the backend (`goals`);
+ * 2. asks Jira for the issues that the backend lacks, and for those of the others that changed since;
+ * 3. saves them and the new position on the backend, all at once. Without changes, only the position.
+ * If another browser saved a pull between 1 and 3, the backend refuses this one, which isn't made again: the next
+ * pull goes on from there. Nor is one that Jira didn't answer, which is no reason not to tell of GitHub: the issues
+ * stay as they are.
  */
-async function jiraIssues({plan, progress}: Goals): Promise<JiraIssue[] | undefined> {
-  const keys = jiraOf(plan!);
-  if (!keys.length) return undefined;
-  const known = progress && progress.jira;
-  if (!(await chrome.permissions.contains(JIRA_ACCESS))) return known;
-  return fetchJira(keys).catch((err) => {
-    console.warn("[TreeHub] reading Apache's Jira failed:", err);
-    return known;
-  });
+async function pullIssues(auth: Auth, goals: Goals): Promise<void> {
+  const keys = jiraOf(goals.plan!);
+  // Nothing to read, nor to remove
+  if (!keys.length && !goals.issues.length) return;
+  if (!(await chrome.permissions.contains(JIRA_ACCESS))) return;
+  // What changes from now on is for the next pull
+  const startedAt = now();
+  try {
+    const read = keys.length ? await fetchJira(jiraSearch(keys, goals, Date.now())) : [];
+    await backend(api.saveGoalIssues(auth.session, goals, keys, read, startedAt));
+  } catch (err) {
+    if (!(err instanceof ConflictError)) console.warn("[TreeHub] reading Apache's Jira failed:", err);
+  }
 }
 
 /** Brings the progress up to date for the dashboard, which waits for it. Returns the goals. */

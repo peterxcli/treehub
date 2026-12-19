@@ -65,8 +65,6 @@ export interface Progress {
   merged: Counted[];
   reviewed: Counted[];
   links: LinkState[];
-  /** What Apache's Jira says of the issues the plan links to, once a browser of the user was allowed to read it */
-  jira?: JiraIssue[];
 }
 
 export interface Goals {
@@ -76,7 +74,16 @@ export interface Goals {
   progress?: Progress;
   /** When the progress was read on GitHub */
   checkedAt?: string;
+  /** The issues in Apache's Jira that the plan links to, as the browsers allowed to read it there pulled them */
+  issues: JiraIssue[];
+  /** Counts the pulls of the issues: one is saved from the version it started from */
+  issuesVersion: number;
+  /** Until when the issues have what changed in Jira */
+  issuesCheckedAt?: string;
 }
+
+/** Without a plan. */
+export const NO_GOALS: Goals = {version: 0, issues: [], issuesVersion: 0};
 
 // ---------- Days ----------
 
@@ -350,14 +357,31 @@ const JIRA_LINK = /^https?:\/\/issues\.apache\.org\/jira\/browse\/([A-Z][A-Z0-9_
 /** The keys of the issues in Apache's Jira that a plan links to, each once. */
 export const jiraOf = (plan: Plan): string[] => [...new Set(partsOf(plan).flatMap((part) => part.jira || []))].slice(0, MAX_LINKS);
 
-/** Where Jira tells of the issues, all at once. Unchecked, it leaves out a key it doesn't know, instead of telling of none. */
-export const jiraSearch = (keys: string[]): string =>
-  `/rest/api/2/search?${new URLSearchParams({
-    jql: `key in (${keys.join(',')})`,
+// Jira's clock isn't the browser's: what changed up to this long before the last pull is read again
+const JIRA_LAG_MS = 60 * 60 * 1000;
+
+/**
+ * Where Jira tells what a pull of the issues needs, at once: all of the issues that the goals lack, and of the others
+ * those that changed since the last pull. Unchecked, Jira leaves out a key it doesn't know, instead of telling of none.
+ * @param keys of the issues the plan links to: not none
+ */
+export function jiraSearch(keys: string[], {issues, issuesCheckedAt}: Goals, time: number): string {
+  const known = new Set(issues.map(({key}) => key));
+  const fresh = keys.filter((key) => !known.has(key));
+  const read = keys.filter((key) => known.has(key));
+  // In minutes before now, which Jira takes the same whatever its time zone. Issues that were read have a time
+  const minutes = () => Math.max(1, Math.ceil((time - Date.parse(issuesCheckedAt!) + JIRA_LAG_MS) / (60 * 1000)));
+  const asked = [
+    fresh.length ? `key in (${fresh.join(',')})` : '',
+    read.length ? `(key in (${read.join(',')}) AND updated >= -${minutes()}m)` : ''
+  ];
+  return `/rest/api/2/search?${new URLSearchParams({
+    jql: asked.filter(Boolean).join(' OR '),
     fields: 'summary,status,resolution',
     maxResults: String(keys.length),
     validateQuery: 'false'
   })}`;
+}
 
 export interface JiraData {
   issues?: Array<{

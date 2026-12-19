@@ -148,6 +148,7 @@ func (s *Server) Handler() http.Handler {
 	rt.handle("PUT", "/api/goals", s.authed(jsonEndpoint(s.putGoals)))
 	rt.handle("DELETE", "/api/goals", s.authed(jsonEndpoint(s.deleteGoals)))
 	rt.handle("PUT", "/api/goals/progress", s.authed(jsonEndpoint(s.saveGoalsProgress)))
+	rt.handle("POST", "/api/goals/issues", s.authed(jsonEndpoint(s.saveGoalIssues)))
 
 	return withCORS(rt)
 }

@@ -22,11 +22,19 @@ type Bookmark struct {
 }
 
 type Goal struct {
-	Login     string
-	Plan      string
-	Version   int64
-	Progress  *string
-	CheckedAt *string
+	Login           string
+	Plan            string
+	Version         int64
+	Progress        *string
+	CheckedAt       *string
+	IssuesVersion   int64
+	IssuesCheckedAt *string
+}
+
+type GoalIssue struct {
+	Login string
+	Key   string
+	State string
 }
 
 type History struct {

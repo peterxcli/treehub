@@ -5,7 +5,7 @@ import test, {beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {labelOf, type ActivityEntry, type CommitNode, type GitHubEvent} from '../app/src/lib/activity.ts';
-import {addDays, dayOf, newPlan, type Goals, type Plan} from '../app/src/lib/goals.ts';
+import {NO_GOALS, addDays, dayOf, newPlan, type Goals, type Plan} from '../app/src/lib/goals.ts';
 import {prKey, type PRNode, type PRRef, type QueueQueryResult} from '../app/src/lib/status.ts';
 import type {ActivityStatus, Hub, QueueEntry, RefreshFailure} from '../app/src/lib/storage.ts';
 
@@ -56,6 +56,9 @@ let saves: Array<{ids: string[]; until?: string}>; // on the server
 // The goals. On the server: the plan, its version, and the progress with when it was read. On GitHub: the pull
 // requests that the searches of the progress find, and the state of what the plan links to.
 let goals: {plan?: string; version: number; progress?: string; checked_at?: string};
+// The issues of the plan, on the server: their states by key, the version that counts their pulls, and until when
+// Jira was read
+let issues: {states: Map<string, string>; version: number; checkedAt?: string};
 let found: {merged: object[]; reviewed: object[]};
 let goalReads: string[]; // from GitHub: 'counts' and 'links'
 // Apache's Jira: whether the user allowed this browser to read it, what it was asked, and what it answers
@@ -64,6 +67,14 @@ let jiraReads: string[];
 let jiraAnswer: () => Response;
 
 function answerGoals(method: string, url: URL, body: Record<string, any>): [number, object] {
+  if (url.pathname === '/api/goals/issues') {
+    if (!goals.plan || (body.version || 0) !== issues.version) return [409, {error: 'version_conflict'}];
+    for (const {key, state} of body.items || []) issues.states.set(key, state);
+    for (const key of issues.states.keys()) if (!(body.keys || []).includes(key)) issues.states.delete(key);
+    issues.version++;
+    issues.checkedAt = body.checked_at;
+    return [200, {ok: true}];
+  }
   if (url.pathname === '/api/goals/progress') {
     if (goals.plan && !(Date.parse(goals.checked_at || '2000-01-01') >= Date.parse(body.checked_at))) {
       Object.assign(goals, {progress: body.progress, checked_at: body.checked_at});
@@ -73,9 +84,11 @@ function answerGoals(method: string, url: URL, body: Record<string, any>): [numb
     Object.assign(goals, {plan: body.plan, version: goals.version + 1});
   } else if (method === 'DELETE') {
     goals = {version: 0};
+    issues = {states: new Map(), version: 0};
     return [200, {ok: true}];
   }
-  return [200, goals];
+  const list = [...issues.states].sort().map(([key, state]) => ({key, state}));
+  return [200, {...goals, issues: list, issues_version: issues.version, issues_checked_at: issues.checkedAt}];
 }
 
 function answerActivity(method: string, path: string, body: Record<string, any>): [number, object] {
@@ -293,6 +306,7 @@ beforeEach(async () => {
   askedSince = [];
   saves = [];
   goals = {version: 0};
+  issues = {states: new Map(), version: 0};
   found = {merged: [], reviewed: []};
   goalReads = [];
   jiraAllowed = false;
@@ -769,7 +783,7 @@ const counted = (number: number, fields: object) => ({number, title: `Title of $
 test('the progress of the goals is read on GitHub along with the queue, and saved for all browsers', async () => {
   // Without a plan, GitHub isn't asked
   await hub.pull();
-  assert.deepEqual([goalReads, copy(await hub.getGoals())], [[], {version: 0}]);
+  assert.deepEqual([goalReads, copy(await hub.getGoals())], [[], NO_GOALS]);
 
   const made = plan();
   assert.equal((await hub.saveGoals(made, 0)).version, 1);
@@ -842,54 +856,93 @@ test('a plan is changed from the version the user saw, and read again when other
   assert.deepEqual(goalReads, ['counts', 'counts']);
 
   await hub.deleteGoals();
-  assert.deepEqual(copy(await hub.getGoals()), {version: 0});
+  assert.deepEqual(copy(await hub.getGoals()), NO_GOALS);
   // Changed in another browser after it was deleted here
   await assert.rejects(hub.saveGoals(made, 4), {code: 'version_conflict'});
 });
 
-test("the issues a plan links to in Apache's Jira are read once the user allows it, and kept when it can't be read", async () => {
-  const text = '- https://issues.apache.org/jira/browse/HDDS-1\n- [The other](https://issues.apache.org/jira/browse/RATIS-2)';
-  const made = plan({phases: [{title: '', end: addDays(dayOf(Date.now()), 20), text}]});
-  await hub.saveGoals(made, 0);
+test("the issues a plan links to in Apache's Jira are pulled like the queue, once the user allows it", async () => {
+  const link = (key: string) => `- https://issues.apache.org/jira/browse/${key}`;
+  const linking = (...keys: string[]) => plan({phases: [{title: '', end: addDays(dayOf(Date.now()), 20), text: keys.map(link).join('\n')}]});
+  const issue = (key: string, name: string, category: string, resolution?: string) =>
+    ({key, fields: {summary: `Title of ${key}`, status: {name, statusCategory: {key: category}}, resolution: resolution ? {name: resolution} : null}});
+  const answers = (...found: object[]) => {
+    jiraReads = [];
+    jiraAnswer = () => Response.json({issues: found});
+  };
+  /** A pull, and what the issues are after it. */
+  const pulled = async () => {
+    await settle();
+    const {issues: list, issuesVersion, issuesCheckedAt} = await hub.refreshGoals();
+    return {told: list.map(({key, status, resolution}) => `${key} ${status}${resolution ? ` (${resolution})` : ''}`), version: issuesVersion, at: issuesCheckedAt};
+  };
+  await hub.saveGoals(linking('HDDS-1', 'RATIS-2'), 0);
+
   // Not allowed: Jira isn't asked
-  const before: Goals = await hub.refreshGoals();
-  assert.deepEqual([jiraReads, 'jira' in before.progress!, goalReads], [[], false, ['counts']]);
+  assert.deepEqual([await pulled(), jiraReads, goalReads], [{told: [], version: 0, at: undefined}, [], ['counts']]);
 
+  // The first pull asks for all the issues, as anyone: without the user's cookies there
   jiraAllowed = true;
-  const issue = (key: string, name: string, category: string, resolution: object | null) =>
-    ({key, fields: {summary: `Title of ${key}`, status: {name, statusCategory: {key: category}}, resolution}});
-  jiraAnswer = () => Response.json({issues: [issue('RATIS-2', 'Patch Available', 'indeterminate', null), issue('HDDS-1', 'Resolved', 'done', {name: 'Fixed'})]});
-  const read = [
-    {key: 'RATIS-2', title: 'Title of RATIS-2', status: 'Patch Available', category: 'indeterminate'},
-    {key: 'HDDS-1', title: 'Title of HDDS-1', status: 'Resolved', category: 'done', resolution: 'Fixed'}
-  ];
-  await settle();
-  assert.deepEqual((await hub.refreshGoals()).progress!.jira, read);
-  // As anyone: without the user's cookies there
+  answers(issue('RATIS-2', 'Patch Available', 'indeterminate'), issue('HDDS-1', 'Open', 'new'));
+  const first = await pulled();
+  assert.deepEqual([first.told, first.version], [['HDDS-1 Open', 'RATIS-2 Patch Available'], 1]);
   assert.deepEqual(jiraReads, ['/jira/rest/api/2/search key in (HDDS-1,RATIS-2) omit']);
+  assert.deepEqual((await hub.getGoals()).issues[0], {key: 'HDDS-1', title: 'Title of HDDS-1', status: 'Open', category: 'new'});
 
-  // Jira doesn't answer: as it was read last, with what GitHub says now
+  // The next ones, of any browser, only for what changed since then (and an hour more): nothing, then one of them
+  const changed = /^\/jira\/rest\/api\/2\/search \(key in \(HDDS-1,RATIS-2\) AND updated >= -6[01]m\) omit$/;
+  answers();
+  const second = await pulled();
+  assert.deepEqual([second.told, second.version, second.at! > first.at!], [first.told, 2, true]);
+  assert.match(jiraReads.join(), changed);
+  answers(issue('HDDS-1', 'Resolved', 'done', 'Fixed'));
+  const third = await pulled();
+  assert.deepEqual([third.told, third.version], [['HDDS-1 Resolved (Fixed)', 'RATIS-2 Patch Available'], 3]);
+
+  // Jira doesn't answer: the issues stay, and how far they were read, with what GitHub says now
   jiraAnswer = () => new Response('Bad gateway', {status: 502});
   found.merged.push(counted(1, {mergedAt: ago(DAY)}));
-  await settle();
-  const without: Goals = await hub.refreshGoals();
-  assert.deepEqual([without.progress!.jira, without.progress!.merged.length, jiraReads.length], [read, 1, 2]);
+  assert.deepEqual([await pulled(), (await hub.getGoals()).progress!.merged.length], [third, 1]);
   jiraAnswer = () => {
     throw new TypeError('Failed to fetch');
   };
-  await settle();
-  assert.deepEqual((await hub.refreshGoals()).progress!.jira, read);
+  assert.deepEqual(await pulled(), third);
 
-  // A browser that isn't allowed keeps what another one read
+  // Another browser pulled meanwhile: this pull is refused, and isn't made again
+  answers(issue('RATIS-2', 'Resolved', 'done', 'Duplicate'));
+  meanwhile.push({
+    pattern: /^POST \/api\/goals\/issues/,
+    change: () => {
+      issues.states.set('HDDS-1', JSON.stringify({title: 'Theirs', status: 'Closed', category: 'done'}));
+      issues.version++;
+    }
+  });
+  assert.deepEqual([await pulled(), jiraReads.length], [{told: ['HDDS-1 Closed', 'RATIS-2 Patch Available'], version: 4, at: third.at}, 1]);
+  // The next one goes on from there
+  const fifth = await pulled();
+  assert.deepEqual([fifth.told, fifth.version, fifth.at! > third.at!], [['HDDS-1 Closed', 'RATIS-2 Resolved (Duplicate)'], 5, true]);
+
+  // A browser that isn't allowed leaves them as they are
   jiraAllowed = false;
-  jiraReads = [];
-  await settle();
-  assert.deepEqual([(await hub.refreshGoals()).progress!.jira, jiraReads], [read, []]);
+  answers();
+  assert.deepEqual([await pulled(), jiraReads], [fifth, []]);
 
-  // No such links anymore
+  // The plan links to another issue, which is asked for whenever it changed, and not to one anymore, which goes
   jiraAllowed = true;
-  await hub.saveGoals(plan(), 1);
-  await settle();
-  const plain: Goals = await hub.refreshGoals();
-  assert.deepEqual(['jira' in plain.progress!, jiraReads], [false, []]);
+  await hub.saveGoals(linking('HDDS-3', 'HDDS-1'), 1);
+  answers(issue('HDDS-3', 'Open', 'new'));
+  assert.deepEqual([(await pulled()).told, jiraReads.length], [['HDDS-1 Closed', 'HDDS-3 Open'], 1]);
+  assert.match(jiraReads[0], /search key in \(HDDS-3\) OR \(key in \(HDDS-1\) AND updated >= -6[01]m\) omit$/);
+  // One that Jira doesn't know is asked for again
+  await hub.saveGoals(linking('HDDS-1', 'NOPE-9'), 2);
+  answers();
+  assert.deepEqual([(await pulled()).told, (await pulled()).told], [['HDDS-1 Closed'], ['HDDS-1 Closed']]);
+  assert.match(jiraReads.join('\n'), /search key in \(NOPE-9\) OR \(key in \(HDDS-1\) AND.*\n.*search key in \(NOPE-9\) OR \(key in \(HDDS-1\) AND/);
+
+  // No such links anymore: the issues go, and Jira isn't asked
+  await hub.saveGoals(plan(), 3);
+  answers();
+  assert.deepEqual([await pulled(), jiraReads], [{told: [], version: 9, at: (await hub.getGoals()).issuesCheckedAt}, []]);
+  // ... nor when there is nothing to remove
+  assert.equal((await pulled()).version, 9);
 });

@@ -47,10 +47,11 @@ protojson does not work under TinyGo). The extension parses responses with proto
 | POST | `/api/activity` | saves what a browser read of the user's activity on GitHub (body `SaveActivityRequest`: up to 50 items, and until when with the last ones); an item that is there stays as it is → `ActivityStatus`. Stores nothing while paused |
 | DELETE | `/api/activity` | clears the activity, for good: what happened until now isn't saved again → `ActivityStatus` |
 | GET / PUT | `/api/activity/status` | `ActivityStatus`: until when it is saved, from when, and `paused` (all a PUT takes); what happens while it is paused stays out once it is resumed |
-| GET | `/api/goals` | `Goals`: the plan, its version, how far the user is with it and when that was read; empty without a plan |
+| GET | `/api/goals` | `Goals`: the plan, its version, how far the user is with it and when that was read, and the issues in Apache's Jira that the plan links to, with their version and until when Jira was read; empty without a plan |
 | PUT | `/api/goals?version=` | saves the plan (body `PutGoalsRequest`) changed from that version of it, 0 for the first plan → `Goals` |
-| PUT | `/api/goals/progress` | saves what a browser read on GitHub of how far the user is, and in Apache's Jira of the issues the plan links to (body `SaveGoalsProgressRequest`, with when the read started); a later read that is there stays → `Goals` as they are then |
-| DELETE | `/api/goals` | deletes the plan and how far the user is (idempotent) → `OkResponse` |
+| PUT | `/api/goals/progress` | saves what a browser read on GitHub of how far the user is (body `SaveGoalsProgressRequest`, with when the read started); a later read that is there stays → `Goals` as they are then |
+| POST | `/api/goals/issues` | saves a pull of the issues the plan links to in Apache's Jira (body `SaveGoalIssuesRequest`: the version it was made from, the issues that were read, the keys of all those the plan links to, at most 50, and until when Jira was read) → `OkResponse`; `409` if another browser pulled meanwhile, or without a plan |
+| DELETE | `/api/goals` | deletes the plan, how far the user is and its issues (idempotent) → `OkResponse` |
 
 Errors are `ErrorResponse` (`login_required`, `invalid_request`, `invalid_repo`, `invalid_number`,
 `invalid_body`, `not_found`, `method_not_allowed`, `limit_reached`, `internal`, …). Limits per
@@ -58,7 +59,8 @@ user: 1000 bookmarks, 500 queued pull requests, and the 5000 most recently viewe
 entries (a new one pushes out the oldest; views are never refused). History entries expire
 `retention_days` after their last view. The activity keeps a year, and at most the 10000 latest items. The goals
 are one plan per user, a JSON object of at most 32 KB, and how far the user is, one of at most 128 KB: the
-extension writes and reads both (`../app/src/lib/goals.ts`), the server doesn't look into them.
+extension writes and reads both (`../app/src/lib/goals.ts`), the server doesn't look into them. Nor into the issues
+of the plan: at most 50, each a JSON object of at most 1 KB.
 
 ### Several browsers
 
@@ -71,6 +73,10 @@ which version it was made from, and is refused with `409 version_conflict` if th
 - **The goals** have a version that counts the changes of the plan: `PUT /api/goals?version=N` saves a plan changed
   from version N, and ticking off something to get done is such a change. How far the user is doesn't move the
   version: each browser reads it whole on GitHub, and the latest read is kept (`internal/api/goals.go`).
+- **The issues of the goals**, in Apache's Jira, are pulled like the queue: `Goals.issues_version` counts the pulls,
+  and `POST /api/goals/issues` checks it, saves the issues that were read, removes those the plan doesn't link to
+  anymore and moves the version, in one transaction. A pull asks Jira for the issues that the server lacks, and of
+  the others for those that changed since `issues_checked_at` (`pullIssues` in `../app/src/lib/hub.ts`).
 - **Pulls from GitHub** are made from a version of the whole queue (`ListQueueResponse.version`).
   `POST /api/queue/updates` checks it, saves the states and moves the version in one transaction
   (`internal/api/updates.go`), so of two browsers pulling at once, one saves everything and the other nothing. The

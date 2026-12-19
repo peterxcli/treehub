@@ -26,6 +26,7 @@ import {
   RefreshSessionResponseSchema,
   SaveActivityRequestSchema,
   SaveBookmarkDetailsRequestSchema,
+  SaveGoalIssuesRequestSchema,
   SaveGoalsProgressRequestSchema,
   SaveQueueUpdatesRequestSchema,
   SaveQueueUpdatesResponseSchema,
@@ -38,7 +39,7 @@ import {
   type User
 } from '../gen/treehub/v1/api_pb.ts';
 import type {ActivityEntry} from './activity.ts';
-import type {Goals, Plan, Progress} from './goals.ts';
+import type {Goals, JiraIssue, Plan, Progress} from './goals.ts';
 import type {Account, ActivityStatus, BookmarkEntry, HistoryEntry, HistorySettings, QueueEntry, RepoDetails} from './storage.ts';
 import type {FinishedRef, PRRef, PRState} from './status.ts';
 
@@ -462,11 +463,14 @@ export async function setActivityPaused(session: string, paused: boolean): Promi
 
 // ---------- Goals ----------
 
-const toGoals = ({plan, version, progress, checkedAt}: GoalsMessage): Goals => ({
+const toGoals = ({plan, version, progress, checkedAt, issues, issuesVersion, issuesCheckedAt}: GoalsMessage): Goals => ({
   plan: plan ? JSON.parse(plan) : undefined,
   version,
   progress: progress ? JSON.parse(progress) : undefined,
-  checkedAt
+  checkedAt,
+  issues: issues.map(({key, state}) => ({...JSON.parse(state), key})),
+  issuesVersion,
+  issuesCheckedAt
 });
 
 /** The user's plan and how far they are with it; without a plan, only version 0. */
@@ -490,7 +494,23 @@ export async function saveGoalsProgress(session: string, progress: Progress, che
   return toGoals(await call(GoalsSchema, 'PUT', '/api/goals/progress', session, body));
 }
 
-/** Deletes the plan and its progress. */
+/**
+ * Saves a pull of the issues the plan links to in Apache's Jira, made since they were at `from.issuesVersion`: those
+ * that were read, and until when they have what changed there (`checkedAt`). Of the issues the backend has, only
+ * those of `keys` stay. All of it is saved, or nothing and a ConflictError when another browser saved a pull since.
+ */
+export async function saveGoalIssues(session: string, from: Goals, keys: string[], read: JiraIssue[], checkedAt: string): Promise<void> {
+  const request = create(SaveGoalIssuesRequestSchema, {
+    version: from.issuesVersion,
+    checkedAt,
+    keys,
+    items: read.map(({key, ...state}) => ({key, state: JSON.stringify(state)}))
+  });
+  const body = toJson(SaveGoalIssuesRequestSchema, request, {useProtoFieldName: true});
+  await call(OkResponseSchema, 'POST', '/api/goals/issues', session, body);
+}
+
+/** Deletes the plan, its progress and its issues. */
 export async function deleteGoals(session: string): Promise<void> {
   await call(OkResponseSchema, 'DELETE', '/api/goals', session);
 }

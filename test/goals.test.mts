@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   FIRST_GOALS_PAGES,
   MAX_COUNTED,
+  NO_GOALS,
   buildGoalsQuery,
   buildLinksQuery,
   checkPlan,
@@ -188,7 +189,7 @@ test('the progress of a plan with other days or repositories is not its own', ()
   for (const changes of [{start: '2026-12-08'}, {repos: ['apache/ozone']}, {utcOffset: 0}, {phases: [{title: '', end: '2027-03-07', text: ''}]}]) {
     assert.equal(progressOf({plan: plan(changes), version: 2, progress}), undefined, JSON.stringify(changes));
   }
-  assert.equal(progressOf({version: 0}), undefined);
+  assert.equal(progressOf(NO_GOALS), undefined);
 
   // Nothing more can count once it was read after the plan, late enough for GitHub's search
   const goals = (checkedAt?: string) => ({plan: made, version: 1, progress, checkedAt});
@@ -281,7 +282,7 @@ test('the pull requests and issues a plan links to are read on GitHub, each once
   assert.deepEqual(linksOf(plan()), []);
 });
 
-test("the issues a plan links to in Apache's Jira are asked for at once, each once", () => {
+test("the issues a plan links to in Apache's Jira are asked for at once: those not read yet, and those that changed", () => {
   const made = plan({
     phases: [
       {title: '', end: '2027-01-06', text: '- https://issues.apache.org/jira/browse/HDDS-15638, [the design](https://issues.apache.org/jira/browse/HDDS-15945)'},
@@ -296,7 +297,22 @@ test("the issues a plan links to in Apache's Jira are asked for at once, each on
   ]);
   const keys = jiraOf(made);
   assert.deepEqual(keys, ['HDDS-15638', 'HDDS-15945']);
-  assert.equal(jiraSearch(keys), '/rest/api/2/search?jql=key+in+%28HDDS-15638%2CHDDS-15945%29&fields=summary%2Cstatus%2Cresolution&maxResults=2&validateQuery=false');
+  // Nothing was read yet: all of them
+  const noon = Date.parse('2026-12-19T12:00:00Z');
+  assert.equal(
+    jiraSearch(keys, NO_GOALS, noon),
+    '/rest/api/2/search?jql=key+in+%28HDDS-15638%2CHDDS-15945%29&fields=summary%2Cstatus%2Cresolution&maxResults=2&validateQuery=false'
+  );
+  // Read half an hour ago: what changed since, and during the hour before
+  const known = (key: string) => ({key, title: '', status: 'Open', category: 'new'});
+  const jql = (read: string[], checkedAt: string) =>
+    new URLSearchParams(jiraSearch(keys, {...NO_GOALS, issues: read.map(known), issuesCheckedAt: checkedAt}, noon).split('?')[1]).get('jql');
+  assert.equal(jql(keys, '2026-12-19T11:30:00Z'), '(key in (HDDS-15638,HDDS-15945) AND updated >= -90m)');
+  // ... to the minute before; and with a clock behind the one of the browser that read them last
+  assert.equal(jql(keys, '2026-12-19T11:30:20Z'), '(key in (HDDS-15638,HDDS-15945) AND updated >= -90m)');
+  assert.equal(jql(keys, '2026-12-19T14:00:00Z'), '(key in (HDDS-15638,HDDS-15945) AND updated >= -1m)');
+  // One of them wasn't read yet; one that was read isn't linked to anymore
+  assert.equal(jql(['HDDS-15638', 'HDDS-7'], '2026-12-19T11:30:00Z'), 'key in (HDDS-15945) OR (key in (HDDS-15638) AND updated >= -90m)');
   const status = (name: string, key: string) => ({name, statusCategory: {key}});
   assert.deepEqual(
     readJira({
