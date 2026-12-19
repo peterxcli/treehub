@@ -106,6 +106,14 @@ async function handle(request: Request): Promise<unknown> {
       return hub.clearActivity();
     case 'treehub:setActivityPaused':
       return hub.setActivityPaused(request.paused);
+    case 'treehub:getGoals':
+      return hub.getGoals();
+    case 'treehub:refreshGoals':
+      return hub.refreshGoals(request.ifOlderThanMs);
+    case 'treehub:saveGoals':
+      return hub.saveGoals(request.plan, request.version);
+    case 'treehub:deleteGoals':
+      return hub.deleteGoals();
   }
   throw new Error(`Unknown request: ${(request as {type?: string}).type}`);
 }

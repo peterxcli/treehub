@@ -3,8 +3,8 @@
 A Cloudflare Worker (Go compiled with TinyGo to Wasm) and a D1 database that store, per
 GitHub user, the TreeHub extension's repository **bookmarks**, pull request **review
 queue** (with a per-PR "last seen" time and whether its review is finished), **history** of viewed
-repositories and pull requests, and **activity** on GitHub, day by day. It also keeps what the dashboard shows of
-them from GitHub: the server never stores GitHub tokens, so the user's browsers read GitHub, compute the statuses
+repositories and pull requests, **activity** on GitHub, day by day, and **goals** with how far the user is. It also
+keeps what the dashboard shows of them from GitHub: the server never stores GitHub tokens, so the user's browsers read GitHub, compute the statuses
 and save them here.
 
 | Layer | Tech |
@@ -28,7 +28,7 @@ protojson does not work under TinyGo). The extension parses responses with proto
 | GET | `/auth/github/callback` | 302 to `https://<ext>.chromiumapp.org/github#session=…&github_token=…&login=…&nonce=…` (or `#error=…&nonce=…`) |
 | GET | `/auth/dev-login?ext=&nonce=&login=` | like the callback without `github_token`; only with `DEV_AUTH=true` |
 | GET | `/api/me` | `MeResponse` |
-| DELETE | `/api/me` | deletes the account with its bookmarks, queue, history and activity (cascade) → `OkResponse`; its sessions stop working, a later sign-in starts an empty account |
+| DELETE | `/api/me` | deletes the account with its bookmarks, queue, history, activity and goals (cascade) → `OkResponse`; its sessions stop working, a later sign-in starts an empty account |
 | POST | `/api/logout-all` | revokes all sessions → `OkResponse` |
 | GET / PUT / DELETE | `/api/bookmarks`, `/api/bookmarks/{owner}/{name}` | list (newest first) / add (body `PutBookmarkRequest`, optional note; one that is there stays as it is) / remove |
 | PATCH | `/api/bookmarks/{owner}/{name}?version=` | replaces the note (body `PatchItemRequest`) → `Bookmark` |
@@ -47,12 +47,18 @@ protojson does not work under TinyGo). The extension parses responses with proto
 | POST | `/api/activity` | saves what a browser read of the user's activity on GitHub (body `SaveActivityRequest`: up to 50 items, and until when with the last ones); an item that is there stays as it is → `ActivityStatus`. Stores nothing while paused |
 | DELETE | `/api/activity` | clears the activity, for good: what happened until now isn't saved again → `ActivityStatus` |
 | GET / PUT | `/api/activity/status` | `ActivityStatus`: until when it is saved, from when, and `paused` (all a PUT takes); what happens while it is paused stays out once it is resumed |
+| GET | `/api/goals` | `Goals`: the plan, its version, how far the user is with it and when that was read; empty without a plan |
+| PUT | `/api/goals?version=` | saves the plan (body `PutGoalsRequest`) changed from that version of it, 0 for the first plan → `Goals` |
+| PUT | `/api/goals/progress` | saves what a browser read on GitHub of how far the user is (body `SaveGoalsProgressRequest`, with when the read started); a later read that is there stays → `Goals` as they are then |
+| DELETE | `/api/goals` | deletes the plan and how far the user is (idempotent) → `OkResponse` |
 
 Errors are `ErrorResponse` (`login_required`, `invalid_request`, `invalid_repo`, `invalid_number`,
 `invalid_body`, `not_found`, `method_not_allowed`, `limit_reached`, `internal`, …). Limits per
 user: 1000 bookmarks, 500 queued pull requests, and the 5000 most recently viewed history
 entries (a new one pushes out the oldest; views are never refused). History entries expire
-`retention_days` after their last view. The activity keeps a year, and at most the 10000 latest items.
+`retention_days` after their last view. The activity keeps a year, and at most the 10000 latest items. The goals
+are one plan per user, a JSON object of at most 32 KB, and how far the user is, one of at most 128 KB: the
+extension writes and reads both (`../app/src/lib/goals.ts`), the server doesn't look into them.
 
 ### Several browsers
 
@@ -62,6 +68,9 @@ which version it was made from, and is refused with `409 version_conflict` if th
 - **The activity** needs no version: an item is saved under an id made from GitHub's own, and the first one saved
   stays (`internal/api/activity.go`), so browsers that read the same on GitHub save it once. Each browser remembers
   what it read, not to read it again (`pullActivity` in `../app/src/lib/hub.ts`).
+- **The goals** have a version that counts the changes of the plan: `PUT /api/goals?version=N` saves a plan changed
+  from version N, and ticking off something to get done is such a change. How far the user is doesn't move the
+  version: each browser reads it whole on GitHub, and the latest read is kept (`internal/api/goals.go`).
 - **Pulls from GitHub** are made from a version of the whole queue (`ListQueueResponse.version`).
   `POST /api/queue/updates` checks it, saves the states and moves the version in one transaction
   (`internal/api/updates.go`), so of two browsers pulling at once, one saves everything and the other nothing. The

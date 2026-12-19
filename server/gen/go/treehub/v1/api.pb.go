@@ -1772,6 +1772,180 @@ func (x *SaveActivityRequest) GetCheckedAt() string {
 	return ""
 }
 
+// The user's goals (GET /api/goals): a plan for a stretch of time, and how far they are, going by GitHub. One of the
+// user's browsers reads that on GitHub, and saves it here for all of them. Without a plan, all fields are absent.
+type Goals struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// JSON (Plan in app/src/lib/goals.ts), at most 32 KB. The server doesn't look into it.
+	Plan *string `protobuf:"bytes,1,opt,name=plan,proto3,oneof" json:"plan,omitempty"`
+	// Counts the changes of the plan: one is refused (version_conflict) when made from another version. 0 without a plan
+	Version int32 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	// What GitHub said at checked_at: JSON (Progress in app/src/lib/goals.ts), at most 128 KB. The server doesn't look
+	// into it.
+	Progress      *string `protobuf:"bytes,3,opt,name=progress,proto3,oneof" json:"progress,omitempty"`
+	CheckedAt     *string `protobuf:"bytes,4,opt,name=checked_at,json=checkedAt,proto3,oneof" json:"checked_at,omitempty"` // RFC 3339; absent before the first read
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Goals) Reset() {
+	*x = Goals{}
+	mi := &file_treehub_v1_api_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Goals) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Goals) ProtoMessage() {}
+
+func (x *Goals) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Goals.ProtoReflect.Descriptor instead.
+func (*Goals) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *Goals) GetPlan() string {
+	if x != nil && x.Plan != nil {
+		return *x.Plan
+	}
+	return ""
+}
+
+func (x *Goals) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *Goals) GetProgress() string {
+	if x != nil && x.Progress != nil {
+		return *x.Progress
+	}
+	return ""
+}
+
+func (x *Goals) GetCheckedAt() string {
+	if x != nil && x.CheckedAt != nil {
+		return *x.CheckedAt
+	}
+	return ""
+}
+
+// Body of PUT /api/goals?version=: the plan, made from that version of it (0 for the first plan). Returns the Goals.
+// DELETE /api/goals removes the plan and its progress.
+type PutGoalsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Plan          string                 `protobuf:"bytes,1,opt,name=plan,proto3" json:"plan,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PutGoalsRequest) Reset() {
+	*x = PutGoalsRequest{}
+	mi := &file_treehub_v1_api_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PutGoalsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PutGoalsRequest) ProtoMessage() {}
+
+func (x *PutGoalsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PutGoalsRequest.ProtoReflect.Descriptor instead.
+func (*PutGoalsRequest) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *PutGoalsRequest) GetPlan() string {
+	if x != nil {
+		return x.Plan
+	}
+	return ""
+}
+
+// Body of PUT /api/goals/progress: what a browser read on GitHub, and when it started to. An older read than the one
+// saved changes nothing. Returns the Goals as they are then.
+type SaveGoalsProgressRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Progress      string                 `protobuf:"bytes,1,opt,name=progress,proto3" json:"progress,omitempty"`
+	CheckedAt     string                 `protobuf:"bytes,2,opt,name=checked_at,json=checkedAt,proto3" json:"checked_at,omitempty"` // RFC 3339
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveGoalsProgressRequest) Reset() {
+	*x = SaveGoalsProgressRequest{}
+	mi := &file_treehub_v1_api_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveGoalsProgressRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveGoalsProgressRequest) ProtoMessage() {}
+
+func (x *SaveGoalsProgressRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveGoalsProgressRequest.ProtoReflect.Descriptor instead.
+func (*SaveGoalsProgressRequest) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *SaveGoalsProgressRequest) GetProgress() string {
+	if x != nil {
+		return x.Progress
+	}
+	return ""
+}
+
+func (x *SaveGoalsProgressRequest) GetCheckedAt() string {
+	if x != nil {
+		return x.CheckedAt
+	}
+	return ""
+}
+
 var File_treehub_v1_api_proto protoreflect.FileDescriptor
 
 const file_treehub_v1_api_proto_rawDesc = "" +
@@ -1942,7 +2116,22 @@ const file_treehub_v1_api_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2\x18.treehub.v1.ActivityItemR\x05items\x12\"\n" +
 	"\n" +
 	"checked_at\x18\x02 \x01(\tH\x00R\tcheckedAt\x88\x01\x01B\r\n" +
-	"\v_checked_atBAZ?github.com/peterxcli/treehub/server/gen/go/treehub/v1;treehubv1b\x06proto3"
+	"\v_checked_at\"\xa4\x01\n" +
+	"\x05Goals\x12\x17\n" +
+	"\x04plan\x18\x01 \x01(\tH\x00R\x04plan\x88\x01\x01\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x05R\aversion\x12\x1f\n" +
+	"\bprogress\x18\x03 \x01(\tH\x01R\bprogress\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"checked_at\x18\x04 \x01(\tH\x02R\tcheckedAt\x88\x01\x01B\a\n" +
+	"\x05_planB\v\n" +
+	"\t_progressB\r\n" +
+	"\v_checked_at\"%\n" +
+	"\x0fPutGoalsRequest\x12\x12\n" +
+	"\x04plan\x18\x01 \x01(\tR\x04plan\"U\n" +
+	"\x18SaveGoalsProgressRequest\x12\x1a\n" +
+	"\bprogress\x18\x01 \x01(\tR\bprogress\x12\x1d\n" +
+	"\n" +
+	"checked_at\x18\x02 \x01(\tR\tcheckedAtBAZ?github.com/peterxcli/treehub/server/gen/go/treehub/v1;treehubv1b\x06proto3"
 
 var (
 	file_treehub_v1_api_proto_rawDescOnce sync.Once
@@ -1956,7 +2145,7 @@ func file_treehub_v1_api_proto_rawDescGZIP() []byte {
 	return file_treehub_v1_api_proto_rawDescData
 }
 
-var file_treehub_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_treehub_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_treehub_v1_api_proto_goTypes = []any{
 	(*User)(nil),                       // 0: treehub.v1.User
 	(*MeResponse)(nil),                 // 1: treehub.v1.MeResponse
@@ -1987,6 +2176,9 @@ var file_treehub_v1_api_proto_goTypes = []any{
 	(*ActivityStatus)(nil),             // 26: treehub.v1.ActivityStatus
 	(*ListActivityResponse)(nil),       // 27: treehub.v1.ListActivityResponse
 	(*SaveActivityRequest)(nil),        // 28: treehub.v1.SaveActivityRequest
+	(*Goals)(nil),                      // 29: treehub.v1.Goals
+	(*PutGoalsRequest)(nil),            // 30: treehub.v1.PutGoalsRequest
+	(*SaveGoalsProgressRequest)(nil),   // 31: treehub.v1.SaveGoalsProgressRequest
 }
 var file_treehub_v1_api_proto_depIdxs = []int32{
 	0,  // 0: treehub.v1.MeResponse.user:type_name -> treehub.v1.User
@@ -2033,13 +2225,14 @@ func file_treehub_v1_api_proto_init() {
 	file_treehub_v1_api_proto_msgTypes[26].OneofWrappers = []any{}
 	file_treehub_v1_api_proto_msgTypes[27].OneofWrappers = []any{}
 	file_treehub_v1_api_proto_msgTypes[28].OneofWrappers = []any{}
+	file_treehub_v1_api_proto_msgTypes[29].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_treehub_v1_api_proto_rawDesc), len(file_treehub_v1_api_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   29,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

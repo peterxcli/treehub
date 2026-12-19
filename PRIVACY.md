@@ -1,8 +1,8 @@
 # TreeHub privacy policy
 
-Effective date: December 18, 2026
+Effective date: December 19, 2026
 
-TreeHub is a browser extension that adds a code tree, pull request review tools, repository bookmarks, a pull request review queue, a history of the repositories and pull requests you open, and a day-by-day view of your own activity to github.com. Bookmarks, the review queue, the history and the activity are optional and need you to sign in with GitHub; they are kept by the TreeHub server, a Cloudflare Worker operated by TreeHub's developer. TreeHub does not sell or share your data with any third party.
+TreeHub is a browser extension that adds a code tree, pull request review tools, repository bookmarks, a pull request review queue, a history of the repositories and pull requests you open, a day-by-day view of your own activity, and goals you set for your pull requests and reviews to github.com. Bookmarks, the review queue, the history, the activity and the goals are optional and need you to sign in with GitHub; they are kept by the TreeHub server, a Cloudflare Worker operated by TreeHub's developer. TreeHub does not sell or share your data with any third party.
 
 ## Without signing in
 
@@ -16,7 +16,7 @@ Nothing is sent to the TreeHub server until you sign in.
 ## When you sign in with GitHub
 
 - **Signing in.** You authorize the TreeHub OAuth app on GitHub, which gives the TreeHub server a one-time code. The server exchanges it for a GitHub access token (with the `repo` scope), reads your public GitHub profile with it, and passes the token back to your browser. The server does not store or log the token.
-- **Your GitHub token** is stored in your browser's extension storage and sent only to GitHub, like a personal access token. TreeHub uses it for the features above and to read the pull requests of your review queue and the repositories you bookmarked, to search GitHub for the pull requests involving you that changed, to tell which of those you finished reviewing need you again, and to read your own activity (see below). GitHub can make this token expire (after 8 hours) and give a refresh token with it, also stored in your browser: to renew the token, TreeHub sends the refresh token to the TreeHub server, which holds TreeHub's GitHub app secret and asks GitHub for a new token. As when you sign in, the server passes these tokens between GitHub and your browser without storing or logging them.
+- **Your GitHub token** is stored in your browser's extension storage and sent only to GitHub, like a personal access token. TreeHub uses it for the features above and to read the pull requests of your review queue and the repositories you bookmarked, to search GitHub for the pull requests involving you that changed, to tell which of those you finished reviewing need you again, to read your own activity, and to count the pull requests that your goals are about (see below). GitHub can make this token expire (after 8 hours) and give a refresh token with it, also stored in your browser: to renew the token, TreeHub sends the refresh token to the TreeHub server, which holds TreeHub's GitHub app secret and asks GitHub for a new token. As when you sign in, the server passes these tokens between GitHub and your browser without storing or logging them.
 - **Your TreeHub session** is a signed token stored in your browser's extension storage and sent only to the TreeHub server. It expires after 30 days; while you use TreeHub, it is exchanged for a new one once half of that has passed, so that you stay signed in.
 - **What the TreeHub server stores** (in a Cloudflare D1 database):
   - your GitHub handle, which identifies you, and your GitHub user ID, name and avatar URL, from your GitHub profile;
@@ -28,7 +28,8 @@ Nothing is sent to the TreeHub server until you sign in.
   - your history: the repositories and pull requests you open on github.com while signed in (the repository name, the pull request number and title), when you first and last opened each, and how many times. An entry is deleted a set number of days after you last opened it: 30 by default, from 1 to 365 in the History tab of the dashboard, where you can also pause the recording, remove entries or clear the history;
   - your history settings: how many days entries are kept, and whether the recording is paused;
   - your activity: what you did on GitHub, as GitHub lists it for your account (the last 30 days at first, then what follows), and the reviews others asked of you. For each: what it was (a push, a new branch or tag, a pull request you opened, merged or closed, a review and how many comments came with it, a comment, an issue, a release, a review request), when, the repository, the number and title of the pull request or issue, a link to it on GitHub, and, depending on what it was, the branch, the first line of the message and the ID of your commits, the outcome of your review, the name of the tag or release, or the GitHub handle of the person who asked for your review. This includes private repositories. Each entry is deleted after a year. In the Activity tab of the dashboard you can pause it (nothing is read or stored meanwhile, also not later) or clear it. Your browser remembers which of these it read already (GitHub's IDs of them), in its extension storage, not to read them again;
-  - until when your activity was read, when you last cleared or resumed it, and whether it is paused.
+  - until when your activity was read, when you last cleared or resumed it, and whether it is paused;
+  - your goals, if you set any in the Goals tab of the dashboard: the plan as you wrote it (its name, its days, the repositories that count, how many pull requests to get merged and to review, and the text of what to get done, with what you ticked off), and how far you are with it, read on GitHub by your browser: the repository, number and title of each pull request of yours that was merged during the plan, and of each pull request of others that you reviewed during the plan, with when, and the title and state (open, draft, merged or closed) of the pull requests and issues on GitHub that your plan links to. This includes private repositories. Also when this was last read. All of it is deleted when you delete your goals.
 - **Statuses** of queued pull requests (review requests, new commits, replies, mentions, checks and so on) are computed in your browser from GitHub's data, then stored by the TreeHub server, so that all your browsers show the same: the kind of each status and its date, and for replies to your comments, the GitHub handles of the people who replied and a link to the latest reply. This includes pull requests and repositories that are private. The text of comments, the code and the descriptions of pull requests are not sent to the TreeHub server, for the activity either: of a comment, only that you made it, where and when.
 - **Pull requests you comment on** join your review queue. On a pull request page, TreeHub notices that you typed in a comment box and posted it (it never reads what you type), then asks GitHub whether you commented on or reviewed the pull request since you opened it; if so, it adds the pull request to your queue. You can switch this off in TreeHub's settings.
 - **Hosting.** Cloudflare, which hosts the TreeHub server, processes its requests, including your IP address, and keeps request logs for a short time, as described in [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
@@ -36,16 +37,17 @@ Nothing is sent to the TreeHub server until you sign in.
 ## What TreeHub does not do
 
 - It has no analytics, tracking, advertising or remotely hosted code.
-- It does not sell or transfer your data to third parties, and does not use it for any purpose other than TreeHub's single purpose: adding a code tree, pull request review tools, bookmarks, a review queue, a history and your activity to GitHub.
+- It does not sell or transfer your data to third parties, and does not use it for any purpose other than TreeHub's single purpose: adding a code tree, pull request review tools, bookmarks, a review queue, a history, your activity and your goals to GitHub.
 - It does not use your data to determine creditworthiness or for lending purposes.
 
 TreeHub's use of data complies with the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq), including the Limited Use requirements.
 
 ## Removing your data
 
-- **Delete your account**: in the TreeHub dashboard, open the account menu and choose "Delete account". This deletes your account, bookmarks, review queue (with your notes), history and activity from the TreeHub server and signs you out.
+- **Delete your account**: in the TreeHub dashboard, open the account menu and choose "Delete account". This deletes your account, bookmarks, review queue (with your notes), history, activity and goals from the TreeHub server and signs you out.
 - **History**: in the History tab of the dashboard, remove entries, clear the whole history, pause the recording, or choose how many days entries are kept.
 - **Activity**: in the Activity tab of the dashboard, clear it, which deletes all of it from the TreeHub server for good, or pause it.
+- **Goals**: in the Goals tab of the dashboard, choose "Edit", then "Delete", which deletes the plan and how far you are with it from the TreeHub server.
 - **Sign out** (dashboard or sidebar settings) deletes your GitHub token and session from your browser. "Sign out everywhere" also ends your sessions in your other browsers.
 - **Revoke the GitHub authorization** of TreeHub in your [GitHub settings](https://github.com/settings/applications).
 - Clear the token field in TreeHub's settings to delete a personal access token. Uninstalling TreeHub deletes everything it stored in your browser.

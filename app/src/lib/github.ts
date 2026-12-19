@@ -1,5 +1,5 @@
 // GitHub requests of the background worker: the log of changes, statuses of queued pull requests, details of
-// bookmarks, whether the user commented on a pull request, and the user's activity.
+// bookmarks, whether the user commented on a pull request, the user's activity, and the progress of their goals.
 import {GITHUB_API} from '../config.ts';
 import {
   DETAILS_BATCH_SIZE,
@@ -16,6 +16,19 @@ import {
   type DetailsData,
   type GitHubEvent
 } from './activity.ts';
+import {
+  FIRST_GOALS_PAGES,
+  buildGoalsQuery,
+  buildLinksQuery,
+  linksOf,
+  readGoalsPages,
+  readLinks,
+  scopeOf,
+  type GoalsData,
+  type LinksData,
+  type Plan,
+  type Progress
+} from './goals.ts';
 import {
   FIRST_LOG_PAGES,
   QUERY_BATCH_SIZE,
@@ -361,4 +374,24 @@ export async function fetchAsked(token: string, me: string, since: number): Prom
     pages = readAskedPages(data, me, since, entries);
   }
   return [...entries.values()];
+}
+
+// ---------- The user's goals (lib/goals.ts) ----------
+
+/**
+ * How far the user (the token's) is with a plan: their pull requests that were merged and those they reviewed during
+ * it, and the states of the pull requests and issues it links to.
+ */
+export async function fetchProgress(token: string, me: string, plan: Plan): Promise<Progress> {
+  const progress: Progress = {scope: scopeOf(plan), merged: [], reviewed: [], links: []};
+  let pages = FIRST_GOALS_PAGES;
+  while (pages.length) {
+    const {data} = await graphql<GoalsData>(token, buildGoalsQuery(plan, me, pages));
+    // Going on without a page would count too few
+    if (!data || pages.some(({search}) => !data[search])) throw new GitHubError(200, 'GitHub did not say which pull requests count for your goals.');
+    pages = readGoalsPages(data, plan, progress);
+  }
+  const refs = linksOf(plan);
+  if (refs.length) progress.links = readLinks(refs, (await graphql<LinksData>(token, buildLinksQuery(refs))).data);
+  return progress;
 }

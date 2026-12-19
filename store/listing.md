@@ -68,12 +68,17 @@ ACTIVITY
 • Each day in numbers, then by pull request, with links to GitHub
 • Kept for a year, while GitHub only tells of the last 30 days; pause or clear it anytime
 
+GOALS
+• Plan a stretch of time in phases, like your first 90 days in a team: how many pull requests to get merged and to review in each phase, and what to get done by then
+• TreeHub counts them on GitHub, in the repositories you choose, and shows whether you are on pace: the numbers of the phase under way, and a chart of the whole plan against its goal
+• Tick off what you got done; links to pull requests and issues on GitHub show their state
+
 DASHBOARD
-• The extension's own page lists your review queue, with filters by status and sorting, your bookmarks, your activity and your history, and searches your notes
-• Sign in with GitHub: your bookmarks, queue, activity and history follow you across browsers
+• The extension's own page lists your review queue, with filters by status and sorting, your bookmarks, your activity, your goals and your history, and searches your notes
+• Sign in with GitHub: your bookmarks, queue, activity, goals and history follow you across browsers
 
 PRIVACY
-The code tree and review tools work on public repositories without any setup or account, and talk only to GitHub. Bookmarks, the review queue, the history and the activity need you to sign in with GitHub: the TreeHub server then keeps your GitHub handle, your bookmarks and your queued pull requests, with your notes on them and what the dashboard shows of them from GitHub (titles, statuses, details of the repositories), the repositories and pull requests you open, and what you did on GitHub (pushes with the titles of your commits, pull requests, reviews, comments without their text), private repositories included. Your GitHub token stays in your browser, which reads GitHub with it, and you can delete your account from the dashboard. Details: https://github.com/peterxcli/treehub/blob/main/PRIVACY.md
+The code tree and review tools work on public repositories without any setup or account, and talk only to GitHub. Bookmarks, the review queue, the history, the activity and the goals need you to sign in with GitHub: the TreeHub server then keeps your GitHub handle, your bookmarks and your queued pull requests, with your notes on them and what the dashboard shows of them from GitHub (titles, statuses, details of the repositories), the repositories and pull requests you open, what you did on GitHub (pushes with the titles of your commits, pull requests, reviews, comments without their text), and the goals you set, with the pull requests that count for them, private repositories included. Your GitHub token stays in your browser, which reads GitHub with it, and you can delete your account from the dashboard. Details: https://github.com/peterxcli/treehub/blob/main/PRIVACY.md
 
 TreeHub is open source under the AGPL-3.0: https://github.com/peterxcli/treehub
 Based on the open-source edition of Octotree. Not affiliated with or endorsed by Octotree or GitHub.
@@ -99,7 +104,7 @@ Based on the open-source edition of Octotree. Not affiliated with or endorsed by
 **Single purpose description**:
 
 ```text
-TreeHub helps developers navigate and review code on GitHub: a code tree and pull request review tools (changed files, review conversations, full-file diffs, pull request navigation) on GitHub pages, plus repository bookmarks, a review queue that tracks what changed on the pull requests the user follows, and a day-by-day view of the user's own activity on GitHub.
+TreeHub helps developers navigate and review code on GitHub: a code tree and pull request review tools (changed files, review conversations, full-file diffs, pull request navigation) on GitHub pages, plus repository bookmarks, a review queue that tracks what changed on the pull requests the user follows, a day-by-day view of the user's own activity on GitHub, and goals the user sets for their own pull requests and reviews there.
 ```
 
 **Permission justifications**:
@@ -119,7 +124,7 @@ TreeHub helps developers navigate and review code on GitHub: a code tree and pul
 - `alarms`:
 
   ```text
-  Refreshes the statuses of the pull requests in the user's review queue every 10 to 20 minutes, so the count of pull requests that need attention on the toolbar icon stays current, and reads the user's own activity on GitHub along with them, which GitHub only keeps for 30 days.
+  Refreshes the statuses of the pull requests in the user's review queue every 10 to 20 minutes, so the count of pull requests that need attention on the toolbar icon stays current, and reads along with them the user's own activity on GitHub, which GitHub only keeps for 30 days, and how far the user is with the goals they set.
   ```
 
 - Host permission (content script on `https://github.com/*`):
@@ -135,7 +140,7 @@ TreeHub helps developers navigate and review code on GitHub: a code tree and pul
 - **Personally identifiable information**: when the user signs in, the TreeHub server stores their GitHub handle, user ID, name and avatar URL from their GitHub profile.
 - **Authentication information**: the GitHub token (from signing in, or a personal access token) stored locally and sent only to GitHub's API; when GitHub makes the token from signing in expire, its refresh token, stored locally and sent to the TreeHub server only to renew the token (passed on to GitHub, not stored); the TreeHub session token stored locally and sent only to the TreeHub server.
 - **Web history**: while the user is signed in, the GitHub repositories and pull requests they open (repository name, pull request number and title, first and last visit, number of visits), stored by the TreeHub server for the user's history; deleted a set number of days after the last visit (30 by default, 1 to 365), pausable and clearable in the dashboard. Also, for pull requests in the review queue, the time the user last opened them, and the time they finished reviewing them.
-- **Website content**: the names of bookmarked repositories and the repository, number and title of queued pull requests, with the notes the user writes on them, stored by the TreeHub server (with a search index of them, for searching them in the dashboard); what the dashboard shows of them, read on GitHub by the extension and stored by the TreeHub server to show the same in all the user's browsers, private repositories included: the author, state, dates, latest commit and statuses of each pull request (with the handles of those who replied to the user and a link to the latest reply, not its text), and the description, language and counts of each repository; review comments the user writes are sent to GitHub when the user previews or adds them. Also, for the Activity tab, what the user did on GitHub, as GitHub lists it for their account, and the reviews others asked of them, read on GitHub by the extension and stored by the TreeHub server, private repositories included: the kind of each action (push, pull request opened or merged, review, comment, issue, release, review request), its time, repository, pull request or issue (number and title), and the branch, the IDs and first message lines of the user's commits, the outcome of a review, or the handle of who asked for the review; not the text of comments; deleted after a year, pausable and clearable in the dashboard. Other page content is only read locally.
+- **Website content**: the names of bookmarked repositories and the repository, number and title of queued pull requests, with the notes the user writes on them, stored by the TreeHub server (with a search index of them, for searching them in the dashboard); what the dashboard shows of them, read on GitHub by the extension and stored by the TreeHub server to show the same in all the user's browsers, private repositories included: the author, state, dates, latest commit and statuses of each pull request (with the handles of those who replied to the user and a link to the latest reply, not its text), and the description, language and counts of each repository; review comments the user writes are sent to GitHub when the user previews or adds them. Also, for the Activity tab, what the user did on GitHub, as GitHub lists it for their account, and the reviews others asked of them, read on GitHub by the extension and stored by the TreeHub server, private repositories included: the kind of each action (push, pull request opened or merged, review, comment, issue, release, review request), its time, repository, pull request or issue (number and title), and the branch, the IDs and first message lines of the user's commits, the outcome of a review, or the handle of who asked for the review; not the text of comments; deleted after a year, pausable and clearable in the dashboard. Also, for the Goals tab, the plan the user writes (its days, the repositories that count, how many pull requests to get merged and to review, and the text of what to get done), and how far they are with it, read on GitHub by the extension and stored by the TreeHub server, private repositories included: the repository, number, title and time of the user's pull requests merged during the plan and of the pull requests they reviewed during it, and the title and state of the pull requests and issues the plan links to; deleted with the plan. Other page content is only read locally.
 
 Then check all three certifications (not sold to third parties, not used for unrelated purposes, not used for creditworthiness).
 

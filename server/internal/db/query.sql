@@ -192,3 +192,29 @@ SELECT id, at, details FROM activity
 WHERE login = @login AND (at, id) < (@after_at, @after_id)
 ORDER BY at DESC, id DESC
 LIMIT @page_size;
+
+-- ---------- goals ----------
+-- See migrations/0007_goals.sql.
+
+-- name: GetGoals :one
+SELECT * FROM goals WHERE login = ?;
+
+-- The first plan. No row when the user has one already.
+-- name: InsertGoals :one
+INSERT INTO goals (login, plan) VALUES (?, ?)
+ON CONFLICT (login) DO NOTHING
+RETURNING *;
+
+-- No row when the plan has another version, or is gone.
+-- name: SetGoalsPlan :one
+UPDATE goals SET plan = ?, version = version + 1
+WHERE login = ? AND version = ?
+RETURNING *;
+
+-- What a browser read on GitHub. An older read than the one saved changes nothing.
+-- name: SetGoalsProgress :exec
+UPDATE goals SET progress = @progress, checked_at = @checked_at
+WHERE login = @login AND (checked_at IS NULL OR checked_at < @checked_at);
+
+-- name: DeleteGoals :exec
+DELETE FROM goals WHERE login = ?;

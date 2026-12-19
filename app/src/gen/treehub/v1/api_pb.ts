@@ -17,7 +17,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file treehub/v1/api.proto.
  */
 export const file_treehub_v1_api: GenFile = /*@__PURE__*/
-  fileDesc("ChR0cmVlaHViL3YxL2FwaS5wcm90bxIKdHJlZWh1Yi52MSKEAQoEVXNlchINCgVsb2dpbhgBIAEoCRIVCglnaXRodWJfaWQYAiABKANCAjABEhEKBG5hbWUYAyABKAlIAIgBARIXCgphdmF0YXJfdXJsGAQgASgJSAGIAQESEgoKY3JlYXRlZF9hdBgFIAEoCUIHCgVfbmFtZUINCgtfYXZhdGFyX3VybCIsCgpNZVJlc3BvbnNlEh4KBHVzZXIYASABKAsyEC50cmVlaHViLnYxLlVzZXIiKQoWUmVmcmVzaFNlc3Npb25SZXNwb25zZRIPCgdzZXNzaW9uGAEgASgJIjIKGVJlZnJlc2hHaXRIdWJUb2tlblJlcXVlc3QSFQoNcmVmcmVzaF90b2tlbhgBIAEoCSK9AQoLR2l0SHViVG9rZW4SFAoMYWNjZXNzX3Rva2VuGAEgASgJEhcKCmV4cGlyZXNfYXQYAiABKAlIAIgBARIaCg1yZWZyZXNoX3Rva2VuGAMgASgJSAGIAQESJQoYcmVmcmVzaF90b2tlbl9leHBpcmVzX2F0GAQgASgJSAKIAQFCDQoLX2V4cGlyZXNfYXRCEAoOX3JlZnJlc2hfdG9rZW5CGwoZX3JlZnJlc2hfdG9rZW5fZXhwaXJlc19hdCJ7CghCb29rbWFyaxIMCgRyZXBvGAEgASgJEhIKCmNyZWF0ZWRfYXQYAiABKAkSEQoEbm90ZRgDIAEoCUgAiAEBEg8KB3ZlcnNpb24YBCABKAUSFAoHZGV0YWlscxgFIAEoCUgBiAEBQgcKBV9ub3RlQgoKCF9kZXRhaWxzIjAKElB1dEJvb2ttYXJrUmVxdWVzdBIRCgRub3RlGAEgASgJSACIAQFCBwoFX25vdGUiIAoQUGF0Y2hJdGVtUmVxdWVzdBIMCgRub3RlGAEgASgJIkEKGlNhdmVCb29rbWFya0RldGFpbHNSZXF1ZXN0EiMKBWl0ZW1zGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayJAChVMaXN0Qm9va21hcmtzUmVzcG9uc2USJwoJYm9va21hcmtzGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayKwAgoJUXVldWVJdGVtEgwKBHJlcG8YASABKAkSDgoGbnVtYmVyGAIgASgFEhIKBXRpdGxlGAMgASgJSACIAQESEAoIYWRkZWRfYXQYBCABKAkSGQoMbGFzdF9zZWVuX2F0GAUgASgJSAGIAQESEQoEbm90ZRgGIAEoCUgCiAEBEhgKC2ZpbmlzaGVkX2F0GAcgASgJSAOIAQESHgoRZmluaXNoZWRfaGVhZF9vaWQYCCABKAlIBIgBARIPCgd2ZXJzaW9uGAkgASgFEhIKBXN0YXRlGAogASgJSAWIAQFCCAoGX3RpdGxlQg8KDV9sYXN0X3NlZW5fYXRCBwoFX25vdGVCDgoMX2ZpbmlzaGVkX2F0QhQKEl9maW5pc2hlZF9oZWFkX29pZEIICgZfc3RhdGUicgoRTGlzdFF1ZXVlUmVzcG9uc2USJAoFaXRlbXMYASADKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbRIPCgd2ZXJzaW9uGAIgASgFEhcKCmNoZWNrZWRfYXQYAyABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJ4ChdTYXZlUXVldWVVcGRhdGVzUmVxdWVzdBIPCgd2ZXJzaW9uGAEgASgFEiQKBWl0ZW1zGAIgAygLMhUudHJlZWh1Yi52MS5RdWV1ZUl0ZW0SFwoKY2hlY2tlZF9hdBgDIAEoCUgAiAEBQg0KC19jaGVja2VkX2F0IlMKGFNhdmVRdWV1ZVVwZGF0ZXNSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgFEhcKCmNoZWNrZWRfYXQYAiABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJPChNQdXRRdWV1ZUl0ZW1SZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQESEQoEbm90ZRgCIAEoCUgBiAEBQggKBl90aXRsZUIHCgVfbm90ZSJLChZGaW5pc2hRdWV1ZUl0ZW1SZXF1ZXN0Eg0KBWFzX29mGAEgASgJEhUKCGhlYWRfb2lkGAIgASgJSACIAQFCCwoJX2hlYWRfb2lkIqABCgxTZWFyY2hSZXN1bHQSDAoEa2luZBgBIAEoCRIMCgRyZXBvGAIgASgJEg4KBm51bWJlchgDIAEoBRISCgpyZXBvX21hdGNoGAQgASgJEhgKC3RpdGxlX21hdGNoGAUgASgJSACIAQESFwoKbm90ZV9tYXRjaBgGIAEoCUgBiAEBQg4KDF90aXRsZV9tYXRjaEINCgtfbm90ZV9tYXRjaCI7Cg5TZWFyY2hSZXNwb25zZRIpCgdyZXN1bHRzGAEgAygLMhgudHJlZWh1Yi52MS5TZWFyY2hSZXN1bHQiuQEKDUVycm9yUmVzcG9uc2USDQoFZXJyb3IYASABKAkSFAoHbWVzc2FnZRgCIAEoCUgAiAEBEi4KCnF1ZXVlX2l0ZW0YAyABKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbUgBiAEBEisKCGJvb2ttYXJrGAQgASgLMhQudHJlZWh1Yi52MS5Cb29rbWFya0gCiAEBQgoKCF9tZXNzYWdlQg0KC19xdWV1ZV9pdGVtQgsKCV9ib29rbWFyayIYCgpPa1Jlc3BvbnNlEgoKAm9rGAEgASgIIpwBCgtIaXN0b3J5SXRlbRIMCgRraW5kGAEgASgJEgwKBHJlcG8YAiABKAkSDgoGbnVtYmVyGAMgASgFEhIKBXRpdGxlGAQgASgJSACIAQESFwoPZmlyc3Rfdmlld2VkX2F0GAUgASgJEhYKDmxhc3Rfdmlld2VkX2F0GAYgASgJEhIKCnZpZXdfY291bnQYByABKAVCCAoGX3RpdGxlImcKE0xpc3RIaXN0b3J5UmVzcG9uc2USJgoFaXRlbXMYASADKAsyFy50cmVlaHViLnYxLkhpc3RvcnlJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQFCDgoMX25leHRfY3Vyc29yIjEKEVJlY29yZFZpZXdSZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQFCCAoGX3RpdGxlIlkKElJlY29yZFZpZXdSZXNwb25zZRIqCgRpdGVtGAEgASgLMhcudHJlZWh1Yi52MS5IaXN0b3J5SXRlbUgAiAEBEg4KBnBhdXNlZBgCIAEoCEIHCgVfaXRlbSI5Cg9IaXN0b3J5U2V0dGluZ3MSFgoOcmV0ZW50aW9uX2RheXMYASABKAUSDgoGcGF1c2VkGAIgASgIIjcKDEFjdGl2aXR5SXRlbRIKCgJpZBgBIAEoCRIKCgJhdBgCIAEoCRIPCgdkZXRhaWxzGAMgASgJImQKDkFjdGl2aXR5U3RhdHVzEhcKCmNoZWNrZWRfYXQYASABKAlIAIgBARIOCgZwYXVzZWQYAiABKAgSEQoEZnJvbRgDIAEoCUgBiAEBQg0KC19jaGVja2VkX2F0QgcKBV9mcm9tIpUBChRMaXN0QWN0aXZpdHlSZXNwb25zZRInCgVpdGVtcxgBIAMoCzIYLnRyZWVodWIudjEuQWN0aXZpdHlJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQESKgoGc3RhdHVzGAMgASgLMhoudHJlZWh1Yi52MS5BY3Rpdml0eVN0YXR1c0IOCgxfbmV4dF9jdXJzb3IiZgoTU2F2ZUFjdGl2aXR5UmVxdWVzdBInCgVpdGVtcxgBIAMoCzIYLnRyZWVodWIudjEuQWN0aXZpdHlJdGVtEhcKCmNoZWNrZWRfYXQYAiABKAlIAIgBAUINCgtfY2hlY2tlZF9hdEJBWj9naXRodWIuY29tL3BldGVyeGNsaS90cmVlaHViL3NlcnZlci9nZW4vZ28vdHJlZWh1Yi92MTt0cmVlaHVidjFiBnByb3RvMw");
+  fileDesc("ChR0cmVlaHViL3YxL2FwaS5wcm90bxIKdHJlZWh1Yi52MSKEAQoEVXNlchINCgVsb2dpbhgBIAEoCRIVCglnaXRodWJfaWQYAiABKANCAjABEhEKBG5hbWUYAyABKAlIAIgBARIXCgphdmF0YXJfdXJsGAQgASgJSAGIAQESEgoKY3JlYXRlZF9hdBgFIAEoCUIHCgVfbmFtZUINCgtfYXZhdGFyX3VybCIsCgpNZVJlc3BvbnNlEh4KBHVzZXIYASABKAsyEC50cmVlaHViLnYxLlVzZXIiKQoWUmVmcmVzaFNlc3Npb25SZXNwb25zZRIPCgdzZXNzaW9uGAEgASgJIjIKGVJlZnJlc2hHaXRIdWJUb2tlblJlcXVlc3QSFQoNcmVmcmVzaF90b2tlbhgBIAEoCSK9AQoLR2l0SHViVG9rZW4SFAoMYWNjZXNzX3Rva2VuGAEgASgJEhcKCmV4cGlyZXNfYXQYAiABKAlIAIgBARIaCg1yZWZyZXNoX3Rva2VuGAMgASgJSAGIAQESJQoYcmVmcmVzaF90b2tlbl9leHBpcmVzX2F0GAQgASgJSAKIAQFCDQoLX2V4cGlyZXNfYXRCEAoOX3JlZnJlc2hfdG9rZW5CGwoZX3JlZnJlc2hfdG9rZW5fZXhwaXJlc19hdCJ7CghCb29rbWFyaxIMCgRyZXBvGAEgASgJEhIKCmNyZWF0ZWRfYXQYAiABKAkSEQoEbm90ZRgDIAEoCUgAiAEBEg8KB3ZlcnNpb24YBCABKAUSFAoHZGV0YWlscxgFIAEoCUgBiAEBQgcKBV9ub3RlQgoKCF9kZXRhaWxzIjAKElB1dEJvb2ttYXJrUmVxdWVzdBIRCgRub3RlGAEgASgJSACIAQFCBwoFX25vdGUiIAoQUGF0Y2hJdGVtUmVxdWVzdBIMCgRub3RlGAEgASgJIkEKGlNhdmVCb29rbWFya0RldGFpbHNSZXF1ZXN0EiMKBWl0ZW1zGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayJAChVMaXN0Qm9va21hcmtzUmVzcG9uc2USJwoJYm9va21hcmtzGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayKwAgoJUXVldWVJdGVtEgwKBHJlcG8YASABKAkSDgoGbnVtYmVyGAIgASgFEhIKBXRpdGxlGAMgASgJSACIAQESEAoIYWRkZWRfYXQYBCABKAkSGQoMbGFzdF9zZWVuX2F0GAUgASgJSAGIAQESEQoEbm90ZRgGIAEoCUgCiAEBEhgKC2ZpbmlzaGVkX2F0GAcgASgJSAOIAQESHgoRZmluaXNoZWRfaGVhZF9vaWQYCCABKAlIBIgBARIPCgd2ZXJzaW9uGAkgASgFEhIKBXN0YXRlGAogASgJSAWIAQFCCAoGX3RpdGxlQg8KDV9sYXN0X3NlZW5fYXRCBwoFX25vdGVCDgoMX2ZpbmlzaGVkX2F0QhQKEl9maW5pc2hlZF9oZWFkX29pZEIICgZfc3RhdGUicgoRTGlzdFF1ZXVlUmVzcG9uc2USJAoFaXRlbXMYASADKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbRIPCgd2ZXJzaW9uGAIgASgFEhcKCmNoZWNrZWRfYXQYAyABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJ4ChdTYXZlUXVldWVVcGRhdGVzUmVxdWVzdBIPCgd2ZXJzaW9uGAEgASgFEiQKBWl0ZW1zGAIgAygLMhUudHJlZWh1Yi52MS5RdWV1ZUl0ZW0SFwoKY2hlY2tlZF9hdBgDIAEoCUgAiAEBQg0KC19jaGVja2VkX2F0IlMKGFNhdmVRdWV1ZVVwZGF0ZXNSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgFEhcKCmNoZWNrZWRfYXQYAiABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJPChNQdXRRdWV1ZUl0ZW1SZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQESEQoEbm90ZRgCIAEoCUgBiAEBQggKBl90aXRsZUIHCgVfbm90ZSJLChZGaW5pc2hRdWV1ZUl0ZW1SZXF1ZXN0Eg0KBWFzX29mGAEgASgJEhUKCGhlYWRfb2lkGAIgASgJSACIAQFCCwoJX2hlYWRfb2lkIqABCgxTZWFyY2hSZXN1bHQSDAoEa2luZBgBIAEoCRIMCgRyZXBvGAIgASgJEg4KBm51bWJlchgDIAEoBRISCgpyZXBvX21hdGNoGAQgASgJEhgKC3RpdGxlX21hdGNoGAUgASgJSACIAQESFwoKbm90ZV9tYXRjaBgGIAEoCUgBiAEBQg4KDF90aXRsZV9tYXRjaEINCgtfbm90ZV9tYXRjaCI7Cg5TZWFyY2hSZXNwb25zZRIpCgdyZXN1bHRzGAEgAygLMhgudHJlZWh1Yi52MS5TZWFyY2hSZXN1bHQiuQEKDUVycm9yUmVzcG9uc2USDQoFZXJyb3IYASABKAkSFAoHbWVzc2FnZRgCIAEoCUgAiAEBEi4KCnF1ZXVlX2l0ZW0YAyABKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbUgBiAEBEisKCGJvb2ttYXJrGAQgASgLMhQudHJlZWh1Yi52MS5Cb29rbWFya0gCiAEBQgoKCF9tZXNzYWdlQg0KC19xdWV1ZV9pdGVtQgsKCV9ib29rbWFyayIYCgpPa1Jlc3BvbnNlEgoKAm9rGAEgASgIIpwBCgtIaXN0b3J5SXRlbRIMCgRraW5kGAEgASgJEgwKBHJlcG8YAiABKAkSDgoGbnVtYmVyGAMgASgFEhIKBXRpdGxlGAQgASgJSACIAQESFwoPZmlyc3Rfdmlld2VkX2F0GAUgASgJEhYKDmxhc3Rfdmlld2VkX2F0GAYgASgJEhIKCnZpZXdfY291bnQYByABKAVCCAoGX3RpdGxlImcKE0xpc3RIaXN0b3J5UmVzcG9uc2USJgoFaXRlbXMYASADKAsyFy50cmVlaHViLnYxLkhpc3RvcnlJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQFCDgoMX25leHRfY3Vyc29yIjEKEVJlY29yZFZpZXdSZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQFCCAoGX3RpdGxlIlkKElJlY29yZFZpZXdSZXNwb25zZRIqCgRpdGVtGAEgASgLMhcudHJlZWh1Yi52MS5IaXN0b3J5SXRlbUgAiAEBEg4KBnBhdXNlZBgCIAEoCEIHCgVfaXRlbSI5Cg9IaXN0b3J5U2V0dGluZ3MSFgoOcmV0ZW50aW9uX2RheXMYASABKAUSDgoGcGF1c2VkGAIgASgIIjcKDEFjdGl2aXR5SXRlbRIKCgJpZBgBIAEoCRIKCgJhdBgCIAEoCRIPCgdkZXRhaWxzGAMgASgJImQKDkFjdGl2aXR5U3RhdHVzEhcKCmNoZWNrZWRfYXQYASABKAlIAIgBARIOCgZwYXVzZWQYAiABKAgSEQoEZnJvbRgDIAEoCUgBiAEBQg0KC19jaGVja2VkX2F0QgcKBV9mcm9tIpUBChRMaXN0QWN0aXZpdHlSZXNwb25zZRInCgVpdGVtcxgBIAMoCzIYLnRyZWVodWIudjEuQWN0aXZpdHlJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQESKgoGc3RhdHVzGAMgASgLMhoudHJlZWh1Yi52MS5BY3Rpdml0eVN0YXR1c0IOCgxfbmV4dF9jdXJzb3IiZgoTU2F2ZUFjdGl2aXR5UmVxdWVzdBInCgVpdGVtcxgBIAMoCzIYLnRyZWVodWIudjEuQWN0aXZpdHlJdGVtEhcKCmNoZWNrZWRfYXQYAiABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCKAAQoFR29hbHMSEQoEcGxhbhgBIAEoCUgAiAEBEg8KB3ZlcnNpb24YAiABKAUSFQoIcHJvZ3Jlc3MYAyABKAlIAYgBARIXCgpjaGVja2VkX2F0GAQgASgJSAKIAQFCBwoFX3BsYW5CCwoJX3Byb2dyZXNzQg0KC19jaGVja2VkX2F0Ih8KD1B1dEdvYWxzUmVxdWVzdBIMCgRwbGFuGAEgASgJIkAKGFNhdmVHb2Fsc1Byb2dyZXNzUmVxdWVzdBIQCghwcm9ncmVzcxgBIAEoCRISCgpjaGVja2VkX2F0GAIgASgJQkFaP2dpdGh1Yi5jb20vcGV0ZXJ4Y2xpL3RyZWVodWIvc2VydmVyL2dlbi9nby90cmVlaHViL3YxO3RyZWVodWJ2MWIGcHJvdG8z");
 
 /**
  * A GitHub user signed in to TreeHub. The GitHub handle (login) identifies the user.
@@ -1683,4 +1683,165 @@ export type SaveActivityRequestJson = {
  */
 export const SaveActivityRequestSchema: GenMessage<SaveActivityRequest, {jsonType: SaveActivityRequestJson}> = /*@__PURE__*/
   messageDesc(file_treehub_v1_api, 28);
+
+/**
+ * The user's goals (GET /api/goals): a plan for a stretch of time, and how far they are, going by GitHub. One of the
+ * user's browsers reads that on GitHub, and saves it here for all of them. Without a plan, all fields are absent.
+ *
+ * @generated from message treehub.v1.Goals
+ */
+export type Goals = Message<"treehub.v1.Goals"> & {
+  /**
+   * JSON (Plan in app/src/lib/goals.ts), at most 32 KB. The server doesn't look into it.
+   *
+   * @generated from field: optional string plan = 1;
+   */
+  plan?: string | undefined;
+
+  /**
+   * Counts the changes of the plan: one is refused (version_conflict) when made from another version. 0 without a plan
+   *
+   * @generated from field: int32 version = 2;
+   */
+  version: number;
+
+  /**
+   * What GitHub said at checked_at: JSON (Progress in app/src/lib/goals.ts), at most 128 KB. The server doesn't look
+   * into it.
+   *
+   * @generated from field: optional string progress = 3;
+   */
+  progress?: string | undefined;
+
+  /**
+   * RFC 3339; absent before the first read
+   *
+   * @generated from field: optional string checked_at = 4;
+   */
+  checkedAt?: string | undefined;
+};
+
+/**
+ * The user's goals (GET /api/goals): a plan for a stretch of time, and how far they are, going by GitHub. One of the
+ * user's browsers reads that on GitHub, and saves it here for all of them. Without a plan, all fields are absent.
+ *
+ * @generated from message treehub.v1.Goals
+ */
+export type GoalsJson = {
+  /**
+   * JSON (Plan in app/src/lib/goals.ts), at most 32 KB. The server doesn't look into it.
+   *
+   * @generated from field: optional string plan = 1;
+   */
+  plan?: string;
+
+  /**
+   * Counts the changes of the plan: one is refused (version_conflict) when made from another version. 0 without a plan
+   *
+   * @generated from field: int32 version = 2;
+   */
+  version?: number;
+
+  /**
+   * What GitHub said at checked_at: JSON (Progress in app/src/lib/goals.ts), at most 128 KB. The server doesn't look
+   * into it.
+   *
+   * @generated from field: optional string progress = 3;
+   */
+  progress?: string;
+
+  /**
+   * RFC 3339; absent before the first read
+   *
+   * @generated from field: optional string checked_at = 4;
+   */
+  checkedAt?: string;
+};
+
+/**
+ * Describes the message treehub.v1.Goals.
+ * Use `create(GoalsSchema)` to create a new message.
+ */
+export const GoalsSchema: GenMessage<Goals, {jsonType: GoalsJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 29);
+
+/**
+ * Body of PUT /api/goals?version=: the plan, made from that version of it (0 for the first plan). Returns the Goals.
+ * DELETE /api/goals removes the plan and its progress.
+ *
+ * @generated from message treehub.v1.PutGoalsRequest
+ */
+export type PutGoalsRequest = Message<"treehub.v1.PutGoalsRequest"> & {
+  /**
+   * @generated from field: string plan = 1;
+   */
+  plan: string;
+};
+
+/**
+ * Body of PUT /api/goals?version=: the plan, made from that version of it (0 for the first plan). Returns the Goals.
+ * DELETE /api/goals removes the plan and its progress.
+ *
+ * @generated from message treehub.v1.PutGoalsRequest
+ */
+export type PutGoalsRequestJson = {
+  /**
+   * @generated from field: string plan = 1;
+   */
+  plan?: string;
+};
+
+/**
+ * Describes the message treehub.v1.PutGoalsRequest.
+ * Use `create(PutGoalsRequestSchema)` to create a new message.
+ */
+export const PutGoalsRequestSchema: GenMessage<PutGoalsRequest, {jsonType: PutGoalsRequestJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 30);
+
+/**
+ * Body of PUT /api/goals/progress: what a browser read on GitHub, and when it started to. An older read than the one
+ * saved changes nothing. Returns the Goals as they are then.
+ *
+ * @generated from message treehub.v1.SaveGoalsProgressRequest
+ */
+export type SaveGoalsProgressRequest = Message<"treehub.v1.SaveGoalsProgressRequest"> & {
+  /**
+   * @generated from field: string progress = 1;
+   */
+  progress: string;
+
+  /**
+   * RFC 3339
+   *
+   * @generated from field: string checked_at = 2;
+   */
+  checkedAt: string;
+};
+
+/**
+ * Body of PUT /api/goals/progress: what a browser read on GitHub, and when it started to. An older read than the one
+ * saved changes nothing. Returns the Goals as they are then.
+ *
+ * @generated from message treehub.v1.SaveGoalsProgressRequest
+ */
+export type SaveGoalsProgressRequestJson = {
+  /**
+   * @generated from field: string progress = 1;
+   */
+  progress?: string;
+
+  /**
+   * RFC 3339
+   *
+   * @generated from field: string checked_at = 2;
+   */
+  checkedAt?: string;
+};
+
+/**
+ * Describes the message treehub.v1.SaveGoalsProgressRequest.
+ * Use `create(SaveGoalsProgressRequestSchema)` to create a new message.
+ */
+export const SaveGoalsProgressRequestSchema: GenMessage<SaveGoalsProgressRequest, {jsonType: SaveGoalsProgressRequestJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 31);
 

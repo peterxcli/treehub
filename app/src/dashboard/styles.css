@@ -852,6 +852,391 @@ a.chip:hover {
   color: var(--fg-muted);
 }
 
+/* ---------- Goals ---------- */
+
+/* A bar that fills up: the part left is a lighter step of the same color */
+.goal-track {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.goal-track > span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+.goal-timeline {
+  display: flex;
+  gap: 4px;
+  margin-top: 20px;
+}
+
+.goal-timeline-phase {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.goal-timeline-label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.goal-timeline-label > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.goal-timeline-phase:not(.now) strong {
+  color: var(--fg-muted);
+  font-weight: 500;
+}
+
+.goal-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  align-items: start;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.goal-tile,
+.goal-phase {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.goal-tile header,
+.goal-phase header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.goal-tile h2,
+.goal-phase h2 {
+  font-size: 14px;
+}
+
+.goal-tile h2 {
+  flex: 1;
+}
+
+.goal-tile h2 .octicon {
+  margin-right: 4px;
+  color: var(--fg-muted);
+}
+
+.goal-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.goal-figure strong {
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+/* Where the pace is by now: a line across the bar */
+.goal-meter > i {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--fg-muted);
+  box-shadow: 0 0 0 1px var(--bg);
+}
+
+.goal-note {
+  min-height: 21px;
+  margin: 8px 0 12px;
+}
+
+.goal-chart {
+  position: relative;
+}
+
+.goal-chart svg {
+  display: block;
+  outline: none;
+}
+
+.goal-chart svg:focus-visible {
+  border-radius: var(--radius);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.goal-grid line {
+  stroke: var(--border-muted);
+}
+
+.goal-grid text,
+.goal-pace-label {
+  fill: var(--fg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-area {
+  fill: var(--accent);
+  opacity: 0.1;
+}
+
+.goal-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.goal-pace {
+  fill: none;
+  stroke: var(--fg-muted);
+  stroke-dasharray: 6 4;
+  stroke-width: 1.5;
+}
+
+.goal-crosshair {
+  stroke: var(--fg-muted);
+}
+
+.goal-dot {
+  fill: var(--accent);
+  stroke: var(--bg);
+  stroke-width: 2;
+}
+
+.goal-value {
+  fill: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.goal-tooltip {
+  position: absolute;
+  top: 0;
+  display: grid;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--overlay-bg);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.goal-tooltip strong {
+  font-size: 14px;
+}
+
+.goal-counted {
+  margin-top: 8px;
+}
+
+.goal-counted summary {
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.goal-counted ul {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.goal-counted li span {
+  display: block;
+  font-size: 12px;
+}
+
+.goal-phase {
+  margin-top: 16px;
+}
+
+.goal-phase.now {
+  border-color: var(--accent-border);
+}
+
+.goal-meters {
+  display: grid;
+  grid-template-columns: max-content minmax(60px, 320px) max-content;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 12px 0 0;
+  font-size: 12px;
+}
+
+.goal-meters dt {
+  color: var(--fg-muted);
+}
+
+.goal-meters dd {
+  margin: 0;
+}
+
+.goal-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-items {
+  display: grid;
+  gap: 6px;
+  margin: 16px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border-muted);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.goal-items li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.goal-items li.remark {
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--fg-muted);
+}
+
+.goal-items li.done > span {
+  color: var(--fg-muted);
+}
+
+.goal-items input {
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.goal-items .chip {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+.goal-form {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.goal-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.goal-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.goal-field.wide {
+  grid-column: span 2;
+}
+
+.goal-field.wider {
+  grid-column: span 3;
+}
+
+.goal-field.full {
+  grid-column: 1 / -1;
+}
+
+.goal-field > span {
+  font-weight: 600;
+}
+
+.goal-field small {
+  font-size: 12px;
+}
+
+.goal-field input,
+.goal-field textarea {
+  width: 100%;
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+
+.goal-field input {
+  height: 32px;
+}
+
+.goal-field textarea {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.goal-field input:focus,
+.goal-field textarea:focus {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+}
+
+.goal-phase-form {
+  min-width: 0;
+  margin: 0;
+  padding: 8px 16px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.goal-phase-form legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+
+/* Beside the fields, under their names */
+.goal-remove {
+  justify-self: start;
+  margin-top: 25px;
+}
+
+.goal-form .flash {
+  margin: 0;
+}
+
+.goal-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.goal-delete .octicon {
+  color: var(--danger);
+}
+
 /* ---------- Credential problems (lib/credentials.ts) ---------- */
 
 .problem {
@@ -1298,9 +1683,15 @@ mark {
     padding: 8px 16px 0;
   }
 
+  /* More tabs than fit in a row */
   .tabs {
     order: 1;
+    flex-wrap: wrap;
+    row-gap: 0;
     width: 100%;
+  }
+
+  .tabs a {
     min-height: 40px;
   }
 
@@ -1319,5 +1710,21 @@ mark {
   .segmented,
   .history-settings {
     flex-wrap: wrap;
+  }
+
+  .goal-tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .goal-timeline-label .muted {
+    display: none;
+  }
+
+  .goal-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .goal-field.wider {
+    grid-column: span 2;
   }
 }

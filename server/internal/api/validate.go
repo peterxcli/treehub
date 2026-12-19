@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -70,6 +71,12 @@ func validOid(s string) bool {
 		}
 	}
 	return true
+}
+
+// isJSONObject tells whether s is a JSON object of at most limit bytes: what
+// the extension saves of GitHub, which the server keeps without looking into it.
+func isJSONObject(s string, limit int) bool {
+	return len(s) >= 2 && len(s) <= limit && s[0] == '{' && json.Valid([]byte(s))
 }
 
 // validNonce accepts 16-64 base64url characters.

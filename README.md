@@ -98,13 +98,19 @@ The Activity tab of the dashboard shows what you did on GitHub, day by day: the 
 
 GitHub only tells of the last 30 days, so TreeHub reads it along with the review queue and keeps it on the server, for a year. It starts with those 30 days. A push counts your own commits: merging the main branch into yours, or bringing a fork up to date, doesn't count the commits of others. Of a comment, only where and when is kept, not its text. Pause or clear the activity in the tab.
 
+### Goals
+
+The Goals tab of the dashboard is for a plan over a stretch of time, in phases, like your first 90 days in a team: how many pull requests to get merged and to review in each phase, and what to get done by then. TreeHub counts your merged pull requests and the pull requests of others that you reviewed, in the repositories you choose, and shows whether you are on pace: the numbers of the phase under way, a chart of the whole plan against its goal, and each phase with its numbers.
+
+What to get done is a list that you write, one line each, starting with "-"; indent a line to put it under the one above. Tick the lines off in the tab. A link to a pull request or an issue on GitHub shows its title and state. A pull request counts once as reviewed: on the day of your first review during the plan. TreeHub reads all this on GitHub along with the review queue, and keeps the plan and how far you are on the server.
+
 ### Dashboard
 
-The extension's own page (toolbar icon, or the home icon in the sidebar) lists your review queue, with filters by status, your bookmarks, your activity and your history, and searches your notes. If you get signed out without asking (e.g. the sign-in expired), the sidebar says so and the toolbar icon shows an orange "!".
+The extension's own page (toolbar icon, or the home icon in the sidebar) lists your review queue, with filters by status, your bookmarks, your activity, your goals and your history, and searches your notes. If you get signed out without asking (e.g. the sign-in expired), the sidebar says so and the toolbar icon shows an orange "!".
 
 <img src="docs/screenshots/signed-out.png" width="760" alt="The sidebar saying that TreeHub signed you out, with Sign in again">
 
-Bookmarks, the review queue, the activity and the history need you to sign in with GitHub (dashboard, or the sidebar settings). A sign-in lasts 30 days and is renewed while you use TreeHub, once half of it has passed. They are kept by the TreeHub server ([`server/`](server)), so they follow you across browsers.
+Bookmarks, the review queue, the activity, the goals and the history need you to sign in with GitHub (dashboard, or the sidebar settings). A sign-in lasts 30 days and is renewed while you use TreeHub, once half of it has passed. They are kept by the TreeHub server ([`server/`](server)), so they follow you across browsers.
 
 ## Access token
 

@@ -109,6 +109,8 @@ async function main() {
     check(h.error === "login_required", "error code", h);
     const a = await expectJSON("POST", "/api/activity", 401);
     check(a.error === "login_required", "error code", a);
+    const g = await expectJSON("PUT", "/api/goals?version=0", 401);
+    check(g.error === "login_required", "error code", g);
     ok("401 login_required without a token");
   }
 
@@ -376,6 +378,57 @@ async function main() {
     ok("activity status and DELETE: pause, resume, clear for good");
   }
 
+  // Goals.
+  {
+    const at = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+    const plan = (title) => JSON.stringify({ title, phases: [] });
+    const put = (version, status, body) => expectJSON("PUT", `/api/goals?version=${version}`, status, { token: session, body });
+    const read = (found, checkedAt, status = 200) =>
+      expectJSON("PUT", "/api/goals/progress", status, { token: session, body: { progress: found, checked_at: checkedAt } });
+
+    const none = await expectJSON("GET", "/api/goals", 200, { token: session });
+    check(Object.keys(none).length === 0, "no goals at first", none);
+    const early = await read(JSON.stringify({ merged: [] }), at(1));
+    check(Object.keys(early).length === 0, "progress without a plan is dropped", early);
+    const first = await put(0, 200, { plan: plan("First") });
+    check(first.plan === plan("First") && first.version === 1 && first.progress === undefined, "PUT the first plan", first);
+    const again = await put(0, 409, { plan: plan("Another first") });
+    check(again.error === "version_conflict", "a second first plan", again);
+    const second = await put(1, 200, { plan: plan("Second") });
+    check(second.plan === plan("Second") && second.version === 2, "PUT a plan from the current version", second);
+    const stale = await put(1, 409, { plan: plan("Lost") });
+    check(stale.error === "version_conflict", "PUT a plan from an older version", stale);
+
+    const found = await read(JSON.stringify({ merged: [1] }), at(5));
+    check(found.progress === JSON.stringify({ merged: [1] }) && found.checked_at && found.version === 2, "PUT progress", found);
+    const older = await read(JSON.stringify({ merged: [] }), at(10));
+    check(older.progress === found.progress && older.checked_at === found.checked_at, "an older read doesn't replace a later one", older);
+    const later = await read(JSON.stringify({ merged: [1, 2] }), at(1));
+    check(later.progress === JSON.stringify({ merged: [1, 2] }) && later.checked_at > found.checked_at, "a later read does", later);
+    const third = await put(2, 200, { plan: plan("Third") });
+    check(third.version === 3 && third.progress === later.progress && third.checked_at === later.checked_at, "a change of the plan keeps the progress", third);
+
+    for (const body of [{}, { plan: "" }, { plan: "[]" }, { plan: "{" }, { plan: JSON.stringify({ text: "x".repeat(33 << 10) }) }]) {
+      const bad = await put(3, 400, body);
+      check(bad.error === "invalid_body", "invalid plan", bad);
+    }
+    const badVersion = await expectJSON("PUT", "/api/goals", 400, { token: session, body: { plan: plan("No version") } });
+    check(badVersion.error !== undefined, "PUT a plan without a version", badVersion);
+    const badRead = await read("[]", at(1), 400);
+    check(badRead.error === "invalid_body", "invalid progress", badRead);
+    await read(JSON.stringify({ merged: [] }), "yesterday", 400);
+    ok("goals GET / PUT / progress (+ versions, reads in order, validation)");
+
+    const del = await expectJSON("DELETE", "/api/goals", 200, { token: session });
+    check(del.ok === true, "DELETE goals", del);
+    await expectJSON("DELETE", "/api/goals", 200, { token: session });
+    const gone = await expectJSON("GET", "/api/goals", 200, { token: session });
+    check(Object.keys(gone).length === 0, "goals still there after DELETE", gone);
+    const lost = await put(3, 409, { plan: plan("Changed after it was deleted") });
+    check(lost.error === "version_conflict", "a change of a deleted plan", lost);
+    ok("goals DELETE (idempotent), and no change of a deleted plan");
+  }
+
   // A rename keeps data and sessions, which needs D1 to run ON UPDATE CASCADE.
   // The dev login id comes from the lowercased handle, so another spelling is
   // the same account renamed (a case-only rename, done through a parked name).
@@ -384,6 +437,7 @@ async function main() {
     await expectJSON("PUT", `/api/bookmarks/${repo}`, 200, { token: session });
     await expectJSON("PUT", "/api/queue/octo-org/rename-check/7", 200, { token: session, body: { title: "Rename check" } });
     await expectJSON("PUT", "/api/history/pulls/octo-org/rename-check/7", 200, { token: session, body: { title: "Rename check" } });
+    await expectJSON("PUT", "/api/goals?version=0", 200, { token: session, body: { plan: "{}" } });
     const renamed = login.toUpperCase();
     await devLogin(renamed);
     const me = await expectJSON("GET", "/api/me", 200, { token: session });
@@ -397,7 +451,10 @@ async function main() {
     await expectJSON("DELETE", `/api/bookmarks/${repo}`, 200, { token: session });
     await expectJSON("DELETE", "/api/queue/octo-org/rename-check/7", 200, { token: session });
     await expectJSON("DELETE", "/api/history/pulls/octo-org/rename-check/7", 200, { token: session });
-    ok(`rename ${login} -> ${renamed} keeps the session, bookmarks, queue and history`);
+    const goals = await expectJSON("GET", "/api/goals", 200, { token: session });
+    check(goals.plan === "{}" && goals.version === 1, "goals lost by the rename", goals);
+    await expectJSON("DELETE", "/api/goals", 200, { token: session });
+    ok(`rename ${login} -> ${renamed} keeps the session, bookmarks, queue, history and goals`);
   }
 
   // Sign out everywhere revokes the session.
@@ -419,6 +476,7 @@ async function main() {
     await expectJSON("PUT", "/api/history/settings", 200, { token: before, body: { retention_days: 7, paused: true } });
     await expectJSON("POST", "/api/activity", 200, { token: before, body: { items: [{ id: "event:9", at: new Date().toISOString(), details: "{}" }] } });
     await expectJSON("PUT", "/api/activity/status", 200, { token: before, body: { paused: true } });
+    await expectJSON("PUT", "/api/goals?version=0", 200, { token: before, body: { plan: "{}" } });
     const del = await expectJSON("DELETE", "/api/me", 200, { token: before });
     check(del.ok === true, "DELETE /api/me", del);
     const gone = await expectJSON("GET", "/api/me", 401, { token: before });
@@ -437,6 +495,8 @@ async function main() {
     check(settings.retention_days === 30 && settings.paused === undefined, "fresh account has old history settings", settings);
     const activity = await expectJSON("GET", "/api/activity", 200, { token: fresh });
     check((activity.items || []).length === 0 && Object.keys(activity.status).length === 0, "fresh account has old activity", activity);
+    const goals = await expectJSON("GET", "/api/goals", 200, { token: fresh });
+    check(Object.keys(goals).length === 0, "fresh account has old goals", goals);
     const still = await expectJSON("GET", "/api/me", 401, { token: before });
     check(still.error === "login_required", "old session revived by signing up again", still);
     await expectJSON("DELETE", "/api/me", 200, { token: fresh });

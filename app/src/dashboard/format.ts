@@ -70,6 +70,17 @@ export function parsePullRequest(input: string): PRRef | null {
   return name && number > 0 && number <= 2147483647 ? {repo: `${url[1]}/${name}`, number} : null;
 }
 
+/** A day (YYYY-MM-DD) as "Dec 7", with the year when it isn't this year. */
+export function shortDay(day: string, now = Date.now()): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  return date.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: date.getUTCFullYear() === new Date(now).getFullYear() ? undefined : 'numeric',
+    timeZone: 'UTC'
+  });
+}
+
 /** "Today", "Yesterday", or the date (with the year when it isn't this year), in local time. */
 export function dayLabel(iso: string, now = Date.now()): string {
   const date = new Date(iso);

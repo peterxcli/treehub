@@ -7,6 +7,7 @@ import AccountMenu from './components/AccountMenu.vue';
 import ActivityView from './components/ActivityView.vue';
 import BookmarksView from './components/BookmarksView.vue';
 import CredentialProblemCard from './components/CredentialProblemCard.vue';
+import GoalsView from './components/GoalsView.vue';
 import HistoryView from './components/HistoryView.vue';
 import Octicon from './components/Octicon.vue';
 import QueueView from './components/QueueView.vue';
@@ -15,9 +16,9 @@ import SignIn from './components/SignIn.vue';
 import Toasts from './components/Toasts.vue';
 import {init, loaded, problem, request, state} from './store.ts';
 
-const VIEW_TITLES = {queue: 'Review queue', bookmarks: 'Bookmarks', activity: 'Activity', history: 'History', search: 'Search'};
+const VIEW_TITLES = {queue: 'Review queue', bookmarks: 'Bookmarks', activity: 'Activity', goals: 'Goals', history: 'History', search: 'Search'};
 type View = keyof typeof VIEW_TITLES;
-// #queue, #bookmarks, #activity, #history, #search?q=…
+// #queue, #bookmarks, #activity, #goals, #history, #search?q=…
 const readView = (): View => {
   const hash = location.hash.slice(1).split('?')[0];
   return Object.hasOwn(VIEW_TITLES, hash) ? (hash as View) : 'queue';
@@ -109,6 +110,10 @@ watch(
         <Octicon name="git-commit" />
         Activity
       </a>
+      <a href="#goals" :class="{selected: view === 'goals'}" :aria-current="view === 'goals' ? 'page' : undefined">
+        <Octicon name="check-circle" />
+        Goals
+      </a>
       <a href="#history" :class="{selected: view === 'history'}" :aria-current="view === 'history' ? 'page' : undefined">
         <Octicon name="history" />
         History
@@ -127,6 +132,7 @@ watch(
       <SignIn v-if="!account" />
       <BookmarksView v-else-if="view === 'bookmarks'" />
       <ActivityView v-else-if="view === 'activity'" />
+      <GoalsView v-else-if="view === 'goals'" />
       <HistoryView v-else-if="view === 'history'" />
       <SearchView v-else-if="view === 'search'" :query="query" @query="setQuery" />
       <QueueView v-else />

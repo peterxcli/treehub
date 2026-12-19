@@ -59,7 +59,7 @@ func checkState(repo string, state *string) error {
 	if !validRepo(repo) {
 		return badRequest("invalid_body", errors.New("expected the repository of each item"))
 	}
-	if state == nil || len(*state) > maxStateLength || len(*state) < 2 || (*state)[0] != '{' || !json.Valid([]byte(*state)) {
+	if state == nil || !isJSONObject(*state, maxStateLength) {
 		return badRequest("invalid_body", fmt.Errorf("expected a JSON object of at most %d bytes for each item", maxStateLength))
 	}
 	return nil

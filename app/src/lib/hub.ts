@@ -4,7 +4,8 @@
 //   browser, then saves it on the backend together with how far it read (see pull).
 // - Changes of the user are optimistic: the copy changes at once, and is put right if the backend refuses. They are
 //   made again when another browser changed the item meanwhile (see changeItem).
-// - The user's activity on GitHub is read along with the queue, and saved on the backend (see pullActivity).
+// - The user's activity on GitHub is read along with the queue, and saved on the backend (see pullActivity). So is
+//   the progress of their goals (see pullGoals).
 import {applyDetails, detailRequests, eventKey, fitEntry, readEvents, type ActivityEntry, type GitHubEvent} from './activity.ts';
 import * as api from './api.ts';
 import {ApiError, ConflictError} from './api.ts';
@@ -26,10 +27,12 @@ import {
   fetchAsked,
   fetchEvents,
   fetchLog,
+  fetchProgress,
   fetchPullRequests,
   fetchRepos,
   fetchViewerActivity
 } from './github.ts';
+import {isOver, progressOf, type Goals, type Plan} from './goals.ts';
 import {
   knownOf,
   needsAttention,
@@ -696,8 +699,9 @@ async function runPull({refs, ifOlderThanMs}: PullOptions): Promise<void> {
     some = hub.queue.filter((entry) => !entry.state);
   }
   if (some && !some.length) return;
-  // The activity along with the queue, but on its own: neither waits for the other, nor needs it to work
+  // The activity and the goals along with the queue, but on their own: none waits for another, nor needs it to work
   const activity = some ? undefined : pullActivity(auth).catch((err) => console.warn('[TreeHub] reading your activity failed:', err));
+  const goals = some ? undefined : pullGoals(auth, 0).catch((err) => console.warn('[TreeHub] reading the progress of your goals failed:', err));
 
   const {login} = auth.account;
   const source = auth.githubToken ? 'signin' : 'settings';
@@ -734,7 +738,7 @@ async function runPull({refs, ifOlderThanMs}: PullOptions): Promise<void> {
   await updateBadge();
   // If it fails, the next pull tries again: the states stay
   await putBackFinished(auth).catch((err) => console.warn('[TreeHub] putting back finished pull requests failed:', err));
-  await activity;
+  await Promise.all([activity, goals]);
 }
 
 /** The pull requests that may have changed since the last pull, going by GitHub's log (see shouldRead). */
@@ -918,6 +922,54 @@ export async function clearActivity(): Promise<ActivityStatus> {
 export async function setActivityPaused(paused: boolean): Promise<ActivityStatus> {
   const auth = await requireAuth();
   return backend(api.setActivityPaused(auth.session, paused));
+}
+
+// ---------- Goals ----------
+
+/**
+ * Brings the progress of the user's plan on the backend up to date with GitHub: reads which pull requests count and
+ * the states of what the plan links to, all of it each time, and saves it. The backend keeps the latest read,
+ * whichever browser saves it: this needs no version.
+ * @param ifOlderThanMs leaves the progress as it is if it was read more recently than this, or once nothing more can
+ *   count; without it, GitHub is read anyway
+ */
+async function pullGoals(auth: Auth, ifOlderThanMs?: number): Promise<Goals> {
+  const startedAt = now();
+  // The token right away, as for the activity
+  const [goals, token] = await Promise.all([backend(api.getGoals(auth.session)), githubToken(auth)]);
+  const {plan, checkedAt} = goals;
+  if (!plan) return goals;
+  // The progress of a plan with other days or repositories is of no use
+  if (ifOlderThanMs !== undefined && checkedAt && progressOf(goals)) {
+    if (isOver(goals) || Date.now() - Date.parse(checkedAt) < ifOlderThanMs) return goals;
+  }
+  if (!token) throw new Error('TreeHub has no GitHub token to read your progress with. Please sign in again.');
+  const progress = await fetchProgress(token, auth.account.login, plan);
+  return backend(api.saveGoalsProgress(auth.session, progress, startedAt));
+}
+
+/** Brings the progress up to date for the dashboard, which waits for it. Returns the goals. */
+export function refreshGoals(ifOlderThanMs?: number): Promise<Goals> {
+  // After the pull under way, which may do the same
+  const run = pulls.then(async () => pullGoals(await requireAuth(), ifOlderThanMs));
+  pulls = run.catch(() => undefined);
+  return run;
+}
+
+export async function getGoals(): Promise<Goals> {
+  const auth = await requireAuth();
+  return backend(api.getGoals(auth.session));
+}
+
+/** Saves the plan as the user changed it from a version of it. Refused if another browser changed it meanwhile. */
+export async function saveGoals(plan: Plan, version: number): Promise<Goals> {
+  const auth = await requireAuth();
+  return backend(api.putGoals(auth.session, plan, version));
+}
+
+export async function deleteGoals(): Promise<void> {
+  const auth = await requireAuth();
+  await backend(api.deleteGoals(auth.session));
 }
 
 /**

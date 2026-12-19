@@ -21,6 +21,14 @@ type Bookmark struct {
 	Version   int64
 }
 
+type Goal struct {
+	Login     string
+	Plan      string
+	Version   int64
+	Progress  *string
+	CheckedAt *string
+}
+
 type History struct {
 	Login         string
 	Kind          string

@@ -236,3 +236,29 @@ message SaveActivityRequest {
   // RFC 3339, with the last items of a read: until when the items saved contain the activity. It never goes back.
   optional string checked_at = 2;
 }
+
+// The user's goals (GET /api/goals): a plan for a stretch of time, and how far they are, going by GitHub. One of the
+// user's browsers reads that on GitHub, and saves it here for all of them. Without a plan, all fields are absent.
+message Goals {
+  // JSON (Plan in app/src/lib/goals.ts), at most 32 KB. The server doesn't look into it.
+  optional string plan = 1;
+  // Counts the changes of the plan: one is refused (version_conflict) when made from another version. 0 without a plan
+  int32 version = 2;
+  // What GitHub said at checked_at: JSON (Progress in app/src/lib/goals.ts), at most 128 KB. The server doesn't look
+  // into it.
+  optional string progress = 3;
+  optional string checked_at = 4; // RFC 3339; absent before the first read
+}
+
+// Body of PUT /api/goals?version=: the plan, made from that version of it (0 for the first plan). Returns the Goals.
+// DELETE /api/goals removes the plan and its progress.
+message PutGoalsRequest {
+  string plan = 1;
+}
+
+// Body of PUT /api/goals/progress: what a browser read on GitHub, and when it started to. An older read than the one
+// saved changes nothing. Returns the Goals as they are then.
+message SaveGoalsProgressRequest {
+  string progress = 1;
+  string checked_at = 2; // RFC 3339
+}

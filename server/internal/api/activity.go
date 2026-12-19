@@ -197,7 +197,7 @@ func (s *Server) saveActivity(r *http.Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if d := it.Details; len(d) > maxActivityDetails || len(d) < 2 || d[0] != '{' || !json.Valid([]byte(d)) {
+		if !isJSONObject(it.Details, maxActivityDetails) {
 			return nil, badRequest("invalid_body", fmt.Errorf("expected a JSON object of at most %d bytes for each item", maxActivityDetails))
 		}
 		items = append(items, savedActivity{ID: it.Id, At: at, Details: it.Details})

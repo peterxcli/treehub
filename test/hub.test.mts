@@ -1,10 +1,11 @@
 // The background worker against a fake TreeHub server, which counts the pulls of the queue and the changes of each
-// item as the real one (server/internal/api), and keeps the activity as it does, and a fake GitHub. "Another browser"
-// changes the server directly.
+// item as the real one (server/internal/api), and keeps the activity and the goals as it does, and a fake GitHub.
+// "Another browser" changes the server directly.
 import test, {beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {labelOf, type ActivityEntry, type CommitNode, type GitHubEvent} from '../app/src/lib/activity.ts';
+import {addDays, dayOf, newPlan, type Goals, type Plan} from '../app/src/lib/goals.ts';
 import {prKey, type PRNode, type PRRef, type QueueQueryResult} from '../app/src/lib/status.ts';
 import type {ActivityStatus, Hub, QueueEntry, RefreshFailure} from '../app/src/lib/storage.ts';
 
@@ -51,6 +52,27 @@ let eventReads: string[]; // the pages read from GitHub
 let detailReads: string[]; // what was read to complete the events: heads, and numbers of pull requests
 let askedSince: string[]; // from when the reviews asked were read
 let saves: Array<{ids: string[]; until?: string}>; // on the server
+
+// The goals. On the server: the plan, its version, and the progress with when it was read. On GitHub: the pull
+// requests that the searches of the progress find, and the state of what the plan links to.
+let goals: {plan?: string; version: number; progress?: string; checked_at?: string};
+let found: {merged: object[]; reviewed: object[]};
+let goalReads: string[]; // from GitHub: 'counts' and 'links'
+
+function answerGoals(method: string, url: URL, body: Record<string, any>): [number, object] {
+  if (url.pathname === '/api/goals/progress') {
+    if (goals.plan && !(Date.parse(goals.checked_at || '2000-01-01') >= Date.parse(body.checked_at))) {
+      Object.assign(goals, {progress: body.progress, checked_at: body.checked_at});
+    }
+  } else if (method === 'PUT') {
+    if (Number(url.searchParams.get('version')) !== goals.version) return [409, {error: 'version_conflict'}];
+    Object.assign(goals, {plan: body.plan, version: goals.version + 1});
+  } else if (method === 'DELETE') {
+    goals = {version: 0};
+    return [200, {ok: true}];
+  }
+  return [200, goals];
+}
 
 function answerActivity(method: string, path: string, body: Record<string, any>): [number, object] {
   const {items, status} = activity;
@@ -122,6 +144,7 @@ function answer(method: string, url: URL, body: Record<string, any>): [number, o
   const version = url.searchParams.get('version');
   const path = url.pathname;
   if (path.startsWith('/api/activity')) return answerActivity(method, path, body);
+  if (path.startsWith('/api/goals')) return answerGoals(method, url, body);
   if (path === '/api/queue') {
     return [200, {items: [...rows.values()].filter((r) => r.number), version: queueVersion, checked_at: checkedAt}];
   }
@@ -178,6 +201,15 @@ function answerGitHub(query: string): object {
     return {data: {requested: {...none, nodes: asked}, reviewed: none}};
   }
   if (query.includes('TreeHubActivity')) return answerDetails(query);
+  if (query.includes('TreeHubGoals')) {
+    goalReads.push('counts');
+    const page = (nodes: object[]) => ({pageInfo: {hasNextPage: false}, nodes});
+    return {data: {merged: page(found.merged), reviewed: page(found.reviewed)}};
+  }
+  if (query.includes('TreeHubLinks')) {
+    goalReads.push('links');
+    return {data: {l0: {issueOrPullRequest: {__typename: 'PullRequest', title: 'A design', state: 'OPEN', isDraft: true}}}};
+  }
   if (query.includes('TreeHubRepos')) {
     return {data: {r0: {description: 'Scalable storage', stargazerCount: 9, pushedAt: null, isPrivate: false, isArchived: false,
       primaryLanguage: null, pullRequests: {totalCount: 1}, issues: {totalCount: 2}}}};
@@ -195,7 +227,7 @@ globalThis.fetch = (async (input: string, init: RequestInit) => {
   }
   const request = `${init.method} ${url.pathname}${url.search}`;
   // Those of the queue and the bookmarks
-  if (!url.pathname.startsWith('/api/activity')) requests.push(request);
+  if (!/^\/api\/(activity|goals)/.test(url.pathname)) requests.push(request);
   const index = meanwhile.findIndex(({pattern}) => pattern.test(request));
   if (index >= 0) meanwhile.splice(index, 1)[0].change();
   const [status, json] = answer(init.method!, url, body);
@@ -251,6 +283,9 @@ beforeEach(async () => {
   detailReads = [];
   askedSince = [];
   saves = [];
+  goals = {version: 0};
+  found = {merged: [], reviewed: []};
+  goalReads = [];
   storage = {
     'treehub.auth': {
       session: 'x',
@@ -699,4 +734,103 @@ test('the queue and the activity do not wait for each other to work', async () =
   await hub.refreshActivity();
   assert.deepEqual([eventReads, detailReads], [['1', '2', '1', '2'], ['#11314', '#11314']]);
   assert.equal((await listed()).length, 2);
+});
+
+/** A plan of 60 days that started 10 days ago, in two phases. */
+function plan(changes: Partial<Plan> = {}): Plan {
+  const start = addDays(dayOf(Date.now()), -10);
+  return {
+    ...newPlan(Date.now()),
+    start,
+    repos: [REPO],
+    merged: 15,
+    reviewed: 30,
+    phases: [
+      {title: '30 days', end: addDays(start, 29), text: '- [ ] The design: https://github.com/apache/ozone-site/pull/608'},
+      {title: '60 days', end: addDays(start, 59), text: ''}
+    ],
+    ...changes
+  };
+}
+const counted = (number: number, fields: object) => ({number, title: `Title of ${number}`, repository: {nameWithOwner: REPO}, ...fields});
+
+test('the progress of the goals is read on GitHub along with the queue, and saved for all browsers', async () => {
+  // Without a plan, GitHub isn't asked
+  await hub.pull();
+  assert.deepEqual([goalReads, copy(await hub.getGoals())], [[], {version: 0}]);
+
+  const made = plan();
+  assert.equal((await hub.saveGoals(made, 0)).version, 1);
+  found = {
+    merged: [counted(1, {mergedAt: ago(2 * DAY)})],
+    // Reviewed before the plan, and since; and only before it
+    reviewed: [counted(2, {reviews: {nodes: [{submittedAt: ago(40 * DAY)}, {submittedAt: ago(DAY)}]}}), counted(3, {reviews: {nodes: [{submittedAt: ago(40 * DAY)}]}})]
+  };
+  await settle();
+  await hub.pull();
+  assert.deepEqual(goalReads, ['counts', 'links']);
+  const saved: Goals = await hub.getGoals();
+  // Not a change of the user
+  assert.equal(saved.version, 1);
+  assert.deepEqual(saved.plan, made);
+  assert.equal(saved.checkedAt, goals.checked_at);
+  assert.deepEqual(saved.progress!.merged.map(({number, title}) => [number, title]), [[1, 'Title of 1']]);
+  assert.deepEqual(saved.progress!.reviewed.map(({number}) => number), [2]);
+  assert.deepEqual(saved.progress!.links, [{repo: 'apache/ozone-site', number: 608, title: 'A design', state: 'draft'}]);
+
+  // Just read: the dashboard shows it without asking GitHub again, unless the user asks
+  goalReads = [];
+  assert.deepEqual(await hub.refreshGoals(60 * 1000), saved);
+  assert.deepEqual(goalReads, []);
+  found.merged.push(counted(4, {mergedAt: ago(0)}));
+  await settle();
+  const refreshed: Goals = await hub.refreshGoals();
+  assert.deepEqual([goalReads, refreshed.progress!.merged.length], [['counts', 'links'], 2]);
+  assert.ok(Date.parse(refreshed.checkedAt!) > Date.parse(saved.checkedAt!));
+
+  // What another browser read later stays
+  const later = {...refreshed.progress!, merged: []};
+  meanwhile.push({pattern: /^PUT \/api\/goals\/progress/, change: () => Object.assign(goals, {progress: JSON.stringify(later), checked_at: ago(-60 * 1000)})});
+  assert.deepEqual((await hub.refreshGoals()).progress, later);
+});
+
+test('a plan is changed from the version the user saw, and read again when other pull requests count', async () => {
+  const made = plan();
+  const first: Goals = await hub.saveGoals(made, 0);
+  // Ticking an item keeps the progress
+  await hub.refreshGoals();
+  const ticked = plan({phases: made.phases.map((phase) => ({...phase, text: phase.text.replace('[ ]', '[x]')}))});
+  assert.equal((await hub.saveGoals(ticked, first.version)).version, 2);
+  goalReads = [];
+  await hub.refreshGoals(60 * 1000);
+  assert.deepEqual(goalReads, []);
+  // Changed in another browser meanwhile: nothing is saved
+  await assert.rejects(hub.saveGoals(made, first.version), {code: 'version_conflict'});
+  assert.deepEqual(JSON.parse(goals.plan!), ticked);
+
+  // Other repositories: what was read isn't its progress anymore
+  const wider = plan({repos: [REPO, 'apache/ratis']});
+  await hub.saveGoals(wider, 2);
+  await hub.refreshGoals(60 * 1000);
+  assert.deepEqual(goalReads, ['counts', 'links']);
+
+  // Over, and read since: nothing more can count
+  const over = plan({start: addDays(dayOf(Date.now()), -70)});
+  over.phases = [{title: '', end: addDays(over.start, 29), text: ''}];
+  await hub.saveGoals(over, 3);
+  goalReads = [];
+  await settle();
+  await hub.pull();
+  assert.deepEqual(goalReads, ['counts']);
+  await settle();
+  await hub.pull();
+  assert.deepEqual(goalReads, ['counts']);
+  // ... unless the user asks
+  await hub.refreshGoals();
+  assert.deepEqual(goalReads, ['counts', 'counts']);
+
+  await hub.deleteGoals();
+  assert.deepEqual(copy(await hub.getGoals()), {version: 0});
+  // Changed in another browser after it was deleted here
+  await assert.rejects(hub.saveGoals(made, 4), {code: 'version_conflict'});
 });

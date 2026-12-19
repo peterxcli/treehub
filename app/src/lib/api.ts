@@ -8,6 +8,7 @@ import {
   ErrorResponseSchema,
   FinishQueueItemRequestSchema,
   GitHubTokenSchema,
+  GoalsSchema,
   HistorySettingsSchema,
   ListActivityResponseSchema,
   ListBookmarksResponseSchema,
@@ -17,6 +18,7 @@ import {
   OkResponseSchema,
   PatchItemRequestSchema,
   PutBookmarkRequestSchema,
+  PutGoalsRequestSchema,
   PutQueueItemRequestSchema,
   QueueItemSchema,
   RecordViewRequestSchema,
@@ -24,16 +26,19 @@ import {
   RefreshSessionResponseSchema,
   SaveActivityRequestSchema,
   SaveBookmarkDetailsRequestSchema,
+  SaveGoalsProgressRequestSchema,
   SaveQueueUpdatesRequestSchema,
   SaveQueueUpdatesResponseSchema,
   SearchResponseSchema,
   type ActivityStatus as ActivityStatusMessage,
   type Bookmark,
+  type Goals as GoalsMessage,
   type HistoryItem,
   type QueueItem,
   type User
 } from '../gen/treehub/v1/api_pb.ts';
 import type {ActivityEntry} from './activity.ts';
+import type {Goals, Plan, Progress} from './goals.ts';
 import type {Account, ActivityStatus, BookmarkEntry, HistoryEntry, HistorySettings, QueueEntry, RepoDetails} from './storage.ts';
 import type {FinishedRef, PRRef, PRState} from './status.ts';
 
@@ -453,4 +458,39 @@ export async function getActivityStatus(session: string): Promise<ActivityStatus
 export async function setActivityPaused(session: string, paused: boolean): Promise<ActivityStatus> {
   const body = toJson(ActivityStatusSchema, create(ActivityStatusSchema, {paused}), {useProtoFieldName: true});
   return toActivityStatus(await call(ActivityStatusSchema, 'PUT', '/api/activity/status', session, body));
+}
+
+// ---------- Goals ----------
+
+const toGoals = ({plan, version, progress, checkedAt}: GoalsMessage): Goals => ({
+  plan: plan ? JSON.parse(plan) : undefined,
+  version,
+  progress: progress ? JSON.parse(progress) : undefined,
+  checkedAt
+});
+
+/** The user's plan and how far they are with it; without a plan, only version 0. */
+export async function getGoals(session: string): Promise<Goals> {
+  return toGoals(await call(GoalsSchema, 'GET', '/api/goals', session));
+}
+
+/** Saves the plan, changed from a version of it (0 for the first plan). */
+export async function putGoals(session: string, plan: Plan, version: number): Promise<Goals> {
+  const body = toJson(PutGoalsRequestSchema, create(PutGoalsRequestSchema, {plan: JSON.stringify(plan)}), {useProtoFieldName: true});
+  return toGoals(await call(GoalsSchema, 'PUT', `/api/goals?version=${version}`, session, body));
+}
+
+/**
+ * Saves what was read on GitHub from `checkedAt` on, unless another browser saved a later read. Returns the goals as
+ * they are then.
+ */
+export async function saveGoalsProgress(session: string, progress: Progress, checkedAt: string): Promise<Goals> {
+  const request = create(SaveGoalsProgressRequestSchema, {progress: JSON.stringify(progress), checkedAt});
+  const body = toJson(SaveGoalsProgressRequestSchema, request, {useProtoFieldName: true});
+  return toGoals(await call(GoalsSchema, 'PUT', '/api/goals/progress', session, body));
+}
+
+/** Deletes the plan and its progress. */
+export async function deleteGoals(session: string): Promise<void> {
+  await call(OkResponseSchema, 'DELETE', '/api/goals', session);
 }

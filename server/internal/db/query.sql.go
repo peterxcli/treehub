@@ -64,6 +64,15 @@ func (q *Queries) DeleteBookmark(ctx context.Context, arg DeleteBookmarkParams) 
 	return err
 }
 
+const deleteGoals = `-- name: DeleteGoals :exec
+DELETE FROM goals WHERE login = ?
+`
+
+func (q *Queries) DeleteGoals(ctx context.Context, login string) error {
+	_, err := q.db.ExecContext(ctx, deleteGoals, login)
+	return err
+}
+
 const deleteHistoryItem = `-- name: DeleteHistoryItem :exec
 DELETE FROM history WHERE login = ? AND kind = ? AND repo = ? AND number = ?
 `
@@ -174,6 +183,26 @@ func (q *Queries) GetBookmark(ctx context.Context, arg GetBookmarkParams) (Bookm
 		&i.NoteTerms,
 		&i.Details,
 		&i.Version,
+	)
+	return i, err
+}
+
+const getGoals = `-- name: GetGoals :one
+
+SELECT login, "plan", version, progress, checked_at FROM goals WHERE login = ?
+`
+
+// ---------- goals ----------
+// See migrations/0007_goals.sql.
+func (q *Queries) GetGoals(ctx context.Context, login string) (Goal, error) {
+	row := q.db.QueryRowContext(ctx, getGoals, login)
+	var i Goal
+	err := row.Scan(
+		&i.Login,
+		&i.Plan,
+		&i.Version,
+		&i.Progress,
+		&i.CheckedAt,
 	)
 	return i, err
 }
@@ -297,6 +326,31 @@ func (q *Queries) InsertBookmark(ctx context.Context, arg InsertBookmarkParams) 
 		&i.NoteTerms,
 		&i.Details,
 		&i.Version,
+	)
+	return i, err
+}
+
+const insertGoals = `-- name: InsertGoals :one
+INSERT INTO goals (login, plan) VALUES (?, ?)
+ON CONFLICT (login) DO NOTHING
+RETURNING login, "plan", version, progress, checked_at
+`
+
+type InsertGoalsParams struct {
+	Login string
+	Plan  string
+}
+
+// The first plan. No row when the user has one already.
+func (q *Queries) InsertGoals(ctx context.Context, arg InsertGoalsParams) (Goal, error) {
+	row := q.db.QueryRowContext(ctx, insertGoals, arg.Login, arg.Plan)
+	var i Goal
+	err := row.Scan(
+		&i.Login,
+		&i.Plan,
+		&i.Version,
+		&i.Progress,
+		&i.CheckedAt,
 	)
 	return i, err
 }
@@ -849,6 +903,49 @@ func (q *Queries) SetBookmarkNote(ctx context.Context, arg SetBookmarkNoteParams
 		&i.Version,
 	)
 	return i, err
+}
+
+const setGoalsPlan = `-- name: SetGoalsPlan :one
+UPDATE goals SET plan = ?, version = version + 1
+WHERE login = ? AND version = ?
+RETURNING login, "plan", version, progress, checked_at
+`
+
+type SetGoalsPlanParams struct {
+	Plan    string
+	Login   string
+	Version int64
+}
+
+// No row when the plan has another version, or is gone.
+func (q *Queries) SetGoalsPlan(ctx context.Context, arg SetGoalsPlanParams) (Goal, error) {
+	row := q.db.QueryRowContext(ctx, setGoalsPlan, arg.Plan, arg.Login, arg.Version)
+	var i Goal
+	err := row.Scan(
+		&i.Login,
+		&i.Plan,
+		&i.Version,
+		&i.Progress,
+		&i.CheckedAt,
+	)
+	return i, err
+}
+
+const setGoalsProgress = `-- name: SetGoalsProgress :exec
+UPDATE goals SET progress = ?1, checked_at = ?2
+WHERE login = ?3 AND (checked_at IS NULL OR checked_at < ?2)
+`
+
+type SetGoalsProgressParams struct {
+	Progress  *string
+	CheckedAt *string
+	Login     string
+}
+
+// What a browser read on GitHub. An older read than the one saved changes nothing.
+func (q *Queries) SetGoalsProgress(ctx context.Context, arg SetGoalsProgressParams) error {
+	_, err := q.db.ExecContext(ctx, setGoalsProgress, arg.Progress, arg.CheckedAt, arg.Login)
+	return err
 }
 
 const setHistorySettings = `-- name: SetHistorySettings :one
