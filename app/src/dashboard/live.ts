@@ -21,11 +21,12 @@ export interface Presence {
   at?: Anchor;
 }
 
-/** Another browser in the room: whose it is, and which of the colors it shows in. */
+/** Another browser in the room: whose it is, which of the colors it shows in, and what it says it is (its user agent). */
 export interface Peer {
   id: number;
   slot: number;
   login: string;
+  agent: string;
   presence: Presence;
 }
 
@@ -33,6 +34,7 @@ export interface Me {
   id: number;
   slot: number;
   login: string;
+  agent: string;
   /** Whether the plan is the user's own, and not one shared with them */
   owner: boolean;
 }

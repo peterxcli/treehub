@@ -214,6 +214,13 @@ export function isOver(goals: Goals): boolean {
   return Date.parse(goals.checkedAt) - SEARCH_LAG_MS > windowOf(goals.plan).to;
 }
 
+/**
+ * Whether GitHub needn't be asked again yet: the progress of the plan was read no longer ago than that, or after
+ * nothing more could count.
+ */
+export const isFresh = (goals: Goals, withinMs: number): boolean =>
+  !!goals.checkedAt && !!progressOf(goals) && (isOver(goals) || Date.now() - Date.parse(goals.checkedAt) < withinMs);
+
 // ---------- What counts ----------
 
 /** How many pull requests count in each phase. */

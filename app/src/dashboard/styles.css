@@ -1276,6 +1276,16 @@ a.chip:hover {
   vertical-align: 1px;
 }
 
+/* GitHub or Jira is being asked about a link: where its state will show */
+.goal-wait {
+  margin-left: 6px;
+  color: var(--fg-muted);
+}
+
+.goal-wait .octicon {
+  vertical-align: -1px;
+}
+
 /* Nothing written yet */
 .goal-rows.blank > div::after {
   content: 'Something to get done';
@@ -1293,6 +1303,101 @@ a.chip:hover {
 .goal-reading {
   margin: 12px 0 0;
   font-size: 12px;
+}
+
+/* The handle of the row under the pointer, left of it: the row is dragged by it */
+.goal-grip {
+  position: absolute;
+  display: flex;
+  align-items: flex-start;
+  width: 16px;
+  padding: 3px 0 0;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.goal-grip:hover,
+.goal-grip.dragging {
+  color: var(--fg);
+}
+
+.goal-grip.dragging {
+  cursor: grabbing;
+}
+
+/* What the handle takes, with the pointer on it: its row, and what is under it */
+.goal-takes {
+  position: absolute;
+  top: -2px;
+  left: 0;
+  display: none;
+  box-sizing: content-box;
+  padding: 2px 4px 2px 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  pointer-events: none;
+}
+
+.goal-grip:hover:not(.dragging) > .goal-takes {
+  display: block;
+}
+
+/* A row being dragged: it fades where it is, a line shows where it goes, and what it says follows the pointer */
+.goal-drag {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.goal-drag-from {
+  position: absolute;
+  right: 0;
+  left: 0;
+  background: var(--bg);
+  opacity: 0.6;
+}
+
+.goal-drop {
+  position: absolute;
+  right: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+/* ... from as far in as the row will be */
+.goal-drop::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: -2px;
+  width: 4px;
+  height: 4px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--bg);
+}
+
+.goal-drag-ghost {
+  position: fixed;
+  z-index: 30;
+  max-width: 320px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.goal-drag-ghost b {
+  color: var(--fg-muted);
 }
 
 /* Where the other editors are in the rows: what they selected, their caret and their pointer, each in their color */
@@ -1383,6 +1488,11 @@ a.chip:hover {
   margin-right: 4px;
   border-radius: 50%;
   background: var(--peer);
+}
+
+/* The browser they are in */
+.goal-in {
+  font-weight: 400;
 }
 
 /* The user's plan, and those that others share with them */

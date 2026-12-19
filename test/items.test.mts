@@ -16,12 +16,14 @@ import {
   linkAt,
   linkBefore,
   move,
+  place,
   readPasted,
   readRows,
   setSubtask,
   shift,
   spaced,
   split,
+  spots,
   tick,
   tidy,
   typeText,
@@ -353,6 +355,87 @@ test('rows move up and down with what is under them, past the row before or afte
   // All the items under one can't move among themselves
   assert.deepEqual(move(rows, over(1, 2, 3, 1), -1), {rows, selected: over(1, 2, 3, 1)});
   assert.deepEqual(move(rows, over(1, 2, 3, 1), 1), {rows, selected: over(1, 2, 3, 1)});
+});
+
+test('a row is put anywhere that keeps the other rows under what they are under, with what is under it', () => {
+  const rows = rowsOf(LIST);
+  const [tools, laptop, accounts, vpn, design, remark] = shown(rows);
+  // An item, with what is under it: not among those, as far in as the rows around allow
+  assert.deepEqual(spots(rows, 2), [
+    {to: 0, min: 0, max: 0},
+    // Between an item and the first under it: under it too
+    {to: 1, min: 1, max: 1},
+    // Where it is: moved out, or in under the item before
+    {to: 2, min: 0, max: 2},
+    {to: 5, min: 0, max: 1},
+    // After a remark: at the edge
+    {to: 6, min: 0, max: 0}
+  ]);
+  assert.deepEqual(spots(rows, 0), [
+    {to: 0, min: 0, max: 0},
+    {to: 5, min: 0, max: 1},
+    {to: 6, min: 0, max: 0}
+  ]);
+  // A remark: only where no item after it is under another
+  assert.deepEqual(spots(rows, 5), [
+    {to: 0, min: 0, max: 0},
+    {to: 4, min: 0, max: 0},
+    {to: 5, min: 0, max: 0}
+  ]);
+
+  const put = (at: number, to: number, depth: number) => shown(place(rows, at, to, depth).rows);
+  assert.deepEqual(put(2, 0, 0), ['[ ] The accounts', '  [ ] VPN', tools, laptop, design, remark]);
+  assert.deepEqual(put(2, 1, 1), [tools, accounts, vpn, laptop, design, remark]);
+  assert.deepEqual(put(2, 5, 1), [tools, laptop, design, accounts, vpn, remark]);
+  assert.deepEqual(put(2, 5, 0), [tools, laptop, design, '[ ] The accounts', '  [ ] VPN', remark]);
+  assert.deepEqual(put(2, 6, 0), [tools, laptop, design, remark, '[ ] The accounts', '  [ ] VPN']);
+  // Where it is, moved out or in
+  assert.deepEqual(put(2, 2, 0), [tools, laptop, '[ ] The accounts', '  [ ] VPN', design, remark]);
+  assert.deepEqual(put(2, 2, 2), [tools, laptop, '    [ ] The accounts', '      [ ] VPN', design, remark]);
+  assert.deepEqual(put(2, 2, 1), shown(rows));
+  assert.deepEqual(put(0, 6, 0), [design, remark, tools, laptop, accounts, vpn]);
+  assert.deepEqual(put(0, 5, 1), [design, '  [ ] Set up the tools', '    [x] The laptop', '    [ ] The accounts', '      [ ] VPN', remark]);
+  assert.deepEqual(put(5, 0, 0), [remark, tools, laptop, accounts, vpn, design]);
+  assert.deepEqual(put(5, 4, 0), [tools, laptop, accounts, vpn, remark, design]);
+
+  // What is selected stays on its text: in what moves, and in what it passes
+  const selected = (at: number, to: number, from: Selected) => place(rows, at, to, 0, from).selected;
+  assert.deepEqual(selected(2, 0, over(2, 4, 3, 1)), over(0, 4, 1, 1));
+  assert.deepEqual(selected(2, 0, over(0, 1, 4, 2)), over(2, 1, 4, 2));
+  assert.deepEqual(selected(2, 6, over(3, 2, 5, 3)), over(5, 2, 3, 3));
+  assert.deepEqual(selected(2, 5, at(4, 1)), at(2, 1));
+  assert.equal(place(rows, 2, 0, 0).selected, undefined);
+
+  // Every place leaves the row as far in as asked, and every other row under the item that it was under
+  const textOf = ({parts}: Row) => parts.map(({text}) => text).join('');
+  /** What each row is under, by their texts. */
+  const parents = (all: Row[]): Map<string, string | undefined> => {
+    const above: string[] = [];
+    return new Map(
+      all.map((row) => {
+        above.length = row.done === undefined ? 0 : row.depth;
+        const parent = above[above.length - 1];
+        if (row.done !== undefined) above.push(textOf(row));
+        return [textOf(row), parent];
+      })
+    );
+  };
+  for (const list of [LIST, '- a\n  - b\n    - c\n  - d\nnote\n- e\n  - f\n- g', 'one\ntwo\n- a\n  - b\nthree']) {
+    const all = rowsOf(list);
+    const before = parents(all);
+    all.forEach((row, from) => {
+      for (const {to, min, max} of spots(all, from)) {
+        for (let depth = min; depth <= max; depth++) {
+          const after = place(all, from, to, depth).rows;
+          const where = `${JSON.stringify(list)}: row ${from} before ${to}, ${depth} in`;
+          assert.deepEqual(after.map(textOf).sort(), all.map(textOf).sort(), where);
+          assert.equal(after.find((other) => textOf(other) === textOf(row))!.depth, depth, where);
+          const now = parents(after);
+          for (const [text, parent] of before) if (text !== textOf(row)) assert.equal(now.get(text), parent, `${where}: ${text}`);
+        }
+      }
+    });
+  }
 });
 
 // Issues in Apache's Jira, with their subtasks as Jira has them: in its order, to do or not anymore

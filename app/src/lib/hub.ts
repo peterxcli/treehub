@@ -32,7 +32,7 @@ import {
   fetchRepos,
   fetchViewerActivity
 } from './github.ts';
-import {isOver, issuesFor, jiraSearch, progressOf, signOf, type Goals, type Linked, type Plan} from './goals.ts';
+import {isFresh, issuesFor, jiraSearch, progressOf, signOf, type Goals, type Linked, type Plan} from './goals.ts';
 import {JIRA_ACCESS, fetchJira} from './jira.ts';
 import {
   knownOf,
@@ -941,13 +941,11 @@ async function pullGoals(auth: Auth, ifOlderThanMs?: number, linked?: Linked): P
   const startedAt = now();
   // The token right away, as for the activity
   const [goals, token] = await Promise.all([backend(api.getGoals(auth.session)), githubToken(auth)]);
-  const {plan, checkedAt} = goals;
+  const {plan} = goals;
   if (!plan) return goals;
-  const known = progressOf(goals);
+  if (ifOlderThanMs !== undefined && isFresh(goals, ifOlderThanMs)) return goals;
   // The progress of a plan with other days or repositories is of no use
-  if (ifOlderThanMs !== undefined && checkedAt && known) {
-    if (isOver(goals) || Date.now() - Date.parse(checkedAt) < ifOlderThanMs) return goals;
-  }
+  const known = progressOf(goals);
   if (!token) throw new Error('TreeHub has no GitHub token to read your progress with. Please sign in again.');
   const refs = linked ? linked.refs : (known ? known.links : []).map(({repo, number}) => ({repo, number}));
   const keys = linked ? linked.jira : goals.issues.map(({key}) => key);

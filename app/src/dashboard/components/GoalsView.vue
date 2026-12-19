@@ -5,6 +5,7 @@ import {STALE_MS} from '../../config.ts';
 import {
   countByPhase,
   dayAt,
+  isFresh,
   jiraOf,
   linksOf,
   newPlan,
@@ -18,6 +19,7 @@ import {
   type Linked,
   type Plan
 } from '../../lib/goals.ts';
+import {browserOf} from '../../lib/browsers.ts';
 import {lengthOf, withSubtasks} from '../../lib/items.ts';
 import {JIRA_ACCESS} from '../../lib/jira.ts';
 import {readText, startWith, writeText} from '../../lib/lists.ts';
@@ -79,11 +81,22 @@ function show(login?: string) {
   if (login) void load();
 }
 
+// How many times GitHub and Jira are being asked now about what the lists link to, and whether they are about to be
+const pulls = ref(0);
+const scheduled = ref(false);
+
 /** Reads GitHub again, unless it was read more recently than `ifOlderThanMs`. Of the user's own plan: theirs to read. */
 async function refresh(ifOlderThanMs?: number) {
   if (of.value) return load();
-  const latest = await request<Goals>('refreshGoals', {type: 'treehub:refreshGoals', ifOlderThanMs, linked: linked.value});
-  if (latest) own.value = latest;
+  // As the pull itself decides (pullGoals in lib/hub.ts): what was read not long ago isn't read again
+  const asks = ifOlderThanMs === undefined || !own.value || !isFresh(own.value, ifOlderThanMs);
+  if (asks) pulls.value++;
+  try {
+    const latest = await request<Goals>('refreshGoals', {type: 'treehub:refreshGoals', ifOlderThanMs, linked: linked.value});
+    if (latest) own.value = latest;
+  } finally {
+    if (asks) pulls.value--;
+  }
 }
 
 const onVisibilityChange = () => {
@@ -98,6 +111,7 @@ onMounted(async () => {
 });
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibilityChange);
+  clearTimeout(asking);
   if (live.value) live.value.close();
 });
 
@@ -184,9 +198,27 @@ watch(
   () => !of.value && linked.value && progress.value && signOf(linked.value) !== progress.value.linked && signOf(linked.value),
   (changed) => {
     clearTimeout(asking);
-    if (changed) asking = setTimeout(() => void refresh(), LINKED_MS);
+    scheduled.value = !!changed;
+    if (!changed) return;
+    asking = setTimeout(() => {
+      scheduled.value = false;
+      void refresh();
+    }, LINKED_MS);
   }
 );
+
+/**
+ * What GitHub and Jira are being asked about by this browser, or are about to be: the links to it show that. While
+ * they are asked, that is all that the lists link to; before, what they weren't asked about yet. As one text, which
+ * is the same as long as they are: the lists are drawn again when it changes, not whenever they are written in.
+ */
+const beingRead = computed(() => {
+  if (of.value || !linked.value || !(pulls.value || scheduled.value)) return '';
+  const all = [...linked.value.refs.map(prKey), ...(jiraAllowed.value ? linked.value.jira : [])];
+  const asked = new Set(pulls.value || !progress.value || !progress.value.linked ? [] : progress.value.linked.split(' '));
+  return all.filter((key) => !asked.has(key)).join(' ');
+});
+const reading = computed(() => new Set(beingRead.value ? beingRead.value.split(' ') : []));
 
 /**
  * Starts the document with the lists of a plan from before they were one, then takes them out of the plan. Every
@@ -307,7 +339,7 @@ const tiles = computed(() =>
 const links = computed(() => new Map((progress.value ? progress.value.links : []).map((link) => [prKey(link), link])));
 const jiraKeys = computed(() => (linked.value ? linked.value.jira : []));
 const jira = computed(() => new Map((goals.value ? goals.value.issues : []).map((issue) => [issue.key, issue])));
-const known = computed<Known>(() => ({links: links.value, issues: jira.value}));
+const known = computed<Known>(() => ({links: links.value, issues: jira.value, reading: reading.value}));
 
 /** The phases, each with its counts. */
 const phases = computed(() =>
@@ -370,9 +402,11 @@ const pullUrl = ({repo, number}: PRRef) => `https://github.com/${repo}/pull/${nu
           </p>
         </div>
         <div class="history-settings">
-          <span v-if="others.length" class="goal-here" :title="`Also here: ${others.map(({login}) => login).join(', ')}`">
-            <span v-for="peer in others" :key="peer.id" class="chip" :style="{'--peer': COLORS[peer.slot % COLORS.length]}">
+          <span v-if="others.length" class="goal-here" role="group" aria-label="Also here">
+            <!-- Each with the browser they are in, as it says itself: one user may be here in several -->
+            <span v-for="peer in others" :key="peer.id" class="chip" :style="{'--peer': COLORS[peer.slot % COLORS.length]}" :title="peer.agent || undefined">
               <i /> {{ peer.login === me ? 'You, elsewhere' : peer.login }}
+              <span v-if="browserOf(peer.agent)" class="goal-in">· {{ browserOf(peer.agent) }}</span>
             </span>
           </span>
           <button type="button" class="btn" :disabled="busy.refreshGoals || busy.goals" @click="refresh()">

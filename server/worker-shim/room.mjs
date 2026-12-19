@@ -3,8 +3,8 @@
 // the room is what they share it through:
 // - it passes each change of one browser on to the others, at once, and keeps it in the database (goal_updates, see
 //   migrations/0009_goal_docs.sql), which a browser reads whole when it comes in;
-// - it passes on where each of them is in the lists (their caret, what they selected, their pointer), which it
-//   doesn't keep;
+// - it passes on who each of them is (the user, and what their browser says it is) and where they are in the lists
+//   (their caret, what they selected, their pointer), which it doesn't keep;
 // - it tells them when something else of the plan changed on the server, to read it again.
 // The room doesn't look into the changes: merging them is up to the browsers, which all end with the same lists,
 // in whatever order the changes reach them. A Durable Object, one for each document (`doc` of the plan): the Worker
@@ -20,6 +20,8 @@ const KEEP_AFTER_MS = 500;
 const KEEP_BYTES = 512 * 1024;
 const MAX_MESSAGE = 1024 * 1024;
 const MAX_PRESENCE = 4 * 1024;
+// Of what a browser says it is, this much is told to the others
+const MAX_AGENT = 256;
 // Why a socket is closed: the plan is gone, or not shared with the user anymore; or the browser said something odd
 const GONE = 4404;
 const REFUSED = 4403;
@@ -72,6 +74,8 @@ export class GoalsRoom extends DurableObject {
       login: url.searchParams.get("login"),
       owner: !!url.searchParams.get("owner"),
       doc: url.searchParams.get("doc"),
+      // What its browser says it is: that tells the browsers of one user apart, for the others
+      agent: (request.headers.get("User-Agent") || "").slice(0, MAX_AGENT),
     };
     this.ctx.acceptWebSocket(socket);
     socket.serializeAttachment(who);
@@ -125,10 +129,10 @@ export class GoalsRoom extends DurableObject {
     await this.keep();
     const { results } = await this.env.DB.prepare("SELECT seq, data FROM goal_updates WHERE doc = ? ORDER BY seq").bind(who.doc).all();
     const peers = this.ctx.getWebSockets().flatMap((each) => (each === socket ? [] : [each.deserializeAttachment()]));
-    this.send(socket, { hello: { ...who, peers: peers.map(({ id, slot, login }) => ({ id, slot, login })) } });
+    this.send(socket, { hello: { ...who, peers: peers.map(({ id, slot, login, agent }) => ({ id, slot, login, agent })) } });
     for (const { data } of results) this.send(socket, new Uint8Array(data));
     this.send(socket, { loaded: { rows: results.length, seq: results.length ? results[results.length - 1].seq : 0 } });
-    this.pass(socket, { joined: { id: who.id, slot: who.slot, login: who.login } });
+    this.pass(socket, { joined: { id: who.id, slot: who.slot, login: who.login, agent: who.agent } });
   }
 
   async webSocketMessage(socket, message) {

@@ -7,7 +7,10 @@
 // The rows on the page are the user's to type in: the browser does that, and the rows are read back from the page.
 // Whatever changes the rows themselves (a new row, joining two, moving one in, pasting) is worked out apart from the
 // page (lib/items.ts), and the rows are drawn again.
-import {computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch} from 'vue';
+//
+// A row is dragged by the handle that shows left of it, with what is under it, to between any two other rows: a line
+// shows where it goes, as far in as the pointer is moved to the side.
+import {computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch} from 'vue';
 import * as Y from 'yjs';
 import {issueOf, subtasksOf, type Part} from '../../lib/goals.ts';
 import {
@@ -26,14 +29,17 @@ import {
   linkAt,
   linkBefore,
   move,
+  place,
   readPasted,
   setSubtask,
   shift,
   spaced,
   split,
+  spots,
   tick,
   tidy,
   typeText,
+  under,
   type Edit,
   type Point,
   type Row,
@@ -41,9 +47,10 @@ import {
 } from '../../lib/items.ts';
 import {anchorAt, held, hold, pointAt, readText, writeText, type Anchor, type Held} from '../../lib/lists.ts';
 import {jiraChip, toldOf, type Chip, type Known} from '../chips.ts';
-import {OCTICONS} from '../icons.ts';
+import {OCTICONS, type OcticonName} from '../icons.ts';
 import type {Peer, Presence} from '../live.ts';
 import {readHtml} from '../pasted.ts';
+import Octicon from './Octicon.vue';
 
 const props = defineProps<{
   /** The rows, as the editors share them */
@@ -66,8 +73,16 @@ const emit = defineEmits<{
 
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 const ALT = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt+';
-// How wide the checkbox of an item is, with the space after it
+// How wide the checkbox of an item is, with the space after it: an item under another is that much further in
 const BOX_PX = 24;
+// The room between two rows
+const GAP_PX = 6;
+// How wide the handle of a row is, and how far it is pulled before the row is dragged
+const GRIP_PX = 16;
+const PULL_PX = 4;
+// Dragging a row this near the top of the window (under the top bar and the tools) or its foot scrolls it
+const EDGE_TOP_PX = 120;
+const EDGE_FOOT_PX = 48;
 // What is typed without a pause this long is undone at once
 const TYPING_MS = 1000;
 // Text without width, for the caret to be in after what is told of a link at the end of a row
@@ -105,12 +120,26 @@ const choosing = ref<{from: Anchor; key: string} | null>(null);
 const isTold = (node: Node | null): node is HTMLElement => node instanceof HTMLElement && node.dataset.told !== undefined;
 const clean = (text: string) => text.replaceAll(FILL, '');
 
-function chipElement({label, tone, icon}: Chip): HTMLElement {
+const iconHtml = (icon: OcticonName, turning = false) =>
+  `<svg class="octicon${turning ? ' spin' : ''}" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">${OCTICONS[icon]}</svg>`;
+
+/** The state of what a link is to. While it is read again, its icon is one that turns: the row doesn't move for it. */
+function chipElement({label, tone, icon}: Chip, reading: boolean): HTMLElement {
   const chip = document.createElement('span');
   chip.className = `chip ${tone}`;
-  chip.innerHTML = `<svg class="octicon" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">${OCTICONS[icon]}</svg>`;
+  if (reading) chip.title = 'Reading it again…';
+  chip.innerHTML = iconHtml(reading ? 'sync' : icon, reading);
   chip.append(` ${label}`);
   return chip;
+}
+
+/** In place of the state of what a link is to, while it is read for the first time. */
+function waitElement(): HTMLElement {
+  const wait = document.createElement('span');
+  wait.className = 'goal-wait';
+  wait.title = 'Reading what it is…';
+  wait.innerHTML = iconHtml('sync', true);
+  return wait;
 }
 
 function rowElement({depth, done, parts, subs}: Row): HTMLElement {
@@ -144,7 +173,7 @@ function rowElement({depth, done, parts, subs}: Row): HTMLElement {
       title.textContent = ` ${about.title}`;
       told.append(title);
     }
-    told.append(chipElement(about.chip));
+    told.append(about.chip ? chipElement(about.chip, about.reading) : waitElement());
     element.append(told);
     if (index === parts.length - 1) element.append(FILL);
   });
@@ -153,8 +182,8 @@ function rowElement({depth, done, parts, subs}: Row): HTMLElement {
   return element;
 }
 
-/** Shows rows, with something selected in them. */
-function draw(next: Row[], selected?: Selected) {
+/** Shows rows, with something selected in them: scrolled to, when the user's own doing put it there. */
+function draw(next: Row[], selected?: Selected, reveal = false) {
   rows = next;
   const wanted = rows.map(rowElement);
   for (const node of [...page.value!.childNodes]) if (!(node instanceof HTMLElement)) node.remove();
@@ -165,7 +194,7 @@ function draw(next: Row[], selected?: Selected) {
     else if (there.outerHTML !== element.outerHTML) there.replaceWith(element);
   });
   while (page.value!.children.length > wanted.length) page.value!.lastElementChild!.remove();
-  if (selected) select(selected);
+  if (selected) select(selected, reveal);
   settle();
 }
 
@@ -265,10 +294,10 @@ function nodeAt({row, offset}: Point): [Node, number] {
   return last ? [last, last.nodeValue!.length] : [element, 0];
 }
 
-function select({from, to}: Selected) {
+function select({from, to}: Selected, reveal = true) {
   page.value!.focus({preventScroll: true});
   getSelection()!.setBaseAndExtent(...nodeAt(from), ...nodeAt(to));
-  page.value!.children[to.row].scrollIntoView({block: 'nearest'});
+  if (reveal) page.value!.children[to.row].scrollIntoView({block: 'nearest'});
 }
 
 const endOf = (all: Row[]): Selected => {
@@ -329,15 +358,15 @@ function write(next: Row[]) {
 
 /**
  * Makes a change of the rows that the browser has no part in: one to undo by itself, back to what was selected
- * before it.
+ * before it. What is selected after comes into view, unless the change was made elsewhere (`reveal`).
  */
-function change({rows: next, selected}: Edit, before = selection()) {
+function change({rows: next, selected}: {rows: Row[]; selected?: Selected}, before = selection(), reveal = true) {
   if (before) holding = hold(props.text, rows, before);
   undo.stopCapturing();
   write(next);
   undo.stopCapturing();
-  draw(next, selected);
-  holding = hold(props.text, rows, selected);
+  draw(next, selected, reveal);
+  if (selected) holding = hold(props.text, rows, selected);
 }
 
 const sizeOf = (all: Row[]): number => all.reduce((sum, {parts}) => sum + 1 + parts.reduce((length, {text, url}) => length + text.length + (url || '').length, 0), 0);
@@ -379,6 +408,7 @@ onBeforeUnmount(() => {
   undo.destroy();
   document.removeEventListener('selectionchange', onSelectionChange);
   resized.disconnect();
+  release();
   leave();
   emit('show', {over: undefined, at: undefined});
 });
@@ -442,7 +472,7 @@ function onInput(event: Event) {
   const made = inputType === 'insertText' && data === ' ' && selected ? spaced(next, selected.from) : undefined;
   if (made) change(made);
   else if (isDrawn()) settle();
-  else draw(next, selected);
+  else draw(next, selected, true);
 }
 
 function onCompositionStart() {
@@ -456,7 +486,7 @@ function onCompositionEnd(event: CompositionEvent) {
     const next = tidy(read());
     write(next);
     if (isDrawn()) settle();
-    else draw(next, selection());
+    else draw(next, selection(), true);
     return;
   }
   // The others wrote meanwhile: what was composed goes into the rows as they are now, where it was started
@@ -626,6 +656,138 @@ function chooseSubtask(key: string, on: boolean) {
   draw(rows);
 }
 
+// ---------- Dragging a row ----------
+
+// The row that the pointer is over: its handle shows
+const hovered = ref<number>();
+// The row being dragged: where it starts in the text, where the pointer took it and where it is now, and whether it
+// was pulled far enough to move
+const dragging = shallowRef<{from: Anchor; startX: number; startY: number; x: number; y: number; pulled: boolean}>();
+
+/** The row at a height of the window: the nearest. */
+function rowAtY(y: number): number {
+  const elements = [...page.value!.children];
+  const found = elements.findIndex((element) => y < element.getBoundingClientRect().bottom + GAP_PX / 2);
+  return found < 0 ? elements.length - 1 : found;
+}
+
+/** The row being dragged, as the rows are now: others may write meanwhile. */
+const dragged = computed(() => {
+  void drawn.value;
+  return dragging.value && (pointAt(props.text, rows, dragging.value.from) || {row: undefined}).row;
+});
+
+/**
+ * Where the handle shows: left of its row, as tall as it. With what it takes, which shows with the pointer on it: the
+ * row and what is under it. A list of one row has nothing to move.
+ */
+const grip = computed(() => {
+  void drawn.value;
+  const row = dragging.value ? dragged.value : hovered.value;
+  const element = row === undefined || rows.length < 2 ? undefined : page.value!.children[row];
+  if (!element) return undefined;
+  const base = page.value!.getBoundingClientRect();
+  const {left, top, height} = element.getBoundingClientRect();
+  const {bottom} = page.value!.children[under(rows, row!) - 1].getBoundingClientRect();
+  return {
+    at: {left: `${left - base.left - GRIP_PX}px`, top: `${top - base.top}px`, height: `${height}px`},
+    takes: {width: `${base.right - left + GRIP_PX}px`, height: `${bottom - top}px`}
+  };
+});
+
+function onHover(event: PointerEvent) {
+  if (dragging.value) return;
+  // Not while the pointer selects text
+  hovered.value = event.buttons ? undefined : rowAtY(event.clientY);
+}
+
+/**
+ * Where the row being dragged goes: to the place between two rows that the pointer is nearest to, as far in as the
+ * pointer went to the side since it took the row, and as that place allows. With what shows of it on the page.
+ */
+const target = computed(() => {
+  void drawn.value;
+  const drag = dragging.value;
+  const at = dragged.value;
+  if (!drag || !drag.pulled || at === undefined) return undefined;
+  const end = under(rows, at);
+  const base = page.value!.getBoundingClientRect();
+  const rects = [...page.value!.children].map((element) => element.getBoundingClientRect());
+  /** The height of the place before a row; after the last, of the one after it. */
+  const yOf = (to: number) => (to < rects.length ? rects[to].top - GAP_PX / 2 : rects[rects.length - 1].bottom + GAP_PX / 2);
+  /** How far the pointer is from a place: from where the row is, when it is over what is dragged. */
+  const far = ({to}: {to: number}) => (to === at ? Math.max(0, yOf(at) - drag.y, drag.y - yOf(end)) : Math.abs(drag.y - yOf(to)));
+  const {to, min, max} = spots(rows, at).reduce((nearest, spot) => (far(spot) < far(nearest) ? spot : nearest));
+  const depth = Math.min(max, Math.max(min, rows[at].depth + Math.round((drag.x - drag.startX) / BOX_PX)));
+  const text = rows[at].parts.map((part) => part.text).join('');
+  return {
+    at,
+    to,
+    depth,
+    // Nothing to do where it is, as far in as it is
+    moves: to !== at || depth !== rows[at].depth,
+    line: {left: `${depth * BOX_PX}px`, top: `${yOf(to) - base.top - 1}px`},
+    from: {top: `${rects[at].top - base.top}px`, height: `${rects[end - 1].bottom - rects[at].top}px`},
+    ghost: {left: `${drag.x + 14}px`, top: `${drag.y + 12}px`},
+    text,
+    more: end - at - 1
+  };
+});
+
+/** While a row is dragged near the top of the window or its foot, what is beyond comes into view. */
+function scroll() {
+  const drag = dragging.value;
+  if (!drag) return;
+  const past = Math.min(0, drag.y - EDGE_TOP_PX) + Math.max(0, drag.y - (innerHeight - EDGE_FOOT_PX));
+  if (past && drag.pulled) scrollBy(0, Math.sign(past) * Math.min(24, Math.ceil(Math.abs(past) / 3)));
+  requestAnimationFrame(scroll);
+}
+
+/** The rows went by under the pointer: it is over another place. */
+const onScroll = () => (dragging.value = dragging.value && {...dragging.value});
+
+function onDragKey(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  event.stopPropagation();
+  release();
+}
+
+/** Takes a row by its handle. */
+function onGrab(event: PointerEvent) {
+  if (event.button || hovered.value === undefined || dragging.value) return;
+  (event.currentTarget as Element).setPointerCapture(event.pointerId);
+  const {clientX: x, clientY: y} = event;
+  dragging.value = {from: anchorAt(props.text, rows, {row: hovered.value, offset: 0}), startX: x, startY: y, x, y, pulled: false};
+  addEventListener('scroll', onScroll);
+  addEventListener('keydown', onDragKey, true);
+  requestAnimationFrame(scroll);
+}
+
+function onDrag(event: PointerEvent) {
+  const drag = dragging.value;
+  if (!drag) return;
+  const pulled = drag.pulled || Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= PULL_PX;
+  dragging.value = {...drag, x: event.clientX, y: event.clientY, pulled};
+}
+
+/** Lets go of the row, where it was. */
+function release() {
+  dragging.value = undefined;
+  hovered.value = undefined;
+  removeEventListener('scroll', onScroll);
+  removeEventListener('keydown', onDragKey, true);
+}
+
+/** Puts the row where the line shows. What was selected stays so. */
+function onDrop() {
+  const found = target.value;
+  release();
+  if (!found || !found.moves) return;
+  const before = document.activeElement === page.value ? selection() : undefined;
+  change(place(rows, found.at, found.to, found.depth, before), before, false);
+}
+
 // ---------- The other editors ----------
 
 /** What shows of another editor over the rows: what they selected, their caret, or their pointer. */
@@ -756,7 +918,7 @@ function onPointerMove(event: PointerEvent) {
         <button type="button" class="btn btn-sm" @click="choosing = null">Done</button>
       </fieldset>
     </div>
-    <div class="goal-page">
+    <div class="goal-page" @pointermove="onHover" @pointerleave="dragging || (hovered = undefined)">
       <div
         ref="page"
         class="goal-rows"
@@ -782,6 +944,34 @@ function onPointerMove(event: PointerEvent) {
         @dragstart.prevent
         @drop.prevent
       />
+      <!-- The handle of the row under the pointer. The caret stays in the rows; the keys move a row too -->
+      <button
+        v-if="grip"
+        type="button"
+        class="goal-grip"
+        :class="{dragging: dragging && dragging.pulled}"
+        :style="grip.at"
+        tabindex="-1"
+        aria-hidden="true"
+        :title="dragging ? undefined : `Drag to move the line, with what is under it (or ${ALT}Shift+↑ and ↓)`"
+        @mousedown.prevent
+        @pointerdown="onGrab"
+        @pointermove="onDrag"
+        @pointerup="onDrop"
+        @pointercancel="release"
+        @lostpointercapture="release"
+      >
+        <Octicon name="grabber" />
+        <span class="goal-takes" :style="grip.takes" />
+      </button>
+      <!-- The row being dragged: what moves, and where to -->
+      <div v-if="target" class="goal-drag" aria-hidden="true">
+        <span class="goal-drag-from" :style="target.from" />
+        <span v-if="target.moves" class="goal-drop" :style="target.line" />
+        <span class="goal-drag-ghost" :style="target.ghost">
+          {{ target.text || 'An empty line' }}<b v-if="target.more"> +{{ target.more }}</b>
+        </span>
+      </div>
       <!-- Where the other editors are -->
       <div class="goal-peers" aria-hidden="true">
         <span

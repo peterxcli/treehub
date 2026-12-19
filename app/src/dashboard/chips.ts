@@ -39,16 +39,31 @@ export const jiraChip = ({status, category, resolution}: JiraIssue): Chip => ({
 export interface Known {
   links: Map<string, LinkState>;
   issues: Map<string, JiraIssue>;
+  /** Those that GitHub or Jira is being asked about now, or is about to be, by the same */
+  reading: Set<string>;
 }
 
-/** What to show next to a link: the state of what it is to, and its title when the link shows as its address does. */
-export function toldOf({links, issues}: Known, part: Part): {title?: string; chip: Chip} | undefined {
+/** What shows next to a link. */
+export interface Told {
+  /** The title of what it is to, when the link shows as its address does */
+  title?: string;
+  /** Its state, once GitHub or Jira said it */
+  chip?: Chip;
+  /** Whether it is being read: that shows too */
+  reading: boolean;
+}
+
+/** What to show next to a link; nothing when it isn't known what it is to, and isn't being asked. */
+export function toldOf({links, issues, reading}: Known, part: Part): Told | undefined {
   const ref = pullOf(part.url);
-  const link = ref && links.get(prKey(ref));
+  const key = ref ? prKey(ref) : issueOf(part.url);
+  if (!key) return undefined;
+  const link = ref && links.get(key);
   if (link) {
     const chip = (link.issue && ISSUE_STATES[link.state]) || PULL_STATES[link.state];
-    return {chip, title: part.text === `${link.repo}#${link.number}` ? link.title : undefined};
+    return {chip, title: part.text === `${link.repo}#${link.number}` ? link.title : undefined, reading: reading.has(key)};
   }
-  const issue = issues.get(issueOf(part.url) || '');
-  return issue && {chip: jiraChip(issue), title: part.text === issue.key ? issue.title : undefined};
+  const issue = ref ? undefined : issues.get(key);
+  if (issue) return {chip: jiraChip(issue), title: part.text === issue.key ? issue.title : undefined, reading: reading.has(key)};
+  return reading.has(key) ? {reading: true} : undefined;
 }

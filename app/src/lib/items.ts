@@ -206,10 +206,61 @@ export function box(rows: Row[], selected: Selected): Edit {
 }
 
 /** Where the rows end that are under one. */
-function under(rows: Row[], at: number): number {
+export function under(rows: Row[], at: number): number {
   let end = at + 1;
   while (rows[at].done !== undefined && end < rows.length && rows[end].done !== undefined && rows[end].depth > rows[at].depth) end++;
   return end;
+}
+
+/**
+ * A place to put a row, with what is under it: before the row `to` (after the last one, when there is none), as far
+ * in as from `min` to `max`.
+ */
+export interface Spot {
+  to: number;
+  min: number;
+  max: number;
+}
+
+/**
+ * Where a row can be put, with what is under it (see `place`): between any two rows but those. An item is at least
+ * as far in there as the item after, which stays under what it is under, and at most one further in than the item
+ * before. A remark is at the edge, so not where the item after is under another. Where the row is counts too: there,
+ * it can be moved in or out.
+ */
+export function spots(rows: Row[], at: number): Spot[] {
+  const end = under(rows, at);
+  const found: Spot[] = [];
+  for (let to = 0; to <= rows.length; to++) {
+    if (to > at && to <= end) continue;
+    const before = rows[to - 1];
+    const after = rows[to === at ? end : to];
+    const min = after && after.done !== undefined ? after.depth : 0;
+    const max = rows[at].done === undefined || !before || before.done === undefined ? 0 : before.depth + 1;
+    if (min <= max) found.push({to, min, max});
+  }
+  return found;
+}
+
+/**
+ * Puts a row at one of its places (see `spots`), that far in, with what is under it. What is selected stays on the
+ * text it is on.
+ */
+export function place(rows: Row[], at: number, to: number, depth: number, selected?: Selected): {rows: Row[]; selected?: Selected} {
+  const end = under(rows, at);
+  const by = rows[at].done === undefined ? 0 : depth - rows[at].depth;
+  const moved = rows.slice(at, end).map((row) => (by && row.done !== undefined ? {...row, depth: row.depth + by} : row));
+  const rest = [...rows.slice(0, at), ...rows.slice(end)];
+  const into = to > at ? to - moved.length : to;
+  const point = ({row, offset}: Point): Point => {
+    if (row >= at && row < end) return {row: into + row - at, offset};
+    const left = row < at ? row : row - moved.length;
+    return {row: left < into ? left : left + moved.length, offset};
+  };
+  return {
+    rows: tidy([...rest.slice(0, into), ...moved, ...rest.slice(into)]),
+    selected: selected && {from: point(selected.from), to: point(selected.to)}
+  };
 }
 
 /**

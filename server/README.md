@@ -85,8 +85,9 @@ which version it was made from, and is refused with `409 version_conflict` if th
   `X-Goals-Doc`, which the Worker takes off and tells the room: that is every `PUT`, `POST` and `DELETE` under
   `/api/goals`, and `DELETE /api/me`.
   A browser opens a WebSocket on `/api/goals/live`, asking for the protocols `treehub` and its session: it can't
-  send headers with one. The room (`worker-shim/room.mjs`) tells it who it is and who else is there, sends the rows
-  of `goal_updates`, then `loaded`. From then on it passes each change on to the others at once, keeps the changes
+  send headers with one. The room (`worker-shim/room.mjs`) tells it who it is and who else is there (each with the
+  `User-Agent` of their browser, which tells the browsers of one user apart), sends the rows of `goal_updates`,
+  then `loaded`. From then on it passes each change on to the others at once, keeps the changes
   of half a second as one row, and tells who made them once they are kept: a browser sends again what wasn't. A
   browser that read many rows has the room keep the document as one. Where the users are in the lists (caret,
   selection, pointer) is passed on and not kept. The room closes the sockets with `4404` when the plan is deleted,
