@@ -720,13 +720,18 @@ function onElsewhere(event: MouseEvent) {
   if (event.type === 'click' && leaves()) choosing.value = null;
 }
 
+/** The page is reloaded or closed, while what was chosen isn't saved: the browser asks first, in its own words. */
+const onPageLeft = (event: BeforeUnloadEvent) => event.preventDefault();
+
 watch(unsaved, (on, _before, onCleanup) => {
   if (!on) return;
   document.addEventListener('mousedown', onElsewhere, true);
   document.addEventListener('click', onElsewhere, true);
+  window.addEventListener('beforeunload', onPageLeft);
   onCleanup(() => {
     document.removeEventListener('mousedown', onElsewhere, true);
     document.removeEventListener('click', onElsewhere, true);
+    window.removeEventListener('beforeunload', onPageLeft);
   });
 });
 
