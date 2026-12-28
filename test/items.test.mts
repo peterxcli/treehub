@@ -294,6 +294,17 @@ test('what is selected is linked to an address, and a link is changed or removed
   assert.deepEqual(made(link(named, at(0, 2), 'https://example.com/read'))[0], '[ ] <Read|https://example.com/read> the design');
   // Without an address, it is text again
   assert.deepEqual(made(link(rows, at(1, 15))).slice(1), ['[ ] Then HDDS-15638 and more', '1:15']);
+  // What a link says of its address stays with it when the address changes, and goes with the link
+  const titled = rowsOf('- [ ] See [the test](https://example.com/old "Test.itWorks") there');
+  assert.deepEqual(titled[0].parts[1], {text: 'the test', url: 'https://example.com/old', title: 'Test.itWorks'});
+  assert.deepEqual(link(titled, at(0, 6), 'https://example.com/new').rows[0].parts[1], {text: 'the test', url: 'https://example.com/new', title: 'Test.itWorks'});
+  assert.deepEqual(link(titled, at(0, 6)).rows[0].parts, [{text: 'See the test there'}]);
+  // ... and with each half of it, and what is copied of it
+  assert.deepEqual(split(titled, {row: 0, offset: 7}).rows.map(({parts}) => parts.find(({url}) => url)), [
+    {text: 'the', url: 'https://example.com/old', title: 'Test.itWorks'},
+    {text: ' test', url: 'https://example.com/old', title: 'Test.itWorks'}
+  ]);
+  assert.equal(copied(titled, over(0, 4, 0, 7)), '[the](https://example.com/old "Test.itWorks")');
   assert.deepEqual(link(rows, at(0, 3)), {rows, selected: at(0, 3)});
   // Over rows: each
   assert.deepEqual(made(link(rows, over(0, 9, 1, 4), url)).slice(0, 2), [

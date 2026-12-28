@@ -4,7 +4,8 @@
 // - a row is the text up to a line break, and the break says what the row is (its attributes): `item` ("todo" or
 //   "done" for an item, "bullet", "h1" to "h3" for a heading, none for a remark), `depth` (how far in an item or a
 //   bullet is, none at the edge) and `subs` (see Item);
-// - a link is text with the attribute `link`, its address; text that is bold or code has `bold` or `code`.
+// - a link is text with the attribute `link`, its address, and `title` when it says something of the address; text
+//   that is bold or code has `bold` or `code`.
 // An attribute that an editor took away is there still, empty, and reads as none (see GONE).
 // So two editors that change different things of a row both get what they wanted: one ticks it while another moves
 // it in, or writes in it. These functions read the rows of such a text, and write into it what an editor changed.
@@ -14,7 +15,7 @@ import {lengthOf, tidy, type Point, type Selected} from './items.ts';
 
 type Attributes = Record<string, unknown>;
 
-/** A character of the text, with what it is: of a link (`link`), bold or code, or the break of a row (`item`, `depth`, `subs`). */
+/** A character of the text, with what it is: of a link (`link`, `title`), bold or code, or the break of a row (`item`, `depth`, `subs`). */
 interface Flat {
   text: string;
   /** For each character, its attributes as one string to compare */
@@ -36,13 +37,24 @@ const rowAttributes = (row: Item): Attributes => {
   if (done === undefined && !kind) return {};
   return {item: done === undefined ? kind : done ? 'done' : 'todo', ...(depth && isListed(row) ? {depth} : {}), ...(subs && done !== undefined ? {subs} : {})};
 };
-const partAttributes = ({url, bold, code}: Part): Attributes => ({...(url ? {link: url} : {}), ...(bold ? {bold: true} : {}), ...(code ? {code: true} : {})});
+const partAttributes = ({url, title, bold, code}: Part): Attributes => ({
+  ...(url ? {link: url} : {}),
+  ...(url && title ? {title} : {}),
+  ...(bold ? {bold: true} : {}),
+  ...(code ? {code: true} : {})
+});
 
 /** Of the attributes of a character, those that say what it is. */
 function known(char: string, attributes: Attributes | undefined): Attributes {
   const all = attributes || {};
   if (char !== BREAK) {
-    return {...(typeof all.link === 'string' && all.link ? {link: all.link} : {}), ...(all.bold === true ? {bold: true} : {}), ...(all.code === true ? {code: true} : {})};
+    const link = typeof all.link === 'string' && all.link;
+    return {
+      ...(link ? {link} : {}),
+      ...(link && typeof all.title === 'string' && all.title ? {title: all.title} : {}),
+      ...(all.bold === true ? {bold: true} : {}),
+      ...(all.code === true ? {code: true} : {})
+    };
   }
   const checked = all.item === 'todo' || all.item === 'done';
   if (!checked && !KINDS.has(all.item as string)) return {};
@@ -93,8 +105,8 @@ export function readText(text: Y.Text): Item[] {
         rows.push(rowOf(attributes, parts));
         parts = [];
       }
-      const {link, bold, code} = known('', attributes) as {link?: string; bold?: boolean; code?: boolean};
-      if (piece) parts.push({text: piece, ...(link ? {url: link} : {}), ...(bold ? {bold} : {}), ...(code ? {code} : {})});
+      const {link, title, bold, code} = known('', attributes) as {link?: string; title?: string; bold?: boolean; code?: boolean};
+      if (piece) parts.push({text: piece, ...(link ? {url: link} : {}), ...(title ? {title} : {}), ...(bold ? {bold} : {}), ...(code ? {code} : {})});
     });
   }
   if (parts.length) rows.push({depth: 0, parts});
@@ -105,7 +117,7 @@ const isHigh = (code: number) => code >= 0xd800 && code <= 0xdbff;
 const isLow = (code: number) => code >= 0xdc00 && code <= 0xdfff;
 
 const rowKey = ({depth, done, kind, parts, subs}: Item): string =>
-  JSON.stringify([depth, done, kind || '', subs || '', parts.map(({text, url, bold, code}) => [text, url || '', !!bold, !!code])]);
+  JSON.stringify([depth, done, kind || '', subs || '', parts.map(({text, url, title, bold, code}) => [text, url || '', title || '', !!bold, !!code])]);
 // Rows are matched one to one up to this many pairs of them; over it, all that is between the first and the last
 // that differ is one stretch
 const MOST_PAIRS = 250000;

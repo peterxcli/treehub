@@ -52,12 +52,12 @@ function slice(parts: Part[], from: number, to = Infinity): Part[] {
   return sliced;
 }
 
-/** Parts that follow each other and show the same (with the same address, or without one; bold, code) are one part. */
+/** Parts that follow each other and show the same (with the same address and title, or without one; bold, code) are one part. */
 function join(parts: Part[]): Part[] {
   const joined: Part[] = [];
   for (const part of parts) {
     const last = joined[joined.length - 1];
-    if (last && last.url === part.url && !last.bold === !part.bold && !last.code === !part.code) last.text += part.text;
+    if (last && last.url === part.url && last.title === part.title && !last.bold === !part.bold && !last.code === !part.code) last.text += part.text;
     else if (part.text) joined.push({...part});
   }
   return joined;
@@ -399,11 +399,11 @@ export function link(rows: Row[], selected: Selected, url?: string): Edit {
   const linked = rows.map((row, index) => {
     if (index < from.row || index > to.row) return row;
     const {start, stop, parts} = chosen(rows, {from, to}, index);
-    // A link that showed as its address did shows as the new one does
+    // A link that showed as its address did shows as the new one does. What it says of its address stays with it
     const within = parts.map((part): Part => {
-      const {url: was, ...rest} = part;
+      const {url: was, title, ...rest} = part;
       const text = was && url && part.text === labelOf(was) ? labelOf(url) : part.text;
-      return url ? {...rest, text, url} : {...rest, text};
+      return url ? {...rest, text, url, ...(title ? {title} : {})} : {...rest, text};
     });
     if (index === to.row) end = start + within.reduce((sum, {text}) => sum + text.length, 0);
     return {...row, parts: [...slice(row.parts, 0, start), ...within, ...slice(row.parts, stop)]};

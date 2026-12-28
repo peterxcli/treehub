@@ -658,6 +658,8 @@ export function refsFor(linked: Linked, issues: JiraIssue[]): PRRef[] {
 export interface Part {
   text: string;
   url?: string;
+  /** Of a link: what it says of what it is to, which shows with the pointer on it */
+  title?: string;
   bold?: boolean;
   code?: boolean;
 }
@@ -671,7 +673,8 @@ export type Kind = 'bullet' | 'h1' | 'h2' | 'h3';
  * are copied and put in, they are as in Markdown: a line that starts with "-", "*" or a number is a bullet, and an
  * item when it goes on with "[ ]", done with "[x]"; one that is indented further is under the one before. A line that
  * starts with "#" is a heading. Any other line is a remark. In a line, "**" is around what is bold, "`" around code,
- * and a link is "[its text](its address)", or its address alone.
+ * and a link is "[its text](its address)", with what it says of the address after it if anything ("[its
+ * text](its address "its title")"), or its address alone.
  */
 export interface Item {
   depth: number;
@@ -695,15 +698,18 @@ const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
 // A line between two parts of a text ("---"): not one of the rows
 const RULE = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
 // What the user escaped ("\[") doesn't start a link, nor end what is bold: it hides in these while they are found
-const HIDDEN = '[]()*`';
+const HIDDEN = '[]()*`"';
 /** Without the "\" before what the user escaped: but in code, where it is what it is. */
 const hide = (text: string) =>
   text.replace(/`[^`]+`|\\([!-/:-@[-`{-~])/g, (found, char?: string) =>
     char === undefined ? found : HIDDEN.includes(char) ? String.fromCharCode(0xe000 + HIDDEN.indexOf(char)) : char
   );
-const show = (text: string) => text.replace(/[\uE000-\uE005]/g, (char) => HIDDEN[char.charCodeAt(0) - 0xe000]);
-// "[text](address)", whose text may have brackets of its own ("[KEY-1: [draft] A title](…)"), or an address alone
-const LINKS = String.raw`\[(?<label>(?:[^[\]]|\[[^[\]]*\])*)\]\(\s*<?(?<to>https?:\/\/[^\s)>]+)>?\s*\)|(?<address>https?:\/\/[^\s<>]+)`;
+const show = (text: string) => text.replace(/[\uE000-\uE006]/g, (char) => HIDDEN[char.charCodeAt(0) - 0xe000]);
+// What a link says of its address, after it: "title", 'title' or (title)
+const TITLE = String.raw`"(?<quoted>[^"]*)"|'(?<single>[^']*)'|\((?<bracketed>[^()]*)\)`;
+// "[text](address)" or "[text](address "title")", whose text may have brackets of its own ("[KEY-1: [draft] A
+// title](…)"), or an address alone
+const LINKS = String.raw`\[(?<label>(?:[^[\]]|\[[^[\]]*\])*)\]\(\s*<?(?<to>https?:\/\/[^\s)>]+)>?(?:\s+(?:${TITLE}))?\s*\)|(?<address>https?:\/\/[^\s<>]+)`;
 // "`code`" and "**bold**", which starts and ends on what isn't a space, and has code in it whole
 const MARKS = String.raw`\x60(?<code>[^\x60]+)\x60|\*\*(?=\S)(?<bold>(?:\x60[^\x60]+\x60|[^\x60])+?)(?<=\S)\*\*`;
 
@@ -721,7 +727,13 @@ export function labelOf(url: string): string {
  */
 function readIn(text: string, found: string, as: Omit<Part, 'text'>): Part[] {
   const parts: Part[] = [];
-  const part = (said: string, {url, bold, code}: Omit<Part, 'text'>): Part => ({text: said, ...(url ? {url} : {}), ...(bold ? {bold} : {}), ...(code ? {code} : {})});
+  const part = (said: string, {url, title, bold, code}: Omit<Part, 'text'>): Part => ({
+    text: said,
+    ...(url ? {url} : {}),
+    ...(url && title ? {title} : {}),
+    ...(bold ? {bold} : {}),
+    ...(code ? {code} : {})
+  });
   const add = (said: string) => said && parts.push(part(show(said), as));
   let last = 0;
   for (const match of text.matchAll(new RegExp(found, 'g'))) {
@@ -729,7 +741,7 @@ function readIn(text: string, found: string, as: Omit<Part, 'text'>): Part[] {
     if (match.index < last) continue;
     add(text.slice(last, match.index));
     last = match.index + match[0].length;
-    const {code, bold, label, to, address} = match.groups as Record<string, string | undefined>;
+    const {code, bold, label, to, address, quoted, single, bracketed} = match.groups as Record<string, string | undefined>;
     if (code !== undefined) {
       parts.push(part(code, {...as, code: true}));
     } else if (bold !== undefined) {
@@ -739,9 +751,10 @@ function readIn(text: string, found: string, as: Omit<Part, 'text'>): Part[] {
       const url = show(to || address!.replace(/[.,;:!?)\]*\x60]+$/, ''));
       if (!to) last = match.index + url.length;
       const text = (label || '').trim();
+      const title = show(quoted ?? single ?? bracketed ?? '').trim();
       // In the text of a link, an address is what it says
-      if (!text || /^https?:\/\//.test(show(text))) parts.push(part(labelOf(url), {...as, url}));
-      else parts.push(...readIn(text, MARKS, {...as, url}));
+      if (!text || /^https?:\/\//.test(show(text))) parts.push(part(labelOf(url), {...as, url, title}));
+      else parts.push(...readIn(text, MARKS, {...as, url, title}));
     }
   }
   add(text.slice(last));
@@ -784,9 +797,11 @@ export function readItems(text: string): Item[] {
 /** Text that reads as itself: with "\" before itself, and before what would start what is bold, or code. */
 const escaped = (text: string) => text.replace(/\\|\*\*|\x60/g, (found) => found.replace(/./g, '\\$&'));
 
-function writePart({text, url, code}: Part): string {
+function writePart({text, url, title, code}: Part): string {
   const said = code ? `\x60${text}\x60` : escaped(text);
-  return url ? `[${said.replace(/[[\]]/g, '\\$&')}](${url.replace(/[\s<>\\]/g, encodeURI).replace(/\(/g, '%28').replace(/\)/g, '%29')})` : said;
+  if (!url) return said;
+  const address = url.replace(/[\s<>\\]/g, encodeURI).replace(/\(/g, '%28').replace(/\)/g, '%29');
+  return `[${said.replace(/[[\]]/g, '\\$&')}](${address}${title ? ` "${title.replace(/["\\]/g, '\\$&')}"` : ''})`;
 }
 
 /**

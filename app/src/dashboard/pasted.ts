@@ -76,7 +76,8 @@ export function readHtml(html: string): Row[] | undefined {
         // A link shows as what is first in it does
         let within = marks;
         for (let inner = node.firstElementChild; inner; inner = inner.firstElementChild) within = marksOf(inner, within);
-        add({text: !text || ADDRESS.test(text) ? labelOf(href) : text, url: href, ...within});
+        const title = spaced(node.getAttribute('title') || '').trim();
+        add({text: !text || ADDRESS.test(text) ? labelOf(href) : text, url: href, ...(title ? {title} : {}), ...within});
       } else if (node.tagName === 'BR') {
         row = undefined;
       } else if (node instanceof HTMLInputElement) {

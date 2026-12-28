@@ -40,8 +40,10 @@ import {
   readItems,
   readJira,
   readLinks,
+  readParts,
   readRemoteLinks,
   readRepos,
+  readTyped,
   refsFor,
   remoteLinks,
   scopeOf,
@@ -49,6 +51,7 @@ import {
   siteOf,
   spansOf,
   subtasksOf,
+  writeParts,
   type GoalsData,
   type JiraIssue,
   type Plan,
@@ -291,6 +294,39 @@ test('what to get done reads from text as a list of items and remarks, with link
     {text: 'b', url: 'https://example.com/b'}
   ]);
   assert.deepEqual(readItems(''), []);
+});
+
+test('a link says something of its address after it, which is kept with it', () => {
+  const url = 'https://github.com/apache/ozone/blob/3792efc/hadoop-ozone/src/test/java/TestUpload.java#L116';
+  const text = `Link the PR and its [unit test](${url} "TestUpload.testIfMatchMissingKey").`;
+  assert.deepEqual(readParts(text), [{text: 'Link the PR and its '}, {text: 'unit test', url, title: 'TestUpload.testIfMatchMissingKey'}, {text: '.'}]);
+  assert.equal(writeParts(readParts(text)), text);
+  // Between quotes of either kind, or brackets; with spaces around, and none of it when it says nothing
+  for (const [written, title] of [
+    [`[a](${url} 'one two')`, 'one two'],
+    [`[a](${url} (one two))`, 'one two'],
+    [`[a]( <${url}>   "  one two "  )`, 'one two'],
+    [`[a](${url} "")`, undefined],
+    [`[a](${url})`, undefined]
+  ] as const) {
+    assert.deepEqual(readParts(written), [{text: 'a', url, ...(title ? {title} : {})}], written);
+  }
+  // What would end it is escaped, and comes back
+  const quoted = readParts(String.raw`[a](${url} "say \"hi\" to C:\\tmp")`);
+  assert.deepEqual(quoted, [{text: 'a', url, title: String.raw`say "hi" to C:\tmp`}]);
+  assert.deepEqual(readParts(writeParts(quoted)), quoted);
+  // With the text of the link as it shows: all of it has the title, and a link without text shows as its address does
+  assert.deepEqual(readParts(`**[the \x60test\x60](${url} "T.t")**`), [
+    {text: 'the ', url, title: 'T.t', bold: true},
+    {text: 'test', url, title: 'T.t', bold: true, code: true}
+  ]);
+  assert.deepEqual(readParts('[](https://github.com/apache/ozone/pull/7 "The fix")'), [{text: 'apache/ozone#7', url: 'https://github.com/apache/ozone/pull/7', title: 'The fix'}]);
+  // As typed in the editor too, where nothing is escaped
+  assert.deepEqual(readTyped(`see [a](${url} "T.t")`), [{text: 'see '}, {text: 'a', url, title: 'T.t'}]);
+  // Not a title: the address is a link by itself, and the rest is text
+  assert.deepEqual(readParts('[a](https://example.com/b "no end)'), [{text: '[a]('}, {text: 'example.com/b', url: 'https://example.com/b'}, {text: ' "no end)'}]);
+  // In a list, with the rest of the line
+  assert.deepEqual(readItems(`- [ ] Its [test](${url} "T.t") passes`)[0], {depth: 0, done: false, parts: [{text: 'Its '}, {text: 'test', url, title: 'T.t'}, {text: ' passes'}]});
 });
 
 test('the pull requests and issues that lists link to are read on GitHub, each once', () => {

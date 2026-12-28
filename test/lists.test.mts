@@ -120,6 +120,27 @@ test('the rows of a list are kept in a text, and read back the same', () => {
   write(mine, rows);
   assert.deepEqual(readText(mine.text), rows);
 
+  // What a link says of its address is on its text too: links to one address aren't one when it differs
+  const to = 'https://example.com/t';
+  const titled: Row[] = [{depth: 0, parts: [{text: 'one', url: to, title: 'The first'}, {text: 'two', url: to}, {text: 'three', url: to, title: 'The third'}]}];
+  const linked = editor();
+  write(linked, titled);
+  assert.deepEqual(readText(linked.text), titled);
+  assert.deepEqual(marksOf(linked.text).slice(0, 11), [
+    ...Array<object>(3).fill({link: to, title: 'The first'}),
+    ...Array<object>(3).fill({link: to}),
+    ...Array<object>(5).fill({link: to, title: 'The third'})
+  ]);
+  // Without it, the link is as any other: one, here. And another editor gets it with the text
+  const plain: Row[] = [{depth: 0, parts: [{text: 'onetwothree', url: to}]}];
+  const other = editor();
+  write(linked, plain);
+  assert.deepEqual(agreed(linked, other), ['<onetwothree>']);
+  assert.deepEqual(readText(other.text), plain);
+  write(linked, titled);
+  agreed(linked, other);
+  assert.deepEqual(readText(other.text), titled);
+
   // A bullet, a heading, and what is bold or code: each says so, the row on its break and the text on itself
   const plan: Row[] = [
     {depth: 0, kind: 'h1', parts: [{text: 'Sprint 1'}]},

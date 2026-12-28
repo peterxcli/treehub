@@ -196,7 +196,9 @@ function rowElement(row: Row): HTMLElement {
     }
     const anchor = document.createElement('a');
     anchor.href = part.url;
-    anchor.title = part.url;
+    // What the link says of its address shows with the pointer on it, above the address; and is on it to read back
+    anchor.title = part.title ? `${part.title}\n${part.url}` : part.url;
+    if (part.title) anchor.dataset.title = part.title;
     anchor.append(textNode(part));
     element.append(anchor);
     const about = toldOf(props.known, part);
@@ -276,10 +278,19 @@ function read(): Row[] {
       return found && found !== node && node.contains(found) ? found : undefined;
     };
     for (const text of textsOf(node)) {
-      const anchor = within(text, 'a');
+      const anchor = within(text, 'a') as HTMLElement | undefined;
       const url = anchor && anchor.getAttribute('href');
+      const title = url && anchor.dataset.title;
       const value = clean(text.nodeValue!);
-      if (value) parts.push({text: value, ...(url ? {url} : {}), ...(within(text, 'strong, b') ? {bold: true} : {}), ...(within(text, 'code') ? {code: true} : {})});
+      if (value) {
+        parts.push({
+          text: value,
+          ...(url ? {url} : {}),
+          ...(title ? {title} : {}),
+          ...(within(text, 'strong, b') ? {bold: true} : {}),
+          ...(within(text, 'code') ? {code: true} : {})
+        });
+      }
     }
     const {done, kind, subs} = node.dataset;
     const depth = Number(node.style.getPropertyValue('--depth')) || 0;
@@ -439,7 +450,7 @@ function change({rows: next, selected}: {rows: Row[]; selected?: Selected}, befo
   if (selected) holding = hold(props.text, rows, selected);
 }
 
-const sizeOf = (all: Row[]): number => all.reduce((sum, {parts}) => sum + 1 + parts.reduce((length, {text, url}) => length + text.length + (url || '').length, 0), 0);
+const sizeOf = (all: Row[]): number => all.reduce((sum, {parts}) => sum + 1 + parts.reduce((length, {text, url, title}) => length + text.length + (url || '').length + (title || '').length, 0), 0);
 
 /** The rows with others in place of what is selected; as they are, when that would be too much for a list. */
 function replaced(selected: Selected, added: Row[]): Edit {

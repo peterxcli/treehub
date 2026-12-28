@@ -2289,3 +2289,45 @@ mark {
     grid-column: span 2;
   }
 }
+
+/* ---------- On paper ---------- */
+
+/* Printed, or saved as a PDF, a page is what it says: without what is only of use on the screen (the top bar, the
+   sections, the buttons and the tools), and with the colors that tell something, which a browser leaves out unless it
+   is asked: a ticked checkbox would print as one that isn't */
+@media print {
+  .topbar,
+  .tabs,
+  .toasts,
+  .goal-plans,
+  .history-settings,
+  .goal-editor-bar,
+  .goal-grip,
+  .goal-peers {
+    display: none;
+  }
+
+  /* The paper has its own margins: only a hair at the sides, where they would cut a border. (With room left under
+     the page, a browser moves the last row to a sheet of its own, to have something to put that room under) */
+  main {
+    padding: 0 1px;
+  }
+
+  .goal-rows > ::before,
+  .goal-rows code,
+  .goal-track,
+  .goal-track > span,
+  .chip {
+    print-color-adjust: exact;
+  }
+
+  /* A row, or the card of a sprint, is on one page; and a heading on that of what is under it */
+  .goal-rows > div,
+  .sprint-card {
+    break-inside: avoid;
+  }
+
+  .goal-rows > [data-kind^='h'] {
+    break-after: avoid;
+  }
+}
