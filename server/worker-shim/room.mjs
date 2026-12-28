@@ -1,15 +1,16 @@
-// The room of a plan: where the browsers meet that have its lists open (the Goals tab of the dashboard), over
-// WebSockets. The lists are one document that all of them write at once (a CRDT, Yjs: see app/src/lib/lists.ts), and
-// the room is what they share it through:
-// - it passes each change of one browser on to the others, at once, and keeps it in the database (goal_updates, see
-//   migrations/0009_goal_docs.sql), which a browser reads whole when it comes in;
-// - it passes on who each of them is (the user, and what their browser says it is) and where they are in the lists
-//   (their caret, what they selected, their pointer), which it doesn't keep;
+// The room of a plan: where the browsers meet that have its document open in the dashboard, over WebSockets. There
+// are two kinds of plans: the goals, whose document is their lists, and the sprint plans. Either way it is one
+// document that all the browsers write at once (a CRDT, Yjs: see app/src/lib/lists.ts), and the room is what they
+// share it through:
+// - it passes each change of one browser on to the others, at once, and keeps it in the database (goal_updates or
+//   sprint_updates, see migrations/0009_goal_docs.sql), which a browser reads whole when it comes in;
+// - it passes on who each of them is (the user, and what their browser says it is) and where they are in the
+//   document (their caret, what they selected, their pointer), which it doesn't keep;
 // - it tells them when something else of the plan changed on the server, to read it again.
-// The room doesn't look into the changes: merging them is up to the browsers, which all end with the same lists,
+// The room doesn't look into the changes: merging them is up to the browsers, which all end with the same document,
 // in whatever order the changes reach them. A Durable Object, one for each document (`doc` of the plan): the Worker
-// lets a browser in after the API said whose session it is, and that the plan is theirs or shared with them (see
-// worker.mjs).
+// lets a browser in after the API said whose session it is, and that the plan is theirs or shared with them, and
+// tells the room which kind of plan it is (see worker.mjs).
 import { DurableObject } from "cloudflare:workers";
 
 // What a browser asks for with its socket, next to its session
@@ -31,6 +32,21 @@ const ODD = 4400;
 // instead of the rows up to one
 const CHANGE = 0;
 const WHOLE = 1;
+
+// Where each kind of plan is in the database: the table of the changes of its document, and by the name of that
+// document, how to tell that the plan is still there, and who it is shared with
+const KINDS = {
+  goals: {
+    updates: "goal_updates",
+    plan: "SELECT 1 FROM goals WHERE doc = ?",
+    guests: "SELECT guest FROM goal_shares WHERE login = (SELECT login FROM goals WHERE doc = ?)",
+  },
+  sprints: {
+    updates: "sprint_updates",
+    plan: "SELECT 1 FROM sprint_plans WHERE doc = ?",
+    guests: "SELECT guest FROM sprint_shares WHERE doc = ?",
+  },
+};
 
 /** Changes as one message, or one row: each after its length (4 bytes). */
 function pack(changes) {
@@ -73,6 +89,8 @@ export class GoalsRoom extends DurableObject {
       slot,
       login: url.searchParams.get("login"),
       owner: !!url.searchParams.get("owner"),
+      // The plan of this room, the same for all who are in it
+      kind: url.searchParams.get("kind"),
       doc: url.searchParams.get("doc"),
       // What its browser says it is: that tells the browsers of one user apart, for the others
       agent: (request.headers.get("User-Agent") || "").slice(0, MAX_AGENT),
@@ -93,9 +111,10 @@ export class GoalsRoom extends DurableObject {
     return this.line;
   }
 
-  doc() {
+  /** The plan of this room: its kind and its document, as those who are in it came for. None when it is empty. */
+  plan() {
     const [first] = this.ctx.getWebSockets();
-    return first && first.deserializeAttachment().doc;
+    return first && first.deserializeAttachment();
   }
 
   send(socket, message) {
@@ -127,7 +146,7 @@ export class GoalsRoom extends DurableObject {
   async welcome(socket, who) {
     // With what the others changed until now
     await this.keep();
-    const { results } = await this.env.DB.prepare("SELECT seq, data FROM goal_updates WHERE doc = ? ORDER BY seq").bind(who.doc).all();
+    const { results } = await this.env.DB.prepare(`SELECT seq, data FROM ${KINDS[who.kind].updates} WHERE doc = ? ORDER BY seq`).bind(who.doc).all();
     const peers = this.ctx.getWebSockets().flatMap((each) => (each === socket ? [] : [each.deserializeAttachment()]));
     this.send(socket, { hello: { ...who, peers: peers.map(({ id, slot, login, agent }) => ({ id, slot, login, agent })) } });
     for (const { data } of results) this.send(socket, new Uint8Array(data));
@@ -138,7 +157,7 @@ export class GoalsRoom extends DurableObject {
   async webSocketMessage(socket, message) {
     const who = socket.deserializeAttachment();
     if (typeof message === "string") {
-      // Where the user is in the lists: for the others, as it is
+      // Where the user is in the document: for the others, as it is
       if (message.length > MAX_PRESENCE) return socket.close(ODD, "Too long");
       let presence;
       try {
@@ -156,7 +175,7 @@ export class GoalsRoom extends DurableObject {
     if (kind !== CHANGE) return socket.close(ODD, "Unknown message");
 
     this.pass(socket, pack([body]));
-    this.waiting.push({ socket, number, body, doc: who.doc });
+    this.waiting.push({ socket, number, body, kind: who.kind, doc: who.doc });
     if (this.waiting.reduce((sum, each) => sum + each.body.byteLength, 0) > KEEP_BYTES) return void this.next(() => this.keep());
     this.timer ||= setTimeout(() => void this.next(() => this.keep()), KEEP_AFTER_MS);
   }
@@ -168,13 +187,14 @@ export class GoalsRoom extends DurableObject {
     const kept = this.waiting;
     if (!kept.length) return;
     this.waiting = [];
-    const [{ doc }] = kept;
+    const [{ kind, doc }] = kept;
+    const { updates } = KINDS[kind];
     if (this.seq === undefined) {
-      const last = await this.env.DB.prepare("SELECT MAX(seq) AS seq FROM goal_updates WHERE doc = ?").bind(doc).first();
+      const last = await this.env.DB.prepare(`SELECT MAX(seq) AS seq FROM ${updates} WHERE doc = ?`).bind(doc).first();
       this.seq = last.seq || 0;
     }
     try {
-      await this.env.DB.prepare("INSERT INTO goal_updates (doc, seq, data) VALUES (?, ?, ?)")
+      await this.env.DB.prepare(`INSERT INTO ${updates} (doc, seq, data) VALUES (?, ?, ?)`)
         .bind(doc, this.seq + 1, pack(kept.map(({ body }) => body)))
         .run();
     } catch (err) {
@@ -192,13 +212,13 @@ export class GoalsRoom extends DurableObject {
    * up. The browser asks for it after it read many.
    */
   async keepWhole(upTo, whole) {
-    const [first] = this.ctx.getWebSockets();
-    if (!first) return;
-    const { doc } = first.deserializeAttachment();
+    const plan = this.plan();
+    if (!plan) return;
+    const { updates } = KINDS[plan.kind];
     await this.env.DB.batch([
-      this.env.DB.prepare("DELETE FROM goal_updates WHERE doc = ?1 AND seq <= ?2 AND EXISTS (SELECT 1 FROM goal_updates WHERE doc = ?1 AND seq = ?2)").bind(doc, upTo),
+      this.env.DB.prepare(`DELETE FROM ${updates} WHERE doc = ?1 AND seq <= ?2 AND EXISTS (SELECT 1 FROM ${updates} WHERE doc = ?1 AND seq = ?2)`).bind(plan.doc, upTo),
       // Not if that row wasn't there: then the browser didn't read up to it
-      this.env.DB.prepare("INSERT INTO goal_updates (doc, seq, data) SELECT ?1, ?2, ?3 WHERE changes() > 0").bind(doc, upTo, pack([whole])),
+      this.env.DB.prepare(`INSERT INTO ${updates} (doc, seq, data) SELECT ?1, ?2, ?3 WHERE changes() > 0`).bind(plan.doc, upTo, pack([whole])),
     ]);
   }
 
@@ -207,11 +227,11 @@ export class GoalsRoom extends DurableObject {
    * shared with, or what GitHub and Jira say. Who may not be here anymore has to go; the others read it again.
    */
   async changed() {
-    const doc = this.doc();
-    if (!doc) return;
-    const plan = await this.env.DB.prepare("SELECT login FROM goals WHERE doc = ?").bind(doc).first();
-    if (!plan) return this.close(GONE, "The plan is gone");
-    const { results } = await this.env.DB.prepare("SELECT guest FROM goal_shares WHERE login = ?").bind(plan.login).all();
+    const plan = this.plan();
+    if (!plan) return;
+    const { plan: there, guests: shared } = KINDS[plan.kind];
+    if (!(await this.env.DB.prepare(there).bind(plan.doc).first())) return this.close(GONE, "The plan is gone");
+    const { results } = await this.env.DB.prepare(shared).bind(plan.doc).all();
     const guests = new Set(results.map(({ guest }) => guest));
     this.close(REFUSED, "The plan isn't shared with you anymore", ({ owner, login }) => !owner && !guests.has(login.toLowerCase()));
     this.pass(undefined, { changed: true });

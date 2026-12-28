@@ -251,18 +251,23 @@ message Goals {
   // into it.
   optional string progress = 3;
   optional string checked_at = 4; // RFC 3339; absent before the first read
-  // The issues in Apache's Jira that the plan links to, as the user's browsers read them there, by key
+  // The issues in Jira that the plan links to, as the user's browsers read them there, by key
   repeated GoalIssue issues = 5;
   int32 issues_version = 6; // of the issues, to save a pull made from it (SaveGoalIssuesRequest)
-  optional string issues_checked_at = 7; // RFC 3339, until when the changes in Jira are in the issues. Absent at first
+  // Until when the issues have what changed in Jira: a JSON object that says it for each Jira they come from, by its
+  // site ("" for Apache's), as an RFC 3339 time. "{}" before the first pull. The server doesn't look into it.
+  string issues_read = 7;
   // Who the user shares the plan with: logins on GitHub, in lower case (PutGoalSharesRequest)
   repeated string shared_with = 8;
   // Whose plans are shared with the user: their logins. Also without a plan of their own
   repeated string others = 9;
 }
 
+// An issue that a plan links to (Goals, SprintPlan), in one of several Jiras: Apache's, or a site of Jira Cloud.
 message GoalIssue {
-  string key = 1; // in Jira, like "HDDS-1234"
+  // What names it: for Apache's Jira its key there, like "HDDS-1234"; for Jira Cloud the site and the key, like
+  // "example.atlassian.net/TEAM-12"
+  string key = 1;
   // JSON (JiraIssue in app/src/lib/goals.ts), at most 4 KB. The server doesn't look into it.
   string state = 2;
 }
@@ -276,6 +281,8 @@ message PutGoalsRequest {
 // Body of PUT /api/goals/shares: who the user shares their plan with, instead of who it was shared with before. They
 // may read the plan, with how far the user is and its issues (GET /api/goals?of=), and write its lists. Returns the
 // Goals; 404 not_found without a plan.
+//
+// Also the body of PUT /api/sprints/{id}/shares, for a sprint plan of the user. Returns the SprintPlan.
 message PutGoalSharesRequest {
   // Logins on GitHub, in any case, at most 20, not the user's own. They need no TreeHub account yet
   repeated string guests = 1;
@@ -284,6 +291,8 @@ message PutGoalSharesRequest {
 // GET /api/goals/live, and GET /api/goals/live?of= for the plan that the user `of` shares with this one: where the
 // lists of the plan are written. The Worker asks for it before it connects a browser to the editors of that document
 // (worker-shim); 404 not_found when there is no such plan.
+//
+// Also what GET /api/sprints/{id}/live answers, for the document of a sprint plan.
 message GoalsLive {
   string doc = 1; // names the lists of the plan: a new name for each plan a user makes
   string login = 2; // who asks
@@ -292,6 +301,8 @@ message GoalsLive {
 
 // Body of PUT /api/goals/progress: what a browser read on GitHub, and when it started to. An older read than the one
 // saved changes nothing. Returns the Goals as they are then.
+//
+// Also the body of PUT /api/sprints/{id}/progress, for a sprint plan of the user. Returns the SprintPlan as it is then.
 message SaveGoalsProgressRequest {
   string progress = 1;
   string checked_at = 2; // RFC 3339
@@ -300,9 +311,47 @@ message SaveGoalsProgressRequest {
 // Body of POST /api/goals/issues: what a browser read in Jira since it got the Goals. All of it is saved in one
 // transaction, or nothing if the issues have another version by then, or the plan is gone: 409 version_conflict, as
 // another browser pulled meanwhile. (This version only counts pulls.)
+//
+// Also the body of POST /api/sprints/{id}/issues, for a sprint plan of the user: what a browser read since it got the
+// SprintPlan. A plan of somebody else is refused as one that is gone. Both return an OkResponse.
 message SaveGoalIssuesRequest {
-  int32 version = 1; // issues_version of the Goals
-  string checked_at = 2; // RFC 3339: until when the issues have the changes in Jira. It never goes back
+  int32 version = 1; // issues_version of the Goals, or of the SprintPlan
+  // Until when the issues have what changed in Jira, from this pull on: issues_read of the Goals or of the SprintPlan,
+  // a JSON object of at most 4 KB. It replaces the one saved
+  string read = 2;
   repeated string keys = 3; // of all the issues the plan links to, at most 200: the others are removed
   repeated GoalIssue items = 4; // those read: the ones not there yet, and those that changed. None if nothing changed
+}
+
+// A sprint plan (GET /api/sprints/{id}): another kind of plan, of which a user makes up to 50. It is a title and one
+// document, which the editors of the plan write together like the lists of the goals (GoalsLive, from
+// GET /api/sprints/{id}/live), with what the browsers of its user read of what the document links to: on GitHub, and
+// the issues in Jira. Those the plan is shared with read all of it and write the document; only its user changes the
+// rest. 404 not_found when there is no such plan, or it isn't shared with the user: here, and wherever a plan is named.
+message SprintPlan {
+  string id = 1; // names the plan and its document: 32 hexadecimal digits, a new name for each plan
+  string title = 2;
+  string owner = 3; // whose plan it is: their login on GitHub
+  string created_at = 4; // RFC 3339
+  // What GitHub said at checked_at: JSON, at most 128 KB. The server doesn't look into it.
+  optional string progress = 5;
+  optional string checked_at = 6; // RFC 3339; absent before the first read
+  // The issues in Jira that the plan links to, as the browsers of its user read them there, by key
+  repeated GoalIssue issues = 7;
+  int32 issues_version = 8; // of the issues, to save a pull made from it (SaveGoalIssuesRequest)
+  string issues_read = 9; // as Goals.issues_read
+  // Who the plan is shared with: logins on GitHub, in lower case (PutGoalSharesRequest). Only told to its user
+  repeated string shared_with = 10;
+}
+
+// GET /api/sprints: the sprint plans of the user, and those shared with them, newest first.
+message SprintPlans {
+  repeated SprintPlan plans = 1; // each with its id, title, owner and created_at only
+}
+
+// Body of POST /api/sprints, which makes a plan, and of PUT /api/sprints/{id}, which renames one of the user. Both
+// return the SprintPlan; a user who has 50 plans makes no more (400 limit_reached). DELETE /api/sprints/{id} removes a
+// plan of the user with its document, what was read for it and who it is shared with.
+message PutSprintPlanRequest {
+  string title = 1; // 1 to 100 characters, once trimmed
 }

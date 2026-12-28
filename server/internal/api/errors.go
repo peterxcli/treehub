@@ -49,7 +49,7 @@ func versionConflict() *HTTPError {
 
 func jsonEndpoint(handler func(*http.Request) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// The lists of the plan that the request changed something of, if the handler says so (tellRoom)
+		// The document of the plan that the request changed something of, if the handler says so (tellRoom)
 		var doc string
 		body, err := handler(r.WithContext(context.WithValue(r.Context(), roomKey{}, &doc)))
 		if err == nil {

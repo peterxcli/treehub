@@ -5,7 +5,8 @@
 // - Changes of the user are optimistic: the copy changes at once, and is put right if the backend refuses. They are
 //   made again when another browser changed the item meanwhile (see changeItem).
 // - The user's activity on GitHub is read along with the queue, and saved on the backend (see pullActivity). So is
-//   the progress of their goals (see pullGoals).
+//   the progress of their goals (see pullGoals). What a sprint plan links to is read when the dashboard shows it
+//   (see pullSprint).
 import {applyDetails, detailRequests, eventKey, fitEntry, readEvents, type ActivityEntry, type GitHubEvent} from './activity.ts';
 import * as api from './api.ts';
 import {ApiError, ConflictError} from './api.ts';
@@ -26,14 +27,16 @@ import {
   fetchActivityDetails,
   fetchAsked,
   fetchEvents,
+  fetchLinks,
   fetchLog,
   fetchProgress,
   fetchPullRequests,
   fetchRepos,
   fetchViewerActivity
 } from './github.ts';
-import {isFresh, issuesFor, jiraSearch, progressOf, signOf, type Goals, type Linked, type Plan} from './goals.ts';
-import {JIRA_ACCESS, fetchJira} from './jira.ts';
+import {isFresh, issuesFor, linkedOf, refsFor, signOf, siteOf, type Goals, type Issues, type JiraIssue, type Linked, type Plan} from './goals.ts';
+import {jiraAccess, readSite} from './jira.ts';
+import {isFreshSprint, type SprintPlan, type SprintPlanInfo} from './sprints.ts';
 import {
   knownOf,
   needsAttention,
@@ -930,8 +933,8 @@ export async function setActivityPaused(paused: boolean): Promise<ActivityStatus
 /**
  * Brings the progress of the user's plan on the backend up to date with GitHub: reads which pull requests count and
  * the states of what its lists link to, all of it each time, and saves it. The backend keeps the latest read,
- * whichever browser saves it: this needs no version. Along with it, pulls the issues the lists link to in Apache's
- * Jira (see pullIssues).
+ * whichever browser saves it: this needs no version. Along with it, pulls the issues the lists link to in Jira (see
+ * pullIssues), whose pull requests GitHub is asked about too.
  * @param ifOlderThanMs leaves the progress as it is if it was read more recently than this, or once nothing more can
  *   count; without it, GitHub is read anyway
  * @param linked what the lists link to, from the dashboard, which has them open. Without it, what they linked to
@@ -944,40 +947,75 @@ async function pullGoals(auth: Auth, ifOlderThanMs?: number, linked?: Linked): P
   const {plan} = goals;
   if (!plan) return goals;
   if (ifOlderThanMs !== undefined && isFresh(goals, ifOlderThanMs)) return goals;
-  // The progress of a plan with other days or repositories is of no use
-  const known = progressOf(goals);
   if (!token) throw new Error('TreeHub has no GitHub token to read your progress with. Please sign in again.');
-  const refs = linked ? linked.refs : (known ? known.links : []).map(({repo, number}) => ({repo, number}));
-  const keys = linked ? linked.jira : goals.issues.map(({key}) => key);
-  const [progress] = await Promise.all([fetchProgress(token, auth.account.login, plan, refs), pullIssues(auth, goals, keys)]);
-  progress.linked = linked ? signOf(linked) : known && known.linked;
+  // Also of a plan that had other days or repositories then: its lists are the same
+  const sign = linked ? signOf(linked) : goals.progress && goals.progress.linked;
+  const told = linked || linkedOf(sign || '');
+  const save = (pull: api.IssuesPull) => api.saveGoalIssues(auth.session, pull);
+  // No dashboard told of the lists yet: nothing to read of them, nor to remove
+  const [progress, issues] = await Promise.all([fetchProgress(token, auth.account.login, plan), sign === undefined ? goals.issues : pullIssues(goals, told.jira, save)]);
+  progress.links = await fetchLinks(token, refsFor(told, issues));
+  progress.linked = sign;
   // With the issues as they are then
   return backend(api.saveGoalsProgress(auth.session, progress, startedAt));
 }
 
 /**
- * Brings the issues that the lists link to in Apache's Jira (`keys`), and their subtasks, up to date on the backend,
- * as a pull does the queue, in a browser that the user allowed to read Jira:
- * 1. takes the issues, and how far Jira was read, from the backend (`goals`);
- * 2. asks Jira for the issues that the backend lacks, and for those of the others that changed since;
- * 3. saves them and the new position on the backend, all at once. Without changes, only the position.
+ * Brings the issues that the lists of a plan link to in Jira (`keys`) up to date on the backend, as a pull does the
+ * queue, with the subtasks of those in Apache's Jira and the pull requests that Jira links each to:
+ * 1. takes the issues, and how far each Jira was read, from the backend (`from`);
+ * 2. asks each Jira that this browser may read (the user allowed it, and is signed in to it if it is a site of Jira
+ *    Cloud) for the issues that the backend lacks, and for those of the others that changed since (see readSite);
+ * 3. saves them and the new positions on the backend, all at once. Without changes, only the positions; and nothing
+ *    when no Jira was read, and no issue is to remove.
  * If another browser saved a pull between 1 and 3, the backend refuses this one, which isn't made again: the next
- * pull goes on from there. Nor is one that Jira didn't answer, which is no reason not to tell of GitHub: the issues
- * stay as they are.
+ * pull goes on from there. A Jira that isn't read, or doesn't answer, is no reason not to read the others, nor
+ * GitHub: its issues stay as they are. Returns the issues as they are then.
  */
-async function pullIssues(auth: Auth, goals: Goals, keys: string[]): Promise<void> {
+async function pullIssues(from: Issues, keys: string[], keep: (pull: api.IssuesPull) => Promise<void>): Promise<JiraIssue[]> {
   // Nothing to read, nor to remove
-  if (!keys.length && !goals.issues.length) return;
-  if (!(await chrome.permissions.contains(JIRA_ACCESS))) return;
+  if (!keys.length && !from.issues.length) return [];
   // What changes from now on is for the next pull
   const startedAt = now();
+  const sites = [...new Set(keys.map(siteOf))];
+  const positions: Record<string, string> = {};
+  const read: JiraIssue[] = [];
+  const away: string[] = [];
+  await Promise.all(
+    sites.map(async (site) => {
+      if (from.issuesRead[site]) positions[site] = from.issuesRead[site];
+      if (!(await chrome.permissions.contains(jiraAccess(site)))) return;
+      const of = (key: string) => siteOf(key) === site;
+      try {
+        const found = await readSite(site, keys.filter(of), from.issues.filter(({key}) => of(key)), from.issuesRead[site], Date.parse(startedAt));
+        if (!found) return void away.push(site);
+        read.push(...found);
+        positions[site] = startedAt;
+      } catch (err) {
+        console.warn(`[TreeHub] reading ${site || "Apache's Jira"} failed:`, err);
+      }
+    })
+  );
+  // For the dashboard to say so. A site that the lists don't link to anymore, or that the user doesn't allow, isn't asked
+  await exclusive(async () => {
+    const {jiraAway = []} = await load();
+    const stillAway = [...jiraAway.filter((site) => !sites.includes(site)), ...away].sort();
+    if (stillAway.join() !== jiraAway.join()) await save({jiraAway: stillAway});
+  });
+
+  const fresh = new Set(read.map(({key}) => key));
+  const latest = [...from.issues.filter(({key}) => !fresh.has(key)), ...read];
+  const kept = new Set(issuesFor(keys, latest));
+  // No Jira was read, and no issue goes: nothing to save
+  const told = (all: Record<string, string>) => JSON.stringify(Object.entries(all).sort());
+  if (told(positions) === told(from.issuesRead) && from.issues.every(({key}) => kept.has(key))) return from.issues;
   try {
-    const read = keys.length ? await fetchJira(jiraSearch(keys, goals, Date.now())) : [];
-    const kept = issuesFor(keys, [...goals.issues.filter(({key}) => !read.some((each) => each.key === key)), ...read]);
-    await backend(api.saveGoalIssues(auth.session, goals, kept, read.filter(({key}) => kept.includes(key)), startedAt));
+    await backend(keep({version: from.issuesVersion, keys: [...kept], read: read.filter(({key}) => kept.has(key)), positions}));
   } catch (err) {
-    if (!(err instanceof ConflictError)) console.warn("[TreeHub] reading Apache's Jira failed:", err);
+    if (!(err instanceof ConflictError)) console.warn('[TreeHub] saving what Jira said failed:', err);
+    return from.issues;
   }
+  return latest.filter(({key}) => kept.has(key));
 }
 
 /** Brings the progress up to date for the dashboard, which waits for it and tells what its lists link to. Returns the goals. */
@@ -1009,6 +1047,66 @@ export async function saveGoals(plan: Plan, version: number): Promise<Goals> {
 export async function deleteGoals(): Promise<void> {
   const auth = await requireAuth();
   await backend(api.deleteGoals(auth.session));
+}
+
+// ---------- Sprint plans ----------
+
+/**
+ * Brings what a sprint plan of the user links to up to date on the backend, as pullGoals does for the lists of their
+ * goals: the issues in Jira (see pullIssues), and the states on GitHub of its links and of the pull requests of
+ * these issues. A plan that another user shares is theirs to read: it comes back as it is.
+ * @param ifOlderThanMs leaves the plan as it is if GitHub was read for it more recently than this
+ * @param linked what its list links to, from the dashboard, which has it open
+ */
+async function pullSprint(auth: Auth, id: string, ifOlderThanMs: number | undefined, linked: Linked): Promise<SprintPlan> {
+  const startedAt = now();
+  const [plan, token] = await Promise.all([backend(api.getSprint(auth.session, id)), githubToken(auth)]);
+  if (!sameLogin(auth, plan.owner)) return plan;
+  if (ifOlderThanMs !== undefined && isFreshSprint(plan, ifOlderThanMs)) return plan;
+  if (!token) throw new Error('TreeHub has no GitHub token to read what your plan links to. Please sign in again.');
+  const issues = await pullIssues(plan, linked.jira, (pull) => api.saveSprintIssues(auth.session, id, pull));
+  const links = await fetchLinks(token, refsFor(linked, issues));
+  return backend(api.saveSprintProgress(auth.session, id, {links, linked: signOf(linked)}, startedAt));
+}
+
+/** Brings a sprint plan up to date for the dashboard, which waits for it and tells what its list links to. */
+export function refreshSprint(id: string, ifOlderThanMs: number | undefined, linked: Linked): Promise<SprintPlan> {
+  // After the pull under way, as for the goals
+  const run = pulls.then(async () => pullSprint(await requireAuth(), id, ifOlderThanMs, linked));
+  pulls = run.catch(() => undefined);
+  return run;
+}
+
+/** The user's sprint plans, and those that others share with them. */
+export async function listSprints(): Promise<SprintPlanInfo[]> {
+  const auth = await requireAuth();
+  return backend(api.listSprints(auth.session));
+}
+
+export async function getSprint(id: string): Promise<SprintPlan> {
+  const auth = await requireAuth();
+  return backend(api.getSprint(auth.session, id));
+}
+
+export async function createSprint(title: string): Promise<SprintPlan> {
+  const auth = await requireAuth();
+  return backend(api.createSprint(auth.session, title));
+}
+
+export async function renameSprint(id: string, title: string): Promise<SprintPlan> {
+  const auth = await requireAuth();
+  return backend(api.renameSprint(auth.session, id, title));
+}
+
+/** Shares a sprint plan of the user with these users, and no others. */
+export async function shareSprint(id: string, guests: string[]): Promise<SprintPlan> {
+  const auth = await requireAuth();
+  return backend(api.putSprintShares(auth.session, id, guests));
+}
+
+export async function deleteSprint(id: string): Promise<void> {
+  const auth = await requireAuth();
+  await backend(api.deleteSprint(auth.session, id));
 }
 
 /**

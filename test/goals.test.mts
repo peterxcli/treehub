@@ -5,31 +5,48 @@ import {
   FIRST_GOALS_PAGES,
   MAX_COUNTED,
   MAX_ISSUES,
+  MAX_LINKS,
   NO_GOALS,
   buildGoalsQuery,
   buildLinksQuery,
   checkPlan,
+  cloudIssue,
+  cloudSearch,
   countByPhase,
+  devKinds,
+  devPulls,
+  devSummary,
   isOver,
   issueOf,
   issueUrl,
   issuesFor,
   jiraOf,
   jiraSearch,
+  keyOf,
+  linkedOf,
   linksOf,
   newPlan,
   nextPhase,
   paceAt,
   phaseAt,
   progressOf,
+  pullNumber,
   pullOf,
+  pullRefs,
+  pullsDue,
+  pullsOf,
+  readDevPulls,
   readGoalsPages,
   readItems,
   readJira,
   readLinks,
+  readRemoteLinks,
   readRepos,
+  refsFor,
+  remoteLinks,
   scopeOf,
   signOf,
+  siteOf,
   spansOf,
   subtasksOf,
   type GoalsData,
@@ -216,11 +233,11 @@ test('the progress of a plan with other days or repositories is not its own', ()
 });
 
 const TEXT = `A remark: December is short. See https://example.com/plan.
-* Set up the tools (first week)
-* [TEAM-12: \\[sync\\] Close the gaps](https://example.atlassian.net/browse/TEAM-12) with a colleague
+* [ ] Set up the tools (first week)
+* [ ] [TEAM-12: \\[sync\\] Close the gaps](https://example.atlassian.net/browse/TEAM-12) with a colleague
   * [x] Wrap up the conditional requests
-    * [https\\://issues.apache.org/jira/browse/HDDS-15638](https://issues.apache.org/jira/browse/HDDS-15638)
-    * [https\\://github.com/apache/ozone/pull/10572](https://github.com/apache/ozone/pull/10572)
+    * [ ] [https\\://issues.apache.org/jira/browse/HDDS-15638](https://issues.apache.org/jira/browse/HDDS-15638)
+    * [ ] [https\\://github.com/apache/ozone/pull/10572](https://github.com/apache/ozone/pull/10572)
   * Other small gaps
 
 1. [ ] Push the [design](https://github.com/apache/ozone-site/pull/608%20) scope, or https://github.com/apache/ozone/issues/7.
@@ -237,17 +254,19 @@ test('what to get done reads from text as a list of items and remarks, with link
       [1, true, 'Wrap up the conditional requests'],
       [2, false, '<HDDS-15638>'],
       [2, false, '<apache/ozone#10572>'],
-      [1, false, 'Other small gaps'],
+      // Without a checkbox: a bullet of the list, not something to tick
+      [1, undefined, 'Other small gaps'],
       [0, false, 'Push the <design> scope, or <apache/ozone#7>.'],
       [0, undefined, 'not a list']
     ]
   );
-  // What a link is to: a pull request or an issue on GitHub, an issue in Apache's Jira, or neither
+  assert.deepEqual(items.map(({kind}) => kind || '').join(), ',,,,,,bullet,,');
+  // What a link is to: a pull request or an issue on GitHub, an issue in Jira, or neither
   const told = ({repo, number}: {repo: string; number: number}) => `${repo}#${number}`;
   const links = items.flatMap((item) => item.parts.flatMap(({url}) => (url ? [[url, pullOf(url) && told(pullOf(url)!), issueOf(url)]] : [])));
   assert.deepEqual(links, [
     ['https://example.com/plan', undefined, undefined],
-    ['https://example.atlassian.net/browse/TEAM-12', undefined, undefined],
+    ['https://example.atlassian.net/browse/TEAM-12', undefined, 'example.atlassian.net/TEAM-12'],
     ['https://issues.apache.org/jira/browse/HDDS-15638', undefined, 'HDDS-15638'],
     ['https://github.com/apache/ozone/pull/10572', 'apache/ozone#10572', undefined],
     ['https://github.com/apache/ozone-site/pull/608%20', 'apache/ozone-site#608', undefined],
@@ -257,6 +276,13 @@ test('what to get done reads from text as a list of items and remarks, with link
   assert.deepEqual(items[4], {depth: 2, done: false, parts: [{text: 'HDDS-15638', url: 'https://issues.apache.org/jira/browse/HDDS-15638'}]});
   assert.deepEqual([pullOf(undefined), pullOf(''), issueOf(undefined), issueOf('HDDS-15638')], [undefined, undefined, undefined, undefined]);
   assert.equal(issueOf(issueUrl('HDDS-15638')), 'HDDS-15638');
+  // An issue is named by its key in Apache's Jira, and after its site in Jira Cloud: the same however the site is written
+  const cloud = issueOf('https://Example.atlassian.net/browse/TEAM-12?focusedCommentId=1')!;
+  assert.deepEqual([cloud, siteOf(cloud), keyOf(cloud), issueUrl(cloud)], ['example.atlassian.net/TEAM-12', 'example.atlassian.net', 'TEAM-12', 'https://example.atlassian.net/browse/TEAM-12']);
+  assert.deepEqual([siteOf('HDDS-15638'), keyOf('HDDS-15638')], ['', 'HDDS-15638']);
+  for (const not of ['http://example.atlassian.net/browse/TEAM-12', 'https://example.atlassian.net/browse/team-12', 'https://example.atlassian.net.evil.example/browse/TEAM-12', 'https://jira.example.com/browse/TEAM-12', 'https://example.atlassian.net/browse/TEAM-12a']) {
+    assert.equal(issueOf(not), undefined, not);
+  }
 
   // The text of a link may have brackets of its own
   assert.deepEqual(readItems('- [TEAM-12: [sync] Close the gaps](https://example.com/browse/TEAM-12), [a] [b](https://example.com/b)')[0].parts, [
@@ -286,9 +312,9 @@ test('the pull requests and issues that lists link to are read on GitHub, each o
   assert.deepEqual(readLinks(refs, null), []);
   assert.deepEqual(linksOf([]), []);
   assert.deepEqual(linksOf(readItems('- Nothing to read: https://example.com/plan')), []);
-  // No more than GitHub is asked for at once
-  const many = readItems(Array.from({length: 60}, (_, index) => `- https://github.com/apache/ozone/pull/${index + 1}`).join('\n'));
-  assert.deepEqual(linksOf(many).map(({number}) => number), Array.from({length: 50}, (_, index) => index + 1));
+  // No more than GitHub is asked about for a plan
+  const many = readItems(Array.from({length: MAX_LINKS + 10}, (_, index) => `- https://github.com/apache/ozone/pull/${index + 1}`).join('\n'));
+  assert.deepEqual(linksOf(many).map(({number}) => number), Array.from({length: MAX_LINKS}, (_, index) => index + 1));
 });
 
 test('what lists link to has one name, whatever the order of the links', () => {
@@ -302,22 +328,30 @@ test('what lists link to has one name, whatever the order of the links', () => {
   assert.equal(signOf({refs: [], jira: []}), '');
   // ... which is the one of the lists themselves
   const items = readItems(TEXT);
-  assert.equal(signOf({refs: linksOf(items), jira: jiraOf(items)}), 'HDDS-15638 apache/ozone#10572 apache/ozone#7 apache/ozone-site#608');
+  const linked = {refs: linksOf(items), jira: jiraOf(items)};
+  assert.equal(signOf(linked), 'HDDS-15638 apache/ozone#10572 apache/ozone#7 apache/ozone-site#608 example.atlassian.net/TEAM-12');
+  // ... and tells what they linked to
+  assert.deepEqual(linkedOf(signOf(linked)), {
+    refs: [{repo: 'apache/ozone', number: 10572}, {repo: 'apache/ozone', number: 7}, {repo: 'apache/ozone-site', number: 608}],
+    jira: ['HDDS-15638', 'example.atlassian.net/TEAM-12']
+  });
+  assert.deepEqual(linkedOf(''), {refs: [], jira: []});
 });
 
 test("the issues that lists link to in Apache's Jira are asked for at once, with their subtasks: those not read yet, and those that changed", () => {
   const lists = [
     '- https://issues.apache.org/jira/browse/HDDS-15638, [the design](https://issues.apache.org/jira/browse/HDDS-15945)',
-    // Another Jira isn't read, nor what isn't an issue
-    '- https://issues.apache.org/jira/browse/HDDS-15638 https://example.atlassian.net/browse/TEAM-12\n- https://issues.apache.org/jira/projects/HDDS'
+    // Each once, in Apache's Jira or in a site of Jira Cloud; not what isn't an issue, nor what is in another Jira
+    '- https://issues.apache.org/jira/browse/HDDS-15638 https://example.atlassian.net/browse/TEAM-12\n- https://issues.apache.org/jira/projects/HDDS https://jira.example.com/browse/TEAM-12'
   ];
   assert.deepEqual(readItems(lists[0])[0].parts, [
     {text: 'HDDS-15638', url: 'https://issues.apache.org/jira/browse/HDDS-15638'},
     {text: ', '},
     {text: 'the design', url: 'https://issues.apache.org/jira/browse/HDDS-15945'}
   ]);
-  const keys = jiraOf(lists.flatMap(readItems));
-  assert.deepEqual(keys, ['HDDS-15638', 'HDDS-15945']);
+  const all = jiraOf(lists.flatMap(readItems));
+  assert.deepEqual(all, ['HDDS-15638', 'HDDS-15945', 'example.atlassian.net/TEAM-12']);
+  const keys = all.filter((key) => !siteOf(key));
   assert.deepEqual(jiraOf([]), []);
   // However many there are
   const many = Array.from({length: 60}, (_, index) => `HDDS-${index + 1}`);
@@ -326,7 +360,7 @@ test("the issues that lists link to in Apache's Jira are asked for at once, with
   // Nothing was read yet: all of them, and what is a subtask of one of them
   const noon = Date.parse('2026-12-19T12:00:00Z');
   assert.equal(
-    jiraSearch(keys, NO_GOALS, noon),
+    jiraSearch(keys, [], undefined, noon),
     '/rest/api/2/search?jql=key+in+%28HDDS-15638%2CHDDS-15945%29+OR+parent+in+%28HDDS-15638%2CHDDS-15945%29' +
       `&fields=summary%2Cstatus%2Cresolution%2Cparent%2Csubtasks&maxResults=${MAX_ISSUES}&validateQuery=false`
   );
@@ -334,7 +368,7 @@ test("the issues that lists link to in Apache's Jira are asked for at once, with
   // Read half an hour ago: what changed since, and during the hour before
   const known = (key: string, subtasks: string[] = []): JiraIssue => ({key, title: '', status: 'Open', category: 'new', subtasks});
   const search = (issues: JiraIssue[], checkedAt: string) =>
-    new URLSearchParams(jiraSearch(keys, {...NO_GOALS, issues, issuesCheckedAt: checkedAt}, noon).split('?')[1]).get('jql');
+    new URLSearchParams(jiraSearch(keys, issues, checkedAt, noon).split('?')[1]).get('jql');
   const jql = (read: string[], checkedAt: string) => search(read.map((key) => known(key)), checkedAt);
   const both = '(key in (HDDS-15638,HDDS-15945) OR parent in (HDDS-15638,HDDS-15945))';
   assert.equal(jql(keys, '2026-12-19T11:30:00Z'), `(${both} AND updated >= -90m)`);
@@ -383,6 +417,116 @@ test("the issues that lists link to in Apache's Jira are asked for at once, with
     ]
   );
   assert.deepEqual(readJira({}), []);
+});
+
+test('a site of Jira Cloud is asked for each issue it lacks, and for those that changed since it was read', () => {
+  const keys = ['example.atlassian.net/TEAM-12', 'example.atlassian.net/OPS_2-7'];
+  const noon = Date.parse('2026-12-19T12:00:00Z');
+  // Without the site: that is where it is asked
+  assert.equal(cloudIssue(keys[0]), '/rest/api/3/issue/TEAM-12?fields=summary,status,resolution');
+  const search = new URL(cloudSearch(keys, '2026-12-19T11:30:00Z', noon), 'https://example.atlassian.net');
+  assert.equal(search.pathname, '/rest/api/3/search/jql');
+  assert.deepEqual(Object.fromEntries(search.searchParams), {jql: 'key in (TEAM-12,OPS_2-7) AND updated >= -90m', fields: 'summary,status,resolution', maxResults: '100'});
+  // ... and the page after one
+  assert.equal(new URL(cloudSearch(keys, '2026-12-19T11:30:00Z', noon, 'next=1&2'), 'https://example.atlassian.net').searchParams.get('nextPageToken'), 'next=1&2');
+
+  // An issue of a site is named after it, comes with its number there, and without subtasks
+  const found = {id: '10042', key: 'TEAM-12', fields: {summary: 'Ship it', status: {name: 'In Review', statusCategory: {key: 'indeterminate'}}, resolution: null, subtasks: [{key: 'TEAM-13'}]}};
+  assert.deepEqual(readJira({issues: [found]}, 'example.atlassian.net'), [
+    {key: 'example.atlassian.net/TEAM-12', title: 'Ship it', status: 'In Review', category: 'indeterminate', id: '10042', subtasks: []}
+  ]);
+  assert.deepEqual(issuesFor(keys, readJira({issues: [found]}, 'example.atlassian.net')), keys);
+});
+
+test('the pull requests of an issue are those Jira links it to, each once, with the state Jira says if it does', () => {
+  assert.equal(remoteLinks('example.atlassian.net/TEAM-12'), '/rest/api/2/issue/TEAM-12/remotelink');
+  assert.equal(remoteLinks('HDDS-9904'), '/rest/api/2/issue/HDDS-9904/remotelink');
+  const link = (url: unknown, title = 'A link') => ({id: 1, object: {url, title}});
+  // What Apache's Jira has for an issue with a pull request on GitHub, next to other links
+  const remote = [
+    {id: 2, globalId: 'github=https://github.com/apache/ozone/pull/10743', application: {}, object: {url: 'https://github.com/apache/ozone/pull/10743', title: 'GitHub Pull Request #10743'}},
+    link('https://example.com/design.pdf'),
+    link('https://github.com/apache/ozone/pull/10743/files'),
+    link('https://ghe.example.com/team/tools/pull/7'),
+    link('https://bitbucket.org/team/tools/pull-requests/8'),
+    link('https://gitlab.com/team/sub/tools/-/merge_requests/9'),
+    link('https://github.com/apache/ozone/issues/5'),
+    link('https://github.com/apache/ozone/pulls'),
+    link(42),
+    null,
+    {}
+  ];
+  assert.deepEqual(readRemoteLinks(remote).map(({url}) => url), [
+    'https://github.com/apache/ozone/pull/10743',
+    'https://github.com/apache/ozone/pull/10743/files',
+    'https://ghe.example.com/team/tools/pull/7',
+    'https://bitbucket.org/team/tools/pull-requests/8',
+    'https://gitlab.com/team/sub/tools/-/merge_requests/9'
+  ]);
+  assert.deepEqual([readRemoteLinks(undefined), readRemoteLinks({errorMessages: ['No']}), readRemoteLinks([])], [[], [], []]);
+  assert.deepEqual(['https://github.com/apache/ozone/pull/10743', 'https://gitlab.com/a/b/-/merge_requests/9#note_1', 'https://github.com/apache/ozone/pull/7a'].map(pullNumber), ['10743', '9', undefined]);
+
+  // What Jira Cloud tells of its development panel: which kinds of code hosts have pull requests, then those of each
+  assert.equal(devSummary('10042'), '/rest/dev-status/latest/issue/summary?issueId=10042');
+  assert.equal(devPulls('10042', 'GitHub Enterprise'), '/rest/dev-status/latest/issue/detail?issueId=10042&applicationType=GitHub+Enterprise&dataType=pullrequest');
+  const summary = {summary: {pullrequest: {overall: {count: 2}, byInstanceType: {GitHub: {count: 1, name: 'GitHub'}, githube: {count: 1, name: 'GitHub Enterprise'}}}, repository: {byInstanceType: {}}}};
+  assert.deepEqual(devKinds(summary), ['GitHub', 'githube']);
+  assert.deepEqual([devKinds({summary: {pullrequest: {overall: {count: 0}, byInstanceType: {}}}}), devKinds({summary: {}}), devKinds(undefined), devKinds('no')], [[], [], [], []]);
+  const detail = {
+    detail: [
+      {
+        pullRequests: [
+          {id: '#7', name: 'Fix it', url: 'https://ghe.example.com/team/tools/pull/7', status: 'MERGED'},
+          {id: '#8', name: 'Try it', url: 'https://ghe.example.com/team/tools/pull/8', status: 'open'},
+          {id: '#9', name: 'Drop it', url: 'https://ghe.example.com/team/tools/pull/9', status: 'DECLINED'},
+          {id: '#10', name: 'Odd', url: 'https://ghe.example.com/team/tools/pull/10', status: 'DRAFT'},
+          {id: '#11', name: 'No address', status: 'OPEN'},
+          null
+        ]
+      },
+      {branches: []},
+      null
+    ]
+  };
+  assert.deepEqual(readDevPulls(detail), [
+    {url: 'https://ghe.example.com/team/tools/pull/7', state: 'merged'},
+    {url: 'https://ghe.example.com/team/tools/pull/8', state: 'open'},
+    {url: 'https://ghe.example.com/team/tools/pull/9', state: 'closed'},
+    {url: 'https://ghe.example.com/team/tools/pull/10'}
+  ]);
+  assert.deepEqual([readDevPulls({}), readDevPulls(null), readDevPulls({detail: 'no'})], [[], [], []]);
+
+  // Each once, with its state if one of them says; no more than are kept, and none with an address that is too long
+  const told = [...readRemoteLinks(remote), ...readDevPulls(detail), {url: `https://github.com/apache/ozone/pull/1?${'a'.repeat(300)}`}];
+  assert.deepEqual(pullsOf(told), [
+    {url: 'https://github.com/apache/ozone/pull/10743'},
+    {url: 'https://github.com/apache/ozone/pull/10743/files'},
+    {url: 'https://ghe.example.com/team/tools/pull/7', state: 'merged'},
+    {url: 'https://bitbucket.org/team/tools/pull-requests/8'},
+    {url: 'https://gitlab.com/team/sub/tools/-/merge_requests/9'}
+  ]);
+  assert.deepEqual(pullsOf([]), []);
+
+  // They are read once for an issue that is done, and again after an hour for one that isn't
+  const issue = (more: Partial<JiraIssue>): JiraIssue => ({key: 'HDDS-1', title: '', status: 'Open', category: 'new', ...more});
+  const noon = Date.parse('2026-12-19T12:00:00Z');
+  const hour = 60 * 60 * 1000;
+  assert.deepEqual(
+    [issue({}), issue({pulls: [], pullsAt: noon - hour}), issue({pulls: [], pullsAt: noon - hour - 1}), issue({category: 'done'}), issue({category: 'done', pulls: [], pullsAt: 0})].map((each) => pullsDue(each, noon)),
+    [true, false, true, true, false]
+  );
+
+  // GitHub is asked about those it has, of the issues that the lists link to, next to what the lists link to themselves
+  const issues = [
+    issue({key: 'HDDS-1', pulls: pullsOf(told)}),
+    issue({key: 'HDDS-2', pulls: [{url: 'https://github.com/apache/ratis/pull/3'}, {url: 'https://github.com/Apache/Ozone/pull/10743'}]}),
+    issue({key: 'HDDS-3', pulls: [{url: 'https://github.com/apache/ozone/pull/99'}]}),
+    issue({key: 'HDDS-4'})
+  ];
+  const told2 = ({repo, number}: {repo: string; number: number}) => `${repo}#${number}`;
+  assert.deepEqual(pullRefs(['HDDS-1', 'HDDS-2', 'HDDS-4', 'HDDS-5'], issues).map(told2), ['Apache/Ozone#10743', 'apache/ratis#3']);
+  assert.deepEqual(refsFor({refs: [{repo: 'apache/ozone', number: 7}, {repo: 'apache/ratis', number: 3}], jira: ['HDDS-2']}, issues).map(told2), ['apache/ozone#7', 'apache/ratis#3', 'Apache/Ozone#10743']);
+  assert.deepEqual(refsFor({refs: [], jira: []}, issues), []);
 });
 
 test('the subtasks of an issue come with it, in the order Jira has them in, and go with it', () => {

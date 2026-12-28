@@ -2,18 +2,19 @@
 // merges what they change, whatever the order their changes come in. Its lines are the rows of the editor
 // (lib/items.ts):
 // - a row is the text up to a line break, and the break says what the row is (its attributes): `item` ("todo" or
-//   "done", none for a remark), `depth` (how far in an item is, none at the edge) and `subs` (see Item);
-// - a link is text with the attribute `link`, its address.
+//   "done" for an item, "bullet", "h1" to "h3" for a heading, none for a remark), `depth` (how far in an item or a
+//   bullet is, none at the edge) and `subs` (see Item);
+// - a link is text with the attribute `link`, its address; text that is bold or code has `bold` or `code`.
 // An attribute that an editor took away is there still, empty, and reads as none (see GONE).
 // So two editors that change different things of a row both get what they wanted: one ticks it while another moves
 // it in, or writes in it. These functions read the rows of such a text, and write into it what an editor changed.
 import * as Y from 'yjs';
-import {readItems, type Item, type Part} from './goals.ts';
+import {isListed, type Item, type Kind, type Part} from './goals.ts';
 import {lengthOf, tidy, type Point, type Selected} from './items.ts';
 
 type Attributes = Record<string, unknown>;
 
-/** A character of the text, with what it is: of a link (`link`), or the break of a row (`item`, `depth`, `subs`). */
+/** A character of the text, with what it is: of a link (`link`), bold or code, or the break of a row (`item`, `depth`, `subs`). */
 interface Flat {
   text: string;
   /** For each character, its attributes as one string to compare */
@@ -27,17 +28,33 @@ const GONE = '';
 // The deepest a row is taken to be, whatever the text says
 const MAX_DEPTH = 20;
 
-const rowAttributes = ({depth, done, subs}: Item): Attributes =>
-  done === undefined ? {} : {item: done ? 'done' : 'todo', ...(depth ? {depth} : {}), ...(subs ? {subs} : {})};
-const partAttributes = ({url}: Part): Attributes => (url ? {link: url} : {});
+// What a row without a checkbox says it is
+const KINDS = new Set(['bullet', 'h1', 'h2', 'h3']);
+
+const rowAttributes = (row: Item): Attributes => {
+  const {depth, done, kind, subs} = row;
+  if (done === undefined && !kind) return {};
+  return {item: done === undefined ? kind : done ? 'done' : 'todo', ...(depth && isListed(row) ? {depth} : {}), ...(subs && done !== undefined ? {subs} : {})};
+};
+const partAttributes = ({url, bold, code}: Part): Attributes => ({...(url ? {link: url} : {}), ...(bold ? {bold: true} : {}), ...(code ? {code: true} : {})});
 
 /** Of the attributes of a character, those that say what it is. */
 function known(char: string, attributes: Attributes | undefined): Attributes {
   const all = attributes || {};
-  if (char !== BREAK) return typeof all.link === 'string' && all.link ? {link: all.link} : {};
-  if (all.item !== 'todo' && all.item !== 'done') return {};
-  const depth = Number.isInteger(all.depth) ? Math.min(Math.max(all.depth as number, 0), MAX_DEPTH) : 0;
-  return {item: all.item, ...(depth ? {depth} : {}), ...(typeof all.subs === 'string' && all.subs ? {subs: all.subs} : {})};
+  if (char !== BREAK) {
+    return {...(typeof all.link === 'string' && all.link ? {link: all.link} : {}), ...(all.bold === true ? {bold: true} : {}), ...(all.code === true ? {code: true} : {})};
+  }
+  const checked = all.item === 'todo' || all.item === 'done';
+  if (!checked && !KINDS.has(all.item as string)) return {};
+  const depth = Number.isInteger(all.depth) && (checked || all.item === 'bullet') ? Math.min(Math.max(all.depth as number, 0), MAX_DEPTH) : 0;
+  return {item: all.item, ...(depth ? {depth} : {}), ...(checked && typeof all.subs === 'string' && all.subs ? {subs: all.subs} : {})};
+}
+
+/** The row that a break says, with its parts. */
+function rowOf(attributes: Attributes | undefined, parts: Part[]): Item {
+  const {item, depth, subs} = known(BREAK, attributes) as {item?: string; depth?: number; subs?: string};
+  if (item === 'todo' || item === 'done') return {depth: depth || 0, done: item === 'done', parts, ...(subs ? {subs} : {})};
+  return {depth: depth || 0, ...(item ? {kind: item as Kind} : {}), parts};
 }
 
 const mark = (attributes: Attributes): string => JSON.stringify(attributes, Object.keys(attributes).sort());
@@ -73,12 +90,11 @@ export function readText(text: Y.Text): Item[] {
     if (typeof insert !== 'string') continue;
     insert.split(BREAK).forEach((piece, index) => {
       if (index) {
-        const {item, depth, subs} = known(BREAK, attributes) as {item?: string; depth?: number; subs?: string};
-        rows.push(item ? {depth: depth || 0, done: item === 'done', parts, ...(subs ? {subs} : {})} : {depth: 0, parts});
+        rows.push(rowOf(attributes, parts));
         parts = [];
       }
-      const {link} = known('', attributes) as {link?: string};
-      if (piece) parts.push(link ? {text: piece, url: link} : {text: piece});
+      const {link, bold, code} = known('', attributes) as {link?: string; bold?: boolean; code?: boolean};
+      if (piece) parts.push({text: piece, ...(link ? {url: link} : {}), ...(bold ? {bold} : {}), ...(code ? {code} : {})});
     });
   }
   if (parts.length) rows.push({depth: 0, parts});
@@ -88,7 +104,8 @@ export function readText(text: Y.Text): Item[] {
 const isHigh = (code: number) => code >= 0xd800 && code <= 0xdbff;
 const isLow = (code: number) => code >= 0xdc00 && code <= 0xdfff;
 
-const rowKey = ({depth, done, parts, subs}: Item): string => JSON.stringify([depth, done, subs || '', parts.map(({text, url}) => [text, url || ''])]);
+const rowKey = ({depth, done, kind, parts, subs}: Item): string =>
+  JSON.stringify([depth, done, kind || '', subs || '', parts.map(({text, url, bold, code}) => [text, url || '', !!bold, !!code])]);
 // Rows are matched one to one up to this many pairs of them; over it, all that is between the first and the last
 // that differ is one stretch
 const MOST_PAIRS = 250000;
@@ -248,24 +265,4 @@ export function held(text: Y.Text, rows: Item[], {from, to}: Held): Selected | u
   if (!start || !end) return undefined;
   const ordered = start.row < end.row || (start.row === end.row && start.offset <= end.offset);
   return ordered ? {from: start, to: end} : {from: end, to: start};
-}
-
-// The editor that the lists of before start from: every browser makes the same document of them, so that two of
-// them that do it at once don't write the lists twice
-const FIRST_EDITOR = 1;
-
-/**
- * The lists of a plan from before they were a document (the text of each phase, see readItems), as the changes that
- * start the document with them. The same from every browser, whenever it makes them.
- */
-export function startWith(lists: Array<{id: string; text: string}>): Uint8Array {
-  const doc = new Y.Doc();
-  doc.clientID = FIRST_EDITOR;
-  doc.transact(() => {
-    for (const {id, text} of lists) {
-      const rows = readItems(text);
-      if (rows.length) writeText(doc.getText(id), tidy(rows));
-    }
-  });
-  return Y.encodeStateAsUpdate(doc);
 }

@@ -1,6 +1,6 @@
 // The user's goals: a plan for a stretch of time, in phases, and how far they are, going by GitHub. Pure functions:
-// what a plan means (its phases, what counts in each), what to ask GitHub and Apache's Jira, and how to read what
-// there is to get done as text.
+// what a plan means (its phases, what counts in each), what to ask GitHub and Jira, and how to read what there is to
+// get done as text.
 import {prKey, type PRRef} from './status.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -13,8 +13,6 @@ export interface Phase {
   title: string;
   /** Its last day, YYYY-MM-DD: the next phase starts the day after */
   end: string;
-  /** Its list as text (see readItems), in a plan from before the lists were a document: what the document starts with */
-  text?: string;
 }
 
 /** Kept by the backend as JSON. */
@@ -48,9 +46,19 @@ export interface LinkState extends PRRef {
   issue?: boolean;
 }
 
-/** An issue in Apache's Jira that the plan links to, as it is there. */
+/** A pull request that Jira links an issue to. */
+export interface IssuePull {
+  url: string;
+  /** What Jira says of it, if it says: GitHub tells of those it has (LinkState) */
+  state?: 'open' | 'merged' | 'closed';
+}
+
+/** An issue in Jira that the plan links to, as it is there. */
 export interface JiraIssue {
+  /** What names it (see issueOf): its key in Apache's Jira, or after its site in Jira Cloud */
   key: string;
+  /** Its number in its site of Jira Cloud, where what is linked to it in code is asked for by that */
+  id?: string;
   title: string;
   /** Its status there, like "Patch Available" */
   status: string;
@@ -62,39 +70,51 @@ export interface JiraIssue {
   parent?: string;
   /** Its subtasks, in the order Jira has them in: there once they were read with it, though it may have none */
   subtasks?: string[];
+  /** The pull requests that Jira links it to, once they were read, and when that was (ms) */
+  pulls?: IssuePull[];
+  pullsAt?: number;
 }
 
-/** What GitHub says of a plan, kept by the backend as JSON. */
-export interface Progress {
+/** The issues that a plan links to, as the backend keeps them for it. */
+export interface Issues {
+  /** The issues in Jira that the lists link to, and the subtasks of those in Apache's, as the browsers allowed to read them there pulled them */
+  issues: JiraIssue[];
+  /** Counts the pulls of the issues: one is saved from the version it started from */
+  issuesVersion: number;
+  /** Until when the issues have what changed in each Jira: by its site, "" for Apache's */
+  issuesRead: Record<string, string>;
+}
+
+/** What GitHub says of what the lists of a plan link to, kept by the backend as JSON. */
+export interface LinksRead {
+  /** The states of the links, and of the pull requests of the issues in Jira that the lists link to: those that GitHub could tell of */
+  links: LinkState[];
+  /** What the lists linked to when it was read (signOf) */
+  linked?: string;
+}
+
+/** What GitHub says of the user's goals, kept by the backend as JSON. */
+export interface Progress extends LinksRead {
   /** What it was read for (scopeOf): the progress of a plan with other days or repositories isn't its own */
   scope: string;
   merged: Counted[];
   reviewed: Counted[];
-  links: LinkState[];
-  /** What the lists linked to when it was read (signOf): `links` has the states of those that GitHub could tell of */
-  linked?: string;
 }
 
-export interface Goals {
+export interface Goals extends Issues {
   plan?: Plan;
   /** Counts the changes of the plan; 0 without one */
   version: number;
   progress?: Progress;
   /** When the progress was read on GitHub */
   checkedAt?: string;
-  /** The issues in Apache's Jira that the lists link to, and their subtasks, as the browsers allowed to read it there pulled them */
-  issues: JiraIssue[];
-  /** Counts the pulls of the issues: one is saved from the version it started from */
-  issuesVersion: number;
-  /** Until when the issues have what changed in Jira */
-  issuesCheckedAt?: string;
   /** Who the user shares the plan with: their logins on GitHub, in lower case. They read it, and write its lists */
   sharedWith: string[];
   /** Whose plans are shared with the user: their logins */
   others: string[];
 }
 
-/** What the lists of a plan link to: pull requests and issues on GitHub, and issues in Apache's Jira by their keys. */
+/** What the lists of a plan link to: pull requests and issues on GitHub, and issues in Jira by what names them (issueOf). */
 export interface Linked {
   refs: PRRef[];
   jira: string[];
@@ -103,8 +123,19 @@ export interface Linked {
 /** What lists link to, as one text: the same for the same links. */
 export const signOf = ({refs, jira}: Linked): string => [...refs.map(prKey), ...jira].sort().join(' ');
 
+/** What lists linked to, from the text that says so: an issue in Jira has no "#" in what names it. */
+export function linkedOf(sign: string): Linked {
+  const linked: Linked = {refs: [], jira: []};
+  for (const key of sign ? sign.split(' ') : []) {
+    const [repo, number] = key.split('#');
+    if (number) linked.refs.push({repo, number: Number(number)});
+    else linked.jira.push(key);
+  }
+  return linked;
+}
+
 /** Without a plan. */
-export const NO_GOALS: Goals = {version: 0, issues: [], issuesVersion: 0, sharedWith: [], others: []};
+export const NO_GOALS: Goals = {version: 0, issues: [], issuesVersion: 0, issuesRead: {}, sharedWith: [], others: []};
 
 // ---------- Days ----------
 
@@ -244,7 +275,8 @@ export function paceAt(spans: Span[], goal: number, time: number): number {
 /** The most pull requests that count as merged, and as reviewed: the progress has to fit on the backend. */
 export const MAX_COUNTED = 200;
 const MAX_TITLE = 80;
-const MAX_LINKS = 50;
+/** The most pull requests and issues on GitHub that are asked about for a plan. */
+export const MAX_LINKS = 150;
 /** The most issues of Jira that the backend keeps for a plan (maxGoalIssues in server/internal/api/goals.go). */
 export const MAX_ISSUES = 200;
 
@@ -356,6 +388,9 @@ export function linksOf(items: Item[]): PRRef[] {
   return [...refs.values()].slice(0, MAX_LINKS);
 }
 
+/** The most of them that GitHub is asked about at once. */
+export const LINKS_PAGE = 50;
+
 export function buildLinksQuery(refs: PRRef[]): string {
   const fields = refs.map(({repo, number}, index) => {
     const [owner, name] = repo.split('/');
@@ -385,17 +420,33 @@ export function readLinks(refs: PRRef[], data: LinksData | null | undefined): Li
   });
 }
 
-// ---------- Asking Apache's Jira ----------
+// ---------- Asking Jira ----------
 
-const JIRA_LINK = /^https?:\/\/issues\.apache\.org\/jira\/browse\/([A-Z][A-Z0-9_]*-\d+)(?![\w-])/;
+const APACHE_LINK = /^https?:\/\/issues\.apache\.org\/jira\/browse\/([A-Z][A-Z0-9_]*-\d+)(?![\w-])/;
+const CLOUD_LINK = /^https:\/\/([A-Za-z0-9][A-Za-z0-9-]*\.atlassian\.net)\/browse\/([A-Z][A-Z0-9_]*-\d+)(?![\w-])/;
 
-/** The key of the issue in Apache's Jira that an address is of. */
-export const issueOf = (url: string | undefined): string | undefined => (JIRA_LINK.exec(url || '') || [])[1];
+/**
+ * The issue in Jira that an address is of, as it is named wherever issues are kept: by its key in Apache's Jira
+ * ("HDDS-1"), and in a site of Jira Cloud by its key after the site ("example.atlassian.net/TEAM-1").
+ */
+export function issueOf(url: string | undefined): string | undefined {
+  const apache = APACHE_LINK.exec(url || '');
+  if (apache) return apache[1];
+  const cloud = CLOUD_LINK.exec(url || '');
+  return cloud ? `${cloud[1].toLowerCase()}/${cloud[2]}` : undefined;
+}
 
-/** The address of an issue in Apache's Jira. */
-export const issueUrl = (key: string): string => `https://issues.apache.org/jira/browse/${key}`;
+/** The site of Jira Cloud that an issue is in; none ("") for one in Apache's Jira. */
+export const siteOf = (issue: string): string => issue.slice(0, Math.max(0, issue.indexOf('/')));
 
-/** The keys of the issues in Apache's Jira that lists link to, each once. */
+/** The key of an issue in its Jira. */
+export const keyOf = (issue: string): string => issue.slice(issue.indexOf('/') + 1);
+
+/** The address of an issue. */
+export const issueUrl = (issue: string): string =>
+  siteOf(issue) ? `https://${siteOf(issue)}/browse/${keyOf(issue)}` : `https://issues.apache.org/jira/browse/${issue}`;
+
+/** The issues in Jira that lists link to, each once. */
 export const jiraOf = (items: Item[]): string[] => [
   ...new Set(items.flatMap(({parts}) => parts.flatMap(({url}) => issueOf(url) || [])))
 ];
@@ -420,25 +471,31 @@ export function issuesFor(keys: string[], issues: JiraIssue[]): string[] {
 const JIRA_LAG_MS = 60 * 60 * 1000;
 
 /**
- * Where Jira tells what a pull of the issues needs, at once: all of the issues that the goals lack, with their
+ * Since how many minutes before now Jira is asked what changed, having been read until `since`. In minutes, which
+ * Jira takes the same whatever its time zone.
+ */
+const minutesSince = (since: string, time: number) => Math.max(1, Math.ceil((time - Date.parse(since) + JIRA_LAG_MS) / (60 * 1000)));
+
+/**
+ * Where Apache's Jira tells what a pull of its issues needs, at once: all of the issues that are lacking, with their
  * subtasks, and of the others and their subtasks those that changed since the last pull, or came since. Unchecked,
  * Jira leaves out a key it doesn't know, instead of telling of none.
  * @param keys of the issues the lists link to: not none
+ * @param issues those kept, of this Jira
+ * @param since until when it was read for them; never, without
  */
-export function jiraSearch(keys: string[], {issues, issuesCheckedAt}: Goals, time: number): string {
+export function jiraSearch(keys: string[], issues: JiraIssue[], since: string | undefined, time: number): string {
   const known = new Map(issues.map((issue) => [issue.key, issue]));
-  // The goals lack an issue until they have it with its subtasks: one that was read before those were, or without
+  // An issue is lacking until it is there with its subtasks: one that was read before those were, or without
   // them, is read again, as what didn't change since isn't otherwise
   const isWhole = (key: string) => {
     const issue = known.get(key);
-    return !!issue && !!issue.subtasks && issue.subtasks.every((each) => known.has(each));
+    return !!since && !!issue && !!issue.subtasks && issue.subtasks.every((each) => known.has(each));
   };
   const fresh = keys.filter((key) => !isWhole(key));
   const read = keys.filter(isWhole);
-  // In minutes before now, which Jira takes the same whatever its time zone. Issues that were read have a time
-  const minutes = () => Math.max(1, Math.ceil((time - Date.parse(issuesCheckedAt!) + JIRA_LAG_MS) / (60 * 1000)));
   const withSubtasks = (all: string[]) => `key in (${all.join(',')}) OR parent in (${all.join(',')})`;
-  const asked = [fresh.length ? withSubtasks(fresh) : '', read.length ? `((${withSubtasks(read)}) AND updated >= -${minutes()}m)` : ''];
+  const asked = [fresh.length ? withSubtasks(fresh) : '', read.length ? `((${withSubtasks(read)}) AND updated >= -${minutesSince(since!, time)}m)` : ''];
   return `/rest/api/2/search?${new URLSearchParams({
     jql: asked.filter(Boolean).join(' OR '),
     fields: 'summary,status,resolution,parent,subtasks',
@@ -447,49 +504,181 @@ export function jiraSearch(keys: string[], {issues, issuesCheckedAt}: Goals, tim
   })}`;
 }
 
-export interface JiraData {
-  issues?: Array<{
-    key: string;
-    fields: {
-      summary?: string;
-      status: {name: string; statusCategory: {key: string}};
-      resolution?: {name: string} | null;
-      parent?: {key: string} | null;
-      subtasks?: Array<{key: string}> | null;
-    };
-  }>;
+const CLOUD_FIELDS = 'summary,status,resolution';
+
+/** Where a site of Jira Cloud tells of one issue. It refuses a search for a key it doesn't know: such is asked by itself. */
+export const cloudIssue = (issue: string): string => `/rest/api/3/issue/${keyOf(issue)}?fields=${CLOUD_FIELDS}`;
+
+/**
+ * Where a site of Jira Cloud tells which of its issues changed since it was read until `since`: a page of them, the
+ * first or the one after `page`.
+ * @param keys of issues it knows: not none
+ */
+export const cloudSearch = (keys: string[], since: string, time: number, page?: string): string =>
+  `/rest/api/3/search/jql?${new URLSearchParams({
+    jql: `key in (${keys.map(keyOf).join(',')}) AND updated >= -${minutesSince(since, time)}m`,
+    fields: CLOUD_FIELDS,
+    maxResults: '100',
+    ...(page ? {nextPageToken: page} : {})
+  })}`;
+
+/** An issue as a Jira tells of it. */
+export interface JiraFound {
+  id?: string;
+  key: string;
+  fields: {
+    summary?: string;
+    status: {name: string; statusCategory: {key: string}};
+    resolution?: {name: string} | null;
+    parent?: {key: string} | null;
+    subtasks?: Array<{key: string}> | null;
+  };
 }
 
-export const readJira = (data: JiraData): JiraIssue[] =>
-  (data.issues || []).map(({key, fields: {summary, status, resolution, parent, subtasks}}) => ({
-    key,
+export interface JiraData {
+  issues?: JiraFound[];
+  /** Of Jira Cloud: what names the page after this one, when there is one */
+  nextPageToken?: string | null;
+}
+
+/**
+ * The issues that Jira told of. Those of a site of Jira Cloud (`site`) are named after it, and come with their number
+ * there, and without subtasks: only Apache's are read with theirs.
+ */
+export const readJira = (data: JiraData, site = ''): JiraIssue[] =>
+  (data.issues || []).map(({id, key, fields: {summary, status, resolution, parent, subtasks}}) => ({
+    key: site ? `${site}/${key}` : key,
     title: clip(summary),
     status: status.name,
     category: status.statusCategory.key,
     ...(resolution ? {resolution: resolution.name} : {}),
-    ...(parent ? {parent: parent.key} : {}),
-    // Also when it has none: they were read. No more than are kept, with their issue
-    subtasks: (subtasks || []).slice(0, MAX_ISSUES).map((each) => each.key)
+    ...(site
+      ? {...(id ? {id: String(id)} : {}), subtasks: []}
+      : {
+          ...(parent ? {parent: parent.key} : {}),
+          // Also when it has none: they were read. No more than are kept, with their issue
+          subtasks: (subtasks || []).slice(0, MAX_ISSUES).map((each) => each.key)
+        })
   }));
 
-// ---------- What to get done ----------
+// ---------- The pull requests of an issue ----------
 
-/** A piece of a line: text, or a link when it has an address (see pullOf and issueOf for what it may be to). */
-export interface Part {
-  text: string;
-  url?: string;
+/** The most pull requests that are kept for an issue, and the longest address of one. */
+const MAX_PULLS = 5;
+const MAX_PULL_URL = 300;
+// The pull requests of an issue that isn't done are read again once they were read this long ago: Jira doesn't
+// always say that an issue changed when one is linked to it
+const PULLS_MS = 60 * 60 * 1000;
+// A pull request on GitHub or GitHub Enterprise, on Bitbucket, or a merge request on GitLab
+const PULL_URL = /^https?:\/\/[^/\s?#]+\/[^\s?#]+?\/(?:pull|pull-requests|merge_requests)\/(\d+)(?![\w-])/;
+
+/** The number of the pull request that an address is of, wherever the code is kept. */
+export const pullNumber = (url: string): string | undefined => (PULL_URL.exec(url) || [])[1];
+
+/** Where a Jira tells what an issue links to elsewhere: Apache's has the pull requests on GitHub there. */
+export const remoteLinks = (issue: string): string => `/rest/api/2/issue/${keyOf(issue)}/remotelink`;
+
+/** The pull requests among what an issue links to elsewhere. */
+export const readRemoteLinks = (data: unknown): IssuePull[] =>
+  (Array.isArray(data) ? data : []).flatMap((link: {object?: {url?: unknown}} | null) => {
+    const url = link && link.object && link.object.url;
+    return typeof url === 'string' && pullNumber(url) ? [{url}] : [];
+  });
+
+/**
+ * Where a site of Jira Cloud tells which kinds of code hosts have pull requests for an issue (by its number there),
+ * and where it tells those of one kind. It is what the page of the issue asks to show them: Jira doesn't document it.
+ */
+export const devSummary = (id: string): string => `/rest/dev-status/latest/issue/summary?issueId=${encodeURIComponent(id)}`;
+export const devPulls = (id: string, kind: string): string =>
+  `/rest/dev-status/latest/issue/detail?${new URLSearchParams({issueId: id, applicationType: kind, dataType: 'pullrequest'})}`;
+
+/** The kinds of code hosts that have pull requests for an issue, going by what devSummary told. */
+export function devKinds(data: unknown): string[] {
+  const {summary} = (data || {}) as {summary?: {pullrequest?: {byInstanceType?: Record<string, unknown> | null} | null} | null};
+  return Object.keys((summary && summary.pullrequest && summary.pullrequest.byInstanceType) || {});
+}
+
+const DEV_STATES: Record<string, IssuePull['state']> = {OPEN: 'open', MERGED: 'merged', DECLINED: 'closed'};
+
+/** The pull requests that devPulls told of, each with its state when Jira says one that is known. */
+export function readDevPulls(data: unknown): IssuePull[] {
+  const {detail} = (data || {}) as {detail?: Array<{pullRequests?: Array<{url?: unknown; status?: unknown} | null> | null} | null> | null};
+  return (Array.isArray(detail) ? detail : []).flatMap((each) =>
+    ((each && Array.isArray(each.pullRequests) && each.pullRequests) || []).flatMap((pull) => {
+      if (!pull || typeof pull.url !== 'string' || !pullNumber(pull.url)) return [];
+      const state = DEV_STATES[String(pull.status).toUpperCase()];
+      return [{url: pull.url, ...(state ? {state} : {})}];
+    })
+  );
+}
+
+/** The pull requests of an issue to keep: each once, with its state if any told it, and no more than fit. */
+export function pullsOf(told: IssuePull[]): IssuePull[] {
+  const pulls = new Map<string, IssuePull>();
+  for (const pull of told) {
+    const known = pulls.get(pull.url);
+    if (pull.url.length <= MAX_PULL_URL && (!known || !known.state)) pulls.set(pull.url, pull);
+  }
+  return [...pulls.values()].slice(0, MAX_PULLS);
 }
 
 /**
- * A line of what to get done in a phase: an item of the list, or a remark. The user writes the lines as they show
- * (lib/items.ts), in a document (lib/lists.ts). As text, which is how they are copied and put in, a line that starts
- * with "-", "*" or a number is an item, done when it goes on with "[x]", and under the item before when it is indented
- * further. Any other line is a remark.
+ * Whether the pull requests of an issue are to read: they never were, or they were a while ago and the issue isn't
+ * done, so that more may come.
+ */
+export const pullsDue = (issue: JiraIssue, time: number): boolean =>
+  !issue.pulls || (issue.category !== 'done' && time - (issue.pullsAt || 0) > PULLS_MS);
+
+/** The pull requests on GitHub of the issues that lists link to (`keys`), each once: GitHub tells their states. */
+export function pullRefs(keys: string[], issues: JiraIssue[]): PRRef[] {
+  const linked = new Set(keys);
+  const refs = new Map<string, PRRef>();
+  for (const issue of issues) {
+    for (const {url} of (linked.has(issue.key) && issue.pulls) || []) {
+      const ref = pullOf(url);
+      if (ref) refs.set(prKey(ref), ref);
+    }
+  }
+  return [...refs.values()];
+}
+
+/** What to ask GitHub about for lists: what they link to there, and the pull requests of the issues they link to. */
+export function refsFor(linked: Linked, issues: JiraIssue[]): PRRef[] {
+  const refs = new Map([...linked.refs, ...pullRefs(linked.jira, issues)].map((ref) => [prKey(ref), ref]));
+  return [...refs.values()].slice(0, MAX_LINKS);
+}
+
+// ---------- What to get done ----------
+
+/**
+ * A piece of a line: text, which may be bold or code, or a link when it has an address (see pullOf and issueOf for
+ * what it may be to).
+ */
+export interface Part {
+  text: string;
+  url?: string;
+  bold?: boolean;
+  code?: boolean;
+}
+
+/** What a line without a checkbox is, when not a remark: a bullet of the list, or a heading, from the largest. */
+export type Kind = 'bullet' | 'h1' | 'h2' | 'h3';
+
+/**
+ * A line of what to get done: an item of the list, with a checkbox; a bullet of it, without; a heading; or a remark.
+ * The user writes the lines as they show (lib/items.ts), in a document (lib/lists.ts). As text, which is how they
+ * are copied and put in, they are as in Markdown: a line that starts with "-", "*" or a number is a bullet, and an
+ * item when it goes on with "[ ]", done with "[x]"; one that is indented further is under the one before. A line that
+ * starts with "#" is a heading. Any other line is a remark. In a line, "**" is around what is bold, "`" around code,
+ * and a link is "[its text](its address)", or its address alone.
  */
 export interface Item {
   depth: number;
-  /** Undefined for a remark */
+  /** Of an item: whether it is ticked */
   done?: boolean;
+  /** Of a line without a checkbox; none for a remark */
+  kind?: Kind;
   parts: Part[];
   /**
    * The subtasks that were put under the item already, of the issue in Jira that it links to: their keys, between
@@ -498,14 +687,25 @@ export interface Item {
   subs?: string;
 }
 
-const BULLET = /^(\s*)([-*+]|\d+[.)])\s+(?:\[([ xX])\]\s+)?(.*)$/;
-// What the user escaped ("\[") doesn't start a link: it hides in these while the links are found
-const HIDDEN = '[]()';
+/** Whether a line is of the list: an item or a bullet, which may be under another. A heading and a remark are at the edge. */
+export const isListed = (item: Pick<Item, 'done' | 'kind'>): boolean => item.done !== undefined || item.kind === 'bullet';
+
+const BULLET = /^(\s*)([-*+]|\d+[.)])\s+(?:\[([ xX])\](?:\s+|$))?(.*)$/;
+const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
+// A line between two parts of a text ("---"): not one of the rows
+const RULE = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
+// What the user escaped ("\[") doesn't start a link, nor end what is bold: it hides in these while they are found
+const HIDDEN = '[]()*`';
+/** Without the "\" before what the user escaped: but in code, where it is what it is. */
 const hide = (text: string) =>
-  text.replace(/\\([!-/:-@[-`{-~])/g, (_, char: string) => (HIDDEN.includes(char) ? String.fromCharCode(0xe000 + HIDDEN.indexOf(char)) : char));
-const show = (text: string) => text.replace(/[\uE000-\uE003]/g, (char) => HIDDEN[char.charCodeAt(0) - 0xe000]);
+  text.replace(/`[^`]+`|\\([!-/:-@[-`{-~])/g, (found, char?: string) =>
+    char === undefined ? found : HIDDEN.includes(char) ? String.fromCharCode(0xe000 + HIDDEN.indexOf(char)) : char
+  );
+const show = (text: string) => text.replace(/[\uE000-\uE005]/g, (char) => HIDDEN[char.charCodeAt(0) - 0xe000]);
 // "[text](address)", whose text may have brackets of its own ("[KEY-1: [draft] A title](…)"), or an address alone
-const LINKS = /\[((?:[^[\]]|\[[^[\]]*\])*)\]\(\s*<?(https?:\/\/[^\s)>]+)>?\s*\)|https?:\/\/[^\s<>]+/g;
+const LINKS = String.raw`\[(?<label>(?:[^[\]]|\[[^[\]]*\])*)\]\(\s*<?(?<to>https?:\/\/[^\s)>]+)>?\s*\)|(?<address>https?:\/\/[^\s<>]+)`;
+// "`code`" and "**bold**", which starts and ends on what isn't a space, and has code in it whole
+const MARKS = String.raw`\x60(?<code>[^\x60]+)\x60|\*\*(?=\S)(?<bold>(?:\x60[^\x60]+\x60|[^\x60])+?)(?<=\S)\*\*`;
 
 /** How to show a link without a text of its own: "owner/name#12", the key of a Jira issue, or the address without "https://". */
 export function labelOf(url: string): string {
@@ -515,63 +715,115 @@ export function labelOf(url: string): string {
   return issue ? issue[1] : url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 }
 
-export function readParts(text: string): Part[] {
+/**
+ * The parts of a text in which what was escaped is hidden: what `found` finds in it (links, and what is bold or
+ * code), each as what it is, and the text between. All of them `as` what they are in (bold, or of a link).
+ */
+function readIn(text: string, found: string, as: Omit<Part, 'text'>): Part[] {
   const parts: Part[] = [];
-  const hidden = hide(text);
+  const part = (said: string, {url, bold, code}: Omit<Part, 'text'>): Part => ({text: said, ...(url ? {url} : {}), ...(bold ? {bold} : {}), ...(code ? {code} : {})});
+  const add = (said: string) => said && parts.push(part(show(said), as));
   let last = 0;
-  for (const match of hidden.matchAll(LINKS)) {
-    // The end of a sentence isn't part of an address
-    const url = show(match[2] || match[0].replace(/[.,;:!?)\]]+$/, ''));
-    const end = match.index + (match[2] ? match[0].length : url.length);
-    if (match.index > last) parts.push({text: show(hidden.slice(last, match.index))});
-    const label = show(match[1] || '').trim();
-    parts.push({text: !label || /^https?:\/\//.test(label) ? labelOf(url) : label, url});
-    last = end;
+  for (const match of text.matchAll(new RegExp(found, 'g'))) {
+    // What a part before took of it (an address, without what ends a sentence) isn't found again
+    if (match.index < last) continue;
+    add(text.slice(last, match.index));
+    last = match.index + match[0].length;
+    const {code, bold, label, to, address} = match.groups as Record<string, string | undefined>;
+    if (code !== undefined) {
+      parts.push(part(code, {...as, code: true}));
+    } else if (bold !== undefined) {
+      parts.push(...readIn(bold, found, {...as, bold: true}));
+    } else {
+      // The end of a sentence isn't part of an address
+      const url = show(to || address!.replace(/[.,;:!?)\]*\x60]+$/, ''));
+      if (!to) last = match.index + url.length;
+      const text = (label || '').trim();
+      // In the text of a link, an address is what it says
+      if (!text || /^https?:\/\//.test(show(text))) parts.push(part(labelOf(url), {...as, url}));
+      else parts.push(...readIn(text, MARKS, {...as, url}));
+    }
   }
-  if (last < hidden.length) parts.push({text: show(hidden.slice(last))});
+  add(text.slice(last));
   return parts;
 }
+
+/** The parts of a line of text. */
+export const readParts = (text: string): Part[] => readIn(hide(text), `${MARKS}|${LINKS}`, {});
+
+/**
+ * The parts of text as the user types it, where "\", "*" and "`" are nothing but themselves: its addresses are
+ * links, and so is "[text](address)".
+ */
+export const readTyped = (text: string): Part[] => readIn(text, LINKS, {});
 
 export function readItems(text: string): Item[] {
   const items: Item[] = [];
   // How far the items above are indented, the outermost first
   const indents: number[] = [];
   for (const raw of text.split('\n')) {
-    if (!raw.trim()) continue;
+    if (!raw.trim() || RULE.test(raw)) continue;
+    const heading = HEADING.exec(raw);
     const bullet = BULLET.exec(raw);
-    if (!bullet) {
+    if (heading || !bullet) {
       indents.length = 0;
-      items.push({depth: 0, parts: readParts(raw.trim())});
+      const kind = heading ? (`h${Math.min(3, heading[1].length)}` as Kind) : undefined;
+      items.push({depth: 0, ...(kind ? {kind} : {}), parts: readParts(heading ? heading[2] : raw.trim())});
       continue;
     }
     const indent = bullet[1].replace(/\t/g, '    ').length;
     while (indents.length && indent < indents[indents.length - 1]) indents.pop();
     if (!indents.length || indent > indents[indents.length - 1]) indents.push(indent);
-    items.push({depth: indents.length - 1, done: !!bullet[3] && bullet[3] !== ' ', parts: readParts(bullet[4])});
+    const depth = indents.length - 1;
+    const parts = readParts(bullet[4]);
+    items.push(bullet[3] === undefined ? {depth, kind: 'bullet', parts} : {depth, done: bullet[3] !== ' ', parts});
   }
   return items;
 }
 
-/** The text that readParts reads parts from: a link with its text, which its text and its address can't end. */
-export const writeParts = (parts: Part[]): string =>
-  parts
-    .map(({text, url}) =>
-      url
-        ? `[${text.replace(/[\\[\]]/g, '\\$&')}](${url.replace(/[\s<>\\]/g, encodeURI).replace(/\(/g, '%28').replace(/\)/g, '%29')})`
-        : text.replace(/\\/g, '\\\\')
-    )
-    .join('');
+/** Text that reads as itself: with "\" before itself, and before what would start what is bold, or code. */
+const escaped = (text: string) => text.replace(/\\|\*\*|\x60/g, (found) => found.replace(/./g, '\\$&'));
+
+function writePart({text, url, code}: Part): string {
+  const said = code ? `\x60${text}\x60` : escaped(text);
+  return url ? `[${said.replace(/[[\]]/g, '\\$&')}](${url.replace(/[\s<>\\]/g, encodeURI).replace(/\(/g, '%28').replace(/\)/g, '%29')})` : said;
+}
 
 /**
- * The text that readItems reads lines from, each with what it is under and whether it is done. A line without text
- * is left out. A remark that starts like an item ("- ", "1. ") is kept from being one.
+ * The text that readParts reads parts from: a link with its text, which its text and its address can't end; and what
+ * is bold between "**", all that follows each other at once, without the spaces around it.
+ */
+export function writeParts(parts: Part[]): string {
+  let text = '';
+  for (let at = 0; at < parts.length; ) {
+    let end = at + 1;
+    while (parts[at].bold && end < parts.length && parts[end].bold) end++;
+    const said = parts.slice(at, end).map(writePart).join('');
+    text += parts[at].bold ? said.replace(/^(\s*)(.*?)(\s*)$/s, (_, before: string, bold: string, after: string) => (bold ? `${before}**${bold}**${after}` : said)) : said;
+    at = end;
+  }
+  return text;
+}
+
+/**
+ * The text that readItems reads lines from, each with what it is, what it is under and whether it is done. A line
+ * without text is left out. A remark that starts like a bullet or a heading ("- ", "1. ", "# ") is kept from being
+ * one, a bullet from being an item, and "#" at the end of a heading from closing it. A remark and a heading are apart
+ * from the lines around them by an empty line, as Markdown wants.
  */
 export function writeItems(items: Item[]): string {
   const lines: string[] = [];
-  for (const {depth, done, parts} of items) {
-    const text = writeParts(parts).trim();
+  let listed = true;
+  for (const item of items) {
+    const text = writeParts(item.parts).trim();
     if (!text) continue;
-    lines.push(done === undefined ? text.replace(/^(?=[-*+]\s)|^(\d+)(?=[.)]\s)/, '$1\\') : `${'  '.repeat(depth)}- [${done ? 'x' : ' '}] ${text}`);
+    if (lines.length && !(listed && isListed(item))) lines.push('');
+    listed = isListed(item);
+    const indent = '  '.repeat(item.depth);
+    if (item.done !== undefined) lines.push(`${indent}- [${item.done ? 'x' : ' '}] ${text}`);
+    else if (item.kind === 'bullet') lines.push(`${indent}- ${text.replace(/^(?=\[[ xX]\](?:\s|$))/, '\\')}`);
+    else if (item.kind) lines.push(`${'#'.repeat(Number(item.kind[1]))} ${text.replace(/(?<=\s)#+$/, '\\$&')}`);
+    else lines.push(text.replace(/^(?=[-*+]\s|#{1,6}\s|([-*_])(?:\s*\1){2,}\s*$)|^(\d+)(?=[.)]\s)/, '$2\\'));
   }
   return lines.join('\n');
 }

@@ -39,7 +39,14 @@ export type Request =
   | {type: 'treehub:shareGoals'; guests: string[]}
   // `version`: the one of the plan the user changed, 0 for a new plan
   | {type: 'treehub:saveGoals'; plan: Plan; version: number}
-  | {type: 'treehub:deleteGoals'};
+  | {type: 'treehub:deleteGoals'}
+  | {type: 'treehub:listSprints'}
+  | {type: 'treehub:getSprint'; id: string}
+  | {type: 'treehub:refreshSprint'; id: string; ifOlderThanMs?: number; linked: Linked}
+  | {type: 'treehub:createSprint'; title: string}
+  | {type: 'treehub:renameSprint'; id: string; title: string}
+  | {type: 'treehub:shareSprint'; id: string; guests: string[]}
+  | {type: 'treehub:deleteSprint'; id: string};
 
 export type Reply<T = unknown> =
   | {ok: true; result: T}

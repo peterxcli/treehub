@@ -18,12 +18,14 @@ import {
 } from './activity.ts';
 import {
   FIRST_GOALS_PAGES,
+  LINKS_PAGE,
   buildGoalsQuery,
   buildLinksQuery,
   readGoalsPages,
   readLinks,
   scopeOf,
   type GoalsData,
+  type LinkState,
   type LinksData,
   type Plan,
   type Progress
@@ -379,9 +381,9 @@ export async function fetchAsked(token: string, me: string, since: number): Prom
 
 /**
  * How far the user (the token's) is with a plan: their pull requests that were merged and those they reviewed during
- * it, and the states of the pull requests and issues that its lists link to (`refs`).
+ * it. Without the states of what its lists link to (see fetchLinks).
  */
-export async function fetchProgress(token: string, me: string, plan: Plan, refs: PRRef[]): Promise<Progress> {
+export async function fetchProgress(token: string, me: string, plan: Plan): Promise<Progress> {
   const progress: Progress = {scope: scopeOf(plan), merged: [], reviewed: [], links: []};
   let pages = FIRST_GOALS_PAGES;
   while (pages.length) {
@@ -390,6 +392,11 @@ export async function fetchProgress(token: string, me: string, plan: Plan, refs:
     if (!data || pages.some(({search}) => !data[search])) throw new GitHubError(200, 'GitHub did not say which pull requests count for your goals.');
     pages = readGoalsPages(data, plan, progress);
   }
-  if (refs.length) progress.links = readLinks(refs, (await graphql<LinksData>(token, buildLinksQuery(refs))).data);
   return progress;
+}
+
+/** The states of the pull requests and issues that the lists of a plan link to. */
+export async function fetchLinks(token: string, refs: PRRef[]): Promise<LinkState[]> {
+  const pages = await Promise.all(chunk(refs, LINKS_PAGE).map(async (page) => readLinks(page, (await graphql<LinksData>(token, buildLinksQuery(page))).data)));
+  return pages.flat();
 }

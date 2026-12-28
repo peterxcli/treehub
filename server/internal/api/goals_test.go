@@ -112,15 +112,14 @@ func TestGoalIssues(t *testing.T) {
 	e := newTestEnv(t, Config{})
 	token := e.session("octocat", 1)
 	other := e.session("hubot", 2)
-	e.now = time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
 
-	// The issues as a browser gets them: their version, each with its state, and until when Jira was read
+	// The issues as a browser gets them: their version, each with its state, and until when each Jira was read
 	told := func(g *treehubv1.Goals) string {
 		issues := make([]string, 0, len(g.Issues))
 		for _, it := range g.Issues {
 			issues = append(issues, it.Key+" "+it.State)
 		}
-		return fmt.Sprintf("v%d %s at %s", g.IssuesVersion, strings.Join(issues, ", "), g.GetIssuesCheckedAt())
+		return fmt.Sprintf("v%d %s read %s", g.IssuesVersion, strings.Join(issues, ", "), g.IssuesRead)
 	}
 	get := func(token string) string {
 		t.Helper()
@@ -129,9 +128,9 @@ func TestGoalIssues(t *testing.T) {
 	issue := func(key, status string) *treehubv1.GoalIssue {
 		return &treehubv1.GoalIssue{Key: key, State: fmt.Sprintf(`{"status":%q}`, status)}
 	}
-	pull := func(token string, version int32, at string, keys []string, items ...*treehubv1.GoalIssue) *httptest.ResponseRecorder {
+	pull := func(token string, version int32, read string, keys []string, items ...*treehubv1.GoalIssue) *httptest.ResponseRecorder {
 		t.Helper()
-		body := jsonBody(t, &treehubv1.SaveGoalIssuesRequest{Version: version, CheckedAt: at, Keys: keys, Items: items})
+		body := jsonBody(t, &treehubv1.SaveGoalIssuesRequest{Version: version, Read: read, Keys: keys, Items: items})
 		return e.do("POST", "/api/goals/issues", token, body)
 	}
 	plan := func(version int, title string) *treehubv1.Goals {
@@ -150,89 +149,131 @@ func TestGoalIssues(t *testing.T) {
 		wantError(t, rec, http.StatusConflict, "version_conflict")
 	}
 	two := []string{"HDDS-1", "RATIS-2"}
+	// Until when Apache's Jira was read, on 2026-12-19
+	apache := func(at string) string {
+		return fmt.Sprintf(`{"":"2026-12-19T%s:00Z"}`, at)
+	}
 
 	// Without a plan, there are no issues to save
-	conflict(pull(token, 0, "2026-12-19T09:00:00Z", two, issue("HDDS-1", "Open")))
-	want(get(token), "v0  at ")
+	conflict(pull(token, 0, apache("09:00"), two, issue("HDDS-1", "Open")))
+	want(get(token), "v0  read ")
 	plan(0, "First 90 days")
-	want(get(token), "v0  at ")
+	want(get(token), "v0  read {}")
 
 	// The first pull reads them all, the next ones what changed: without changes, only how far Jira was read
-	wantOK(t, pull(token, 0, "2026-12-19T09:00:00Z", two, issue("RATIS-2", "Open"), issue("HDDS-1", "Open")))
-	want(get(token), `v1 HDDS-1 {"status":"Open"}, RATIS-2 {"status":"Open"} at 2026-12-19T09:00:00.000Z`)
-	wantOK(t, pull(token, 1, "2026-12-19T09:10:00Z", two))
-	want(get(token), `v2 HDDS-1 {"status":"Open"}, RATIS-2 {"status":"Open"} at 2026-12-19T09:10:00.000Z`)
+	wantOK(t, pull(token, 0, apache("09:00"), two, issue("RATIS-2", "Open"), issue("HDDS-1", "Open")))
+	want(get(token), `v1 HDDS-1 {"status":"Open"}, RATIS-2 {"status":"Open"} read `+apache("09:00"))
+	wantOK(t, pull(token, 1, apache("09:10"), two))
+	want(get(token), `v2 HDDS-1 {"status":"Open"}, RATIS-2 {"status":"Open"} read `+apache("09:10"))
 	// Another browser pulled from the same version meanwhile: nothing is saved of this one
-	conflict(pull(token, 1, "2026-12-19T09:20:00Z", []string{"HDDS-1"}, issue("HDDS-1", "Resolved"), issue("HDDS-3", "Open")))
-	want(get(token), `v2 HDDS-1 {"status":"Open"}, RATIS-2 {"status":"Open"} at 2026-12-19T09:10:00.000Z`)
+	conflict(pull(token, 1, apache("09:20"), []string{"HDDS-1"}, issue("HDDS-1", "Resolved"), issue("HDDS-3", "Open")))
+	want(get(token), `v2 HDDS-1 {"status":"Open"}, RATIS-2 {"status":"Open"} read `+apache("09:10"))
 
 	// One changed, one is new, and the plan doesn't link to another anymore. One that the plan doesn't link to isn't kept
-	wantOK(t, pull(token, 2, "2026-12-19T09:30:00Z", []string{"HDDS-1", "HDDS-3"}, issue("HDDS-1", "Resolved"), issue("HDDS-3", "Open"), issue("HDDS-4", "Open")))
-	want(get(token), `v3 HDDS-1 {"status":"Resolved"}, HDDS-3 {"status":"Open"} at 2026-12-19T09:30:00.000Z`)
-	// How far Jira was read never goes back, and is now at the latest, for a browser whose clock is ahead
-	wantOK(t, pull(token, 3, "2026-12-19T09:00:00Z", []string{"HDDS-1", "HDDS-3"}))
-	want(get(token), `v4 HDDS-1 {"status":"Resolved"}, HDDS-3 {"status":"Open"} at 2026-12-19T09:30:00.000Z`)
-	wantOK(t, pull(token, 4, "2026-12-20T00:00:00Z", []string{"HDDS-1", "HDDS-3"}))
-	want(get(token), `v5 HDDS-1 {"status":"Resolved"}, HDDS-3 {"status":"Open"} at 2026-12-19T10:00:00.000Z`)
+	wantOK(t, pull(token, 2, apache("09:30"), []string{"HDDS-1", "HDDS-3"}, issue("HDDS-1", "Resolved"), issue("HDDS-3", "Open"), issue("HDDS-4", "Open")))
+	want(get(token), `v3 HDDS-1 {"status":"Resolved"}, HDDS-3 {"status":"Open"} read `+apache("09:30"))
+
+	// An issue of Jira Cloud is under its site and its key, and each Jira is read until its own time. What a pull says
+	// of them replaces what was saved, as it is: the version keeps the pulls of two browsers apart
+	cloud := "example.atlassian.net/TEAM-12"
+	both := `{"":"2026-12-19T09:30:00Z","example.atlassian.net":"2026-12-19T09:35:00.123+08:00"}`
+	wantOK(t, pull(token, 3, both, []string{"HDDS-1", cloud, "HDDS-3"}, issue(cloud, "To Do")))
+	want(get(token), `v4 HDDS-1 {"status":"Resolved"}, HDDS-3 {"status":"Open"}, example.atlassian.net/TEAM-12 {"status":"To Do"} read `+both)
+	// The plan doesn't link to that site anymore
+	wantOK(t, pull(token, 4, apache("09:00"), []string{"HDDS-1", "HDDS-3"}))
+	want(get(token), `v5 HDDS-1 {"status":"Resolved"}, HDDS-3 {"status":"Open"} read `+apache("09:00"))
 
 	// A change of the plan has its own version, and answers the issues too. Those of another user are their own
 	changed := plan(1, "90 days")
-	want(fmt.Sprintf("v%d %s", changed.Version, told(changed)), `v2 v5 HDDS-1 {"status":"Resolved"}, HDDS-3 {"status":"Open"} at 2026-12-19T10:00:00.000Z`)
-	conflict(pull(other, 5, "2026-12-19T09:00:00Z", two, issue("HDDS-1", "Open")))
-	want(get(other), "v0  at ")
+	want(fmt.Sprintf("v%d %s", changed.Version, told(changed)), `v2 v5 HDDS-1 {"status":"Resolved"}, HDDS-3 {"status":"Open"} read `+apache("09:00"))
+	conflict(pull(other, 5, apache("09:00"), two, issue("HDDS-1", "Open")))
+	want(get(other), "v0  read ")
 
 	many := make([]string, maxGoalIssues+1)
 	for i := range many {
 		many[i] = fmt.Sprintf("HDDS-%d", i+1)
 	}
-	at := "2026-12-19T09:40:00Z"
+	read := apache("09:40")
 	for name, rec := range map[string]*httptest.ResponseRecorder{
-		"no time":          pull(token, 5, "", two),
-		"too many keys":    pull(token, 5, at, many),
-		"a key that isn't": pull(token, 5, at, []string{"HDDS-1) OR (key = X-1"}),
-		"lowercase":        pull(token, 5, at, []string{"hdds-1"}),
-		"no number":        pull(token, 5, at, []string{"HDDS-"}),
-		"no project":       pull(token, 5, at, []string{"-1"}),
-		"not an object":    pull(token, 5, at, two, &treehubv1.GoalIssue{Key: "HDDS-1", State: "[]"}),
-		"no key":           pull(token, 5, at, two, &treehubv1.GoalIssue{State: "{}"}),
-		"too long":         pull(token, 5, at, two, issue("HDDS-1", strings.Repeat("a", maxIssueState))),
+		"not until when":      pull(token, 5, "", two),
+		"until one time":      pull(token, 5, `"2026-12-19T09:40:00Z"`, two),
+		"too long a read":     pull(token, 5, `{"":"`+strings.Repeat("a", maxIssuesRead)+`"}`, two),
+		"too many keys":       pull(token, 5, read, many),
+		"a key that isn't":    pull(token, 5, read, []string{"HDDS-1) OR (key = X-1"}),
+		"lowercase":           pull(token, 5, read, []string{"hdds-1"}),
+		"no number":           pull(token, 5, read, []string{"HDDS-"}),
+		"no project":          pull(token, 5, read, []string{"-1"}),
+		"a site that isn't":   pull(token, 5, read, []string{"localhost/TEAM-12"}),
+		"a link":              pull(token, 5, read, []string{"https://example.atlassian.net/browse/TEAM-12"}),
+		"not an object":       pull(token, 5, read, two, &treehubv1.GoalIssue{Key: "HDDS-1", State: "[]"}),
+		"no key":              pull(token, 5, read, two, &treehubv1.GoalIssue{State: "{}"}),
+		"an item of no site":  pull(token, 5, read, two, issue("/TEAM-12", "Open")),
+		"too long":            pull(token, 5, read, two, issue("HDDS-1", strings.Repeat("a", maxIssueState))),
+		"too long, of a site": pull(token, 5, read, []string{strings.Repeat("a", maxIssueKey-len(".example/TEAM-12")+1) + ".example/TEAM-12"}),
 	} {
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: got %d %s", name, rec.Code, rec.Body)
 		}
 	}
-	want(get(token), `v5 HDDS-1 {"status":"Resolved"}, HDDS-3 {"status":"Open"} at 2026-12-19T10:00:00.000Z`)
+	want(get(token), `v5 HDDS-1 {"status":"Resolved"}, HDDS-3 {"status":"Open"} read `+apache("09:00"))
 	if res := e.do("POST", "/api/goals/issues", "", "{}"); res.Code != http.StatusUnauthorized {
 		t.Errorf("signed out: got %d", res.Code)
 	}
 
-	// As many as a plan may link to, one with as long a state as it may have: an issue comes with its subtasks
+	// As many as a plan may link to, one with as long a state as it may have: an issue comes with its subtasks. And
+	// one with as long a name
 	long := issue("HDDS-1", strings.Repeat("a", maxIssueState-len(`{"status":""}`)))
-	wantOK(t, pull(token, 5, at, many[:maxGoalIssues], long))
-	if g := decode[treehubv1.Goals](t, e.do("GET", "/api/goals", token, ""), http.StatusOK); g.IssuesVersion != 6 || len(g.Issues) != 2 || g.Issues[0].State != long.State {
+	longest := issue(strings.Repeat("a", maxIssueKey-len(".example/TEAM-12"))+".example/TEAM-12", "Open")
+	many[1] = longest.Key
+	wantOK(t, pull(token, 5, read, many[:maxGoalIssues], long, longest))
+	if g := decode[treehubv1.Goals](t, e.do("GET", "/api/goals", token, ""), http.StatusOK); g.IssuesVersion != 6 || len(g.Issues) != 3 || g.Issues[0].State != long.State || g.Issues[2].Key != longest.Key {
 		t.Fatalf("got v%d, %d issues, the first of %d bytes", g.IssuesVersion, len(g.Issues), len(g.Issues[0].State))
 	}
 
 	// The plan links to none anymore
-	wantOK(t, pull(token, 6, at, nil))
-	want(get(token), "v7  at 2026-12-19T10:00:00.000Z")
-	wantOK(t, pull(token, 7, at, two, issue("HDDS-1", "Open")))
+	wantOK(t, pull(token, 6, "{}", nil))
+	want(get(token), "v7  read {}")
+	wantOK(t, pull(token, 7, read, two, issue("HDDS-1", "Open")))
 
 	// The issues go with the plan: a pull made from it is refused, and those of a new plan start over
 	wantOK(t, e.do("DELETE", "/api/goals", token, ""))
 	if n := e.count("SELECT COUNT(*) FROM goal_issues"); n != 0 {
 		t.Fatalf("%d issues left of a deleted plan", n)
 	}
-	conflict(pull(token, 8, at, two, issue("HDDS-1", "Open")))
+	conflict(pull(token, 8, read, two, issue("HDDS-1", "Open")))
 	plan(0, "Next 90 days")
-	want(get(token), "v0  at ")
-	wantOK(t, pull(token, 0, at, two, issue("HDDS-1", "Open")))
-	want(get(token), `v1 HDDS-1 {"status":"Open"} at 2026-12-19T09:40:00.000Z`)
+	want(get(token), "v0  read {}")
+	wantOK(t, pull(token, 0, read, two, issue("HDDS-1", "Open")))
+	want(get(token), `v1 HDDS-1 {"status":"Open"} read `+read)
 
 	// ... and with the account
 	wantOK(t, e.do("DELETE", "/api/me", token, ""))
 	if n := e.count("SELECT COUNT(*) FROM goal_issues"); n != 0 {
 		t.Fatalf("%d issues left of a deleted account", n)
+	}
+}
+
+// What names an issue: its key for Apache's Jira, and the site with it for Jira Cloud.
+func TestIssueKeys(t *testing.T) {
+	for _, key := range []string{
+		"HDDS-1", "RATIS-2345", "A-1", "A1_B-10", "example.atlassian.net/TEAM-12", "a.b/A-1", "my-team.example.org/T2-3",
+		"1.example/TEAM-12", strings.Repeat("A", maxIssueKey-2) + "-1", "example.atlassian.net/" + strings.Repeat("A", maxIssueKey-len("example.atlassian.net/-1")) + "-1",
+	} {
+		if !validIssueKey(key) {
+			t.Errorf("%q is refused", key)
+		}
+	}
+	for _, key := range []string{
+		"", "HDDS", "HDDS-", "-1", "hdds-1", "HDDS-1a", "HDDS 1", "1HDDS-1", "_A-1", "HDDS--1", strings.Repeat("A", maxIssueKey-1) + "-1",
+		"/TEAM-12", "example.atlassian.net/", "example.atlassian.net", "example.atlassian.net/team-12", "example.atlassian.net//TEAM-12",
+		"localhost/TEAM-12", "Example.atlassian.net/TEAM-12", ".example.net/TEAM-12", "example.net./TEAM-12", "-example.net/TEAM-12",
+		"example.net-/TEAM-12", "example.net:8080/TEAM-12", "exa mple.net/TEAM-12", "example_site.net/TEAM-12", "./TEAM-12", "a./TEAM-12",
+		"https://example.atlassian.net/TEAM-12", "example.atlassian.net/browse/TEAM-12", "example.atlassian.net/TEAM-12/",
+		"example.atlassian.net/" + strings.Repeat("A", maxIssueKey-len("example.atlassian.net/-1")+1) + "-1",
+	} {
+		if validIssueKey(key) {
+			t.Errorf("%q is accepted", key)
+		}
 	}
 }
 
@@ -337,7 +378,7 @@ func TestGoalShares(t *testing.T) {
 	progress := jsonBody(t, &treehubv1.SaveGoalsProgressRequest{Progress: `{"merged":6}`, CheckedAt: "2026-12-19T09:30:00Z"})
 	want(room(e.do("PUT", "/api/goals/progress", owner, progress)), doc)
 	issues := jsonBody(t, &treehubv1.SaveGoalIssuesRequest{
-		CheckedAt: "2026-12-19T09:30:00Z", Keys: []string{"HDDS-1"}, Items: []*treehubv1.GoalIssue{{Key: "HDDS-1", State: `{"status":"Open"}`}},
+		Read: `{"":"2026-12-19T09:30:00Z"}`, Keys: []string{"HDDS-1"}, Items: []*treehubv1.GoalIssue{{Key: "HDDS-1", State: `{"status":"Open"}`}},
 	})
 	want(room(e.do("POST", "/api/goals/issues", owner, issues)), doc)
 	shared := decode[treehubv1.Goals](t, get(guest, "?of=octocat"), http.StatusOK)

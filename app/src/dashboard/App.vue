@@ -13,27 +13,35 @@ import Octicon from './components/Octicon.vue';
 import QueueView from './components/QueueView.vue';
 import SearchView from './components/SearchView.vue';
 import SignIn from './components/SignIn.vue';
+import SprintsView from './components/SprintsView.vue';
 import Toasts from './components/Toasts.vue';
 import {init, loaded, problem, request, state} from './store.ts';
 
-const VIEW_TITLES = {queue: 'Review queue', bookmarks: 'Bookmarks', activity: 'Activity', goals: 'Goals', history: 'History', search: 'Search'};
+const VIEW_TITLES = {queue: 'Review queue', bookmarks: 'Bookmarks', activity: 'Activity', goals: 'Goals', sprints: 'Sprints', history: 'History', search: 'Search'};
 type View = keyof typeof VIEW_TITLES;
-// #queue, #bookmarks, #activity, #goals, #history, #search?q=…
+// #queue, #bookmarks, #activity, #goals, #sprints?plan=…, #history, #search?q=…
 const readView = (): View => {
   const hash = location.hash.slice(1).split('?')[0];
   return Object.hasOwn(VIEW_TITLES, hash) ? (hash as View) : 'queue';
 };
-const readQuery = () => new URLSearchParams(location.hash.split('?')[1] || '').get('q') || '';
+const readParam = (name: string) => new URLSearchParams(location.hash.split('?')[1] || '').get(name) || '';
 const view = ref<View>(readView());
-const query = ref(readQuery());
+const query = ref(readParam('q'));
+const sprintPlan = ref(readParam('plan'));
 const onHashChange = () => {
   view.value = readView();
-  query.value = readQuery();
+  query.value = readParam('q');
+  sprintPlan.value = readParam('plan');
 };
 /** Keeps the search in the address, for reloading and going back to it (without a history entry per letter). */
 function setQuery(text: string) {
   query.value = text;
   history.replaceState(null, '', text ? `#search?q=${encodeURIComponent(text)}` : '#search');
+}
+/** Keeps the sprint plan that shows in the address, as the search. */
+function setSprintPlan(id: string) {
+  sprintPlan.value = id;
+  history.replaceState(null, '', id ? `#sprints?plan=${encodeURIComponent(id)}` : '#sprints');
 }
 /** "/" searches, as on GitHub. */
 function onKeydown(event: KeyboardEvent) {
@@ -119,6 +127,10 @@ watch(
         <Octicon name="check-circle" />
         Goals
       </a>
+      <a href="#sprints" :class="{selected: view === 'sprints'}" :aria-current="view === 'sprints' ? 'page' : undefined">
+        <Octicon name="calendar" />
+        Sprints
+      </a>
       <a href="#history" :class="{selected: view === 'history'}" :aria-current="view === 'history' ? 'page' : undefined">
         <Octicon name="history" />
         History
@@ -134,6 +146,7 @@ watch(
         <BookmarksView v-else-if="view === 'bookmarks'" />
         <ActivityView v-else-if="view === 'activity'" />
         <GoalsView v-else-if="view === 'goals'" />
+        <SprintsView v-else-if="view === 'sprints'" :plan="sprintPlan" @open="setSprintPlan" />
         <HistoryView v-else-if="view === 'history'" />
         <SearchView v-else-if="view === 'search'" :query="query" @query="setQuery" />
         <QueueView v-else />

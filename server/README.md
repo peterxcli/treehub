@@ -3,9 +3,9 @@
 A Cloudflare Worker (Go compiled with TinyGo to Wasm) and a D1 database that store, per
 GitHub user, the TreeHub extension's repository **bookmarks**, pull request **review
 queue** (with a per-PR "last seen" time and whether its review is finished), **history** of viewed
-repositories and pull requests, **activity** on GitHub, day by day, and **goals** with how far the user is. It also
-keeps what the dashboard shows of them from GitHub: the server never stores GitHub tokens, so the user's browsers read GitHub, compute the statuses
-and save them here.
+repositories and pull requests, **activity** on GitHub, day by day, **goals** with how far the user is, and **sprint
+plans**. It also keeps what the dashboard shows of them from GitHub: the server never stores GitHub tokens, so the
+user's browsers read GitHub, compute the statuses and save them here.
 
 | Layer | Tech |
 | --- | --- |
@@ -28,7 +28,7 @@ protojson does not work under TinyGo). The extension parses responses with proto
 | GET | `/auth/github/callback` | 302 to `https://<ext>.chromiumapp.org/github#session=…&github_token=…&login=…&nonce=…` (or `#error=…&nonce=…`) |
 | GET | `/auth/dev-login?ext=&nonce=&login=` | like the callback without `github_token`; only with `DEV_AUTH=true` |
 | GET | `/api/me` | `MeResponse` |
-| DELETE | `/api/me` | deletes the account with its bookmarks, queue, history, activity and goals (cascade) → `OkResponse`; its sessions stop working, a later sign-in starts an empty account |
+| DELETE | `/api/me` | deletes the account with its bookmarks, queue, history, activity, goals and sprint plans (cascade) → `OkResponse`; its sessions stop working, a later sign-in starts an empty account |
 | POST | `/api/logout-all` | revokes all sessions → `OkResponse` |
 | GET / PUT / DELETE | `/api/bookmarks`, `/api/bookmarks/{owner}/{name}` | list (newest first) / add (body `PutBookmarkRequest`, optional note; one that is there stays as it is) / remove |
 | PATCH | `/api/bookmarks/{owner}/{name}?version=` | replaces the note (body `PatchItemRequest`) → `Bookmark` |
@@ -47,14 +47,23 @@ protojson does not work under TinyGo). The extension parses responses with proto
 | POST | `/api/activity` | saves what a browser read of the user's activity on GitHub (body `SaveActivityRequest`: up to 50 items, and until when with the last ones); an item that is there stays as it is → `ActivityStatus`. Stores nothing while paused |
 | DELETE | `/api/activity` | clears the activity, for good: what happened until now isn't saved again → `ActivityStatus` |
 | GET / PUT | `/api/activity/status` | `ActivityStatus`: until when it is saved, from when, and `paused` (all a PUT takes); what happens while it is paused stays out once it is resumed |
-| GET | `/api/goals` | `Goals`: the plan, its version, how far the user is with it and when that was read, the issues in Apache's Jira that the plan links to, with their version and until when Jira was read, and who the plan is shared with; without a plan, only whose plans are shared with the user, which is there as well |
+| GET | `/api/goals` | `Goals`: the plan, its version, how far the user is with it and when that was read, the issues in Jira that the plan links to, with their version and until when each Jira was read, and who the plan is shared with; without a plan, only whose plans are shared with the user, which is there as well |
 | GET | `/api/goals?of=<login>` | `Goals` of the plan that this user shares with the one who asks, without who else it is shared with; `404` when there is no such plan |
 | PUT | `/api/goals?version=` | saves the plan (body `PutGoalsRequest`) changed from that version of it, 0 for the first plan → `Goals` |
 | PUT | `/api/goals/shares` | shares the plan with these users instead of those it was shared with (body `PutGoalSharesRequest`: at most 20 logins on GitHub, not the user's own) → `Goals`; `404` without a plan |
 | GET | `/api/goals/live`, `/api/goals/live?of=<login>` | `GoalsLive`: the name of the lists of the user's plan, or of the plan that this user shares with them, and who asks; `404` when there is no such plan. The Worker asks before it connects a browser to those who write the lists |
 | PUT | `/api/goals/progress` | saves what a browser read on GitHub of how far the user is (body `SaveGoalsProgressRequest`, with when the read started); a later read that is there stays → `Goals` as they are then |
-| POST | `/api/goals/issues` | saves a pull of the issues the plan links to in Apache's Jira (body `SaveGoalIssuesRequest`: the version it was made from, the issues that were read, the keys of all those the plan links to, at most 200, and until when Jira was read) → `OkResponse`; `409` if another browser pulled meanwhile, or without a plan |
+| POST | `/api/goals/issues` | saves a pull of the issues the plan links to in Jira (body `SaveGoalIssuesRequest`: the version it was made from, the issues that were read, the keys of all those the plan links to, at most 200, and until when each Jira is read from then on) → `OkResponse`; `409` if another browser pulled meanwhile, or without a plan |
 | DELETE | `/api/goals` | deletes the plan, how far the user is, its issues, its lists and who it is shared with (idempotent) → `OkResponse` |
+| GET | `/api/sprints` | `SprintPlans`: the sprint plans of the user and those shared with them, newest first, each with its id, title, owner and when it was made |
+| POST | `/api/sprints` | makes a sprint plan (body `PutSprintPlanRequest`: its title, 1 to 100 characters) → `SprintPlan`; `400` when the user has 50 |
+| GET | `/api/sprints/{id}` | `SprintPlan`: its title, whose it is, what was read for it on GitHub and when, the issues in Jira that it links to, as for the goals, and for its user who it is shared with. `404` here and below when there is no such plan, or it is neither the user's nor shared with them |
+| PUT | `/api/sprints/{id}` | renames the plan (body `PutSprintPlanRequest`) → `SprintPlan`. Only for its user, like all below but `live`: `404` for anybody else |
+| PUT | `/api/sprints/{id}/shares` | shares the plan with these users instead of those it was shared with (body `PutGoalSharesRequest`, as for the goals) → `SprintPlan` |
+| GET | `/api/sprints/{id}/live` | `GoalsLive`: the name of the document of the plan, which is its id, and who asks. The Worker asks before it connects a browser to those who write the document |
+| PUT | `/api/sprints/{id}/progress` | saves what a browser read on GitHub for the plan (body `SaveGoalsProgressRequest`, with when the read started); a later read that is there stays → `SprintPlan` as it is then |
+| POST | `/api/sprints/{id}/issues` | saves a pull of the issues the plan links to in Jira (body `SaveGoalIssuesRequest`, as for the goals) → `OkResponse`; `409` if another browser pulled meanwhile, or when the plan is gone or another's |
+| DELETE | `/api/sprints/{id}` | deletes the plan with its document, what was read for it and who it is shared with (idempotent) → `OkResponse` |
 
 Errors are `ErrorResponse` (`login_required`, `invalid_request`, `invalid_repo`, `invalid_number`,
 `invalid_body`, `not_found`, `method_not_allowed`, `limit_reached`, `internal`, …). Limits per
@@ -63,7 +72,9 @@ entries (a new one pushes out the oldest; views are never refused). History entr
 `retention_days` after their last view. The activity keeps a year, and at most the 10000 latest items. The goals
 are one plan per user, a JSON object of at most 32 KB, and how far the user is, one of at most 128 KB: the
 extension writes and reads both (`../app/src/lib/goals.ts`), the server doesn't look into them. Nor into the issues
-of the plan: at most 200, each a JSON object of at most 4 KB. A plan is shared with at most 20 people.
+of the plan: at most 200, each a JSON object of at most 4 KB. A plan is shared with at most 20 people. A user makes
+at most 50 sprint plans: each has what was read for it on GitHub, its issues and who it is shared with, within the
+same limits as the goals.
 
 ### Several browsers
 
@@ -84,19 +95,29 @@ which version it was made from, and is refused with `409 version_conflict` if th
   may write. An answer to a request that changed something of a plan names its document in the header
   `X-Goals-Doc`, which the Worker takes off and tells the room: that is every `PUT`, `POST` and `DELETE` under
   `/api/goals`, and `DELETE /api/me`.
-  A browser opens a WebSocket on `/api/goals/live`, asking for the protocols `treehub` and its session: it can't
-  send headers with one. The room (`worker-shim/room.mjs`) tells it who it is and who else is there (each with the
-  `User-Agent` of their browser, which tells the browsers of one user apart), sends the rows of `goal_updates`,
-  then `loaded`. From then on it passes each change on to the others at once, keeps the changes
+  **A sprint plan** is such a document too, and little else. Its room is of the same class, which keeps its changes
+  in `sprint_updates` and looks up who it is shared with in `sprint_shares` (`migrations/0010_sprints.sql`): the
+  Worker tells the room which kind of plan it is for. `GET /api/sprints/{id}/live` tells the Worker whether a browser
+  may write the document, and every `PUT`, `POST` and `DELETE` under `/api/sprints/{id}` names it in `X-Goals-Doc`.
+  (`DELETE /api/me` only names the lists of the goals: who is in the room of a sprint plan of a deleted account is
+  sent away when they next write, as its rows are gone.)
+  A browser opens a WebSocket on `/api/goals/live` or `/api/sprints/{id}/live`, asking for the protocols `treehub`
+  and its session: it can't send headers with one. The room (`worker-shim/room.mjs`) tells it who it is and who else
+  is there (each with the `User-Agent` of their browser, which tells the browsers of one user apart), sends the rows
+  of the document, then `loaded`. From then on it passes each change on to the others at once, keeps the changes
   of half a second as one row, and tells who made them once they are kept: a browser sends again what wasn't. A
-  browser that read many rows has the room keep the document as one. Where the users are in the lists (caret,
+  browser that read many rows has the room keep the document as one. Where the users are in the document (caret,
   selection, pointer) is passed on and not kept. The room closes the sockets with `4404` when the plan is deleted,
   and that of a user it isn't shared with anymore with `4403`. It keeps nothing of its own (its class has to be an
   SQLite one for the Workers free plan), and sleeps between messages (WebSocket hibernation).
-- **The issues of the goals**, in Apache's Jira, are pulled like the queue: `Goals.issues_version` counts the pulls,
+- **The issues of the goals**, in Jira, are pulled like the queue: `Goals.issues_version` counts the pulls,
   and `POST /api/goals/issues` checks it, saves the issues that were read, removes those the plan doesn't link to
-  anymore and moves the version, in one transaction. A pull asks Jira for the issues that the server lacks, and of
-  the others for those that changed since `issues_checked_at` (`pullIssues` in `../app/src/lib/hub.ts`).
+  anymore and moves the version, in one transaction. The issues come from several Jiras: Apache's, where one is
+  named by its key (`HDDS-1`), and sites of Jira Cloud, where it is named by the site and its key
+  (`example.atlassian.net/TEAM-12`). A pull asks each Jira for the issues that the server lacks, and of the others
+  for those that changed since it was last read: `issues_read` says when that was for each, by its site, and a pull
+  saves it with the issues (`pullIssues` in `../app/src/lib/hub.ts`). The issues of a sprint plan are pulled the
+  same way, with `SprintPlan.issues_version` and `POST /api/sprints/{id}/issues`.
 - **Pulls from GitHub** are made from a version of the whole queue (`ListQueueResponse.version`).
   `POST /api/queue/updates` checks it, saves the states and moves the version in one transaction
   (`internal/api/updates.go`), so of two browsers pulling at once, one saves everything and the other nothing. The

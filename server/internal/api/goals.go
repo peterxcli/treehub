@@ -17,7 +17,8 @@ import (
 // to get merged and to review in each of its phases, and what to get done by
 // then. The extension reads on GitHub how far they are, and saves it here. The
 // server keeps both as JSON, without looking into them. So it does the issues
-// in Apache's Jira that the plan links to, which the extension reads there.
+// in Jira that the plan links to, which the extension reads there: in Apache's
+// Jira, and on sites of Jira Cloud.
 //
 // What to get done in each phase is a document that the editors of the plan
 // write together: the user in their browsers, and those they share the plan
@@ -25,26 +26,31 @@ import (
 // document (migrations/0009_goal_docs.sql). Here is who may be there
 // (liveGoals), and the room is told when something of its plan changed
 // (tellRoom).
+//
+// The sprint plans are another kind of plan (sprints.go), shared and with
+// issues like this one: what both do the same way is here.
 
 const (
 	maxGoalsPlan     = 32 << 10  // bytes
 	maxGoalsProgress = 128 << 10 // bytes
 	maxGoalIssues    = 200
 	maxIssueState    = 4 << 10 // bytes: an issue comes with the keys of its subtasks
-	maxIssueKey      = 64
-	maxIssuesBody    = maxGoalIssues * (2*maxIssueState + 2*maxIssueKey + 64)
+	maxIssueKey      = 100     // with the site of its Jira
+	maxIssuesRead    = 4 << 10 // bytes
+	maxIssuesBody    = maxGoalIssues*(2*maxIssueState+2*maxIssueKey+64) + 2*maxIssuesRead
 	maxGoalGuests    = 20
 )
 
-// goalsDocHeader names the lists of the plan that a request changed something
-// of, on its answer. It is for the Worker, which tells the room of these lists
-// and doesn't pass the header on.
+// goalsDocHeader names the document of the plan that a request changed
+// something of, on its answer: the lists of the goals, or a sprint plan. It is
+// for the Worker, which tells the room of this document and doesn't pass the
+// header on.
 const goalsDocHeader = "X-Goals-Doc"
 
 type roomKey struct{}
 
 // tellRoom has the answer to a request say that it changed something of the
-// plan whose lists are named doc (see jsonEndpoint). Only if it succeeds.
+// plan whose document is named doc (see jsonEndpoint). Only if it succeeds.
 func tellRoom(r *http.Request, doc string) {
 	if told, ok := r.Context().Value(roomKey{}).(*string); ok {
 		*told = doc
@@ -80,7 +86,7 @@ func (s *Server) goalsOf(ctx context.Context, g db.Goal) (*treehubv1.Goals, erro
 	}
 	return &treehubv1.Goals{
 		Plan: &g.Plan, Version: int32(g.Version), Progress: g.Progress, CheckedAt: g.CheckedAt,
-		Issues: issues, IssuesVersion: int32(g.IssuesVersion), IssuesCheckedAt: g.IssuesCheckedAt,
+		Issues: issues, IssuesVersion: int32(g.IssuesVersion), IssuesRead: g.IssuesRead,
 	}, nil
 }
 
@@ -173,33 +179,55 @@ func (s *Server) putGoals(r *http.Request) (any, error) {
 	return s.myGoals(r.Context(), u.Login, &g)
 }
 
+// planStatements are the statements that replace the guests of a plan and
+// save a pull of its issues, for one kind of plan: the goals, or the sprint
+// plans, which keep both in tables of the same shape. In each statement, ?2
+// names the plan, and the last parameter is the login of who asks: nothing
+// changes of a plan that isn't theirs, or is gone.
+type planStatements struct {
+	dropShares, saveShares             string
+	saveIssues, dropIssues, moveIssues string
+}
+
+// statementsOf writes them for the plans of one table, with their issues and
+// their guests in two others. In all three, the column `key` names a plan.
+func statementsOf(plans, issues, shares, key string) planStatements {
+	in := strings.NewReplacer("{plans}", plans, "{issues}", issues, "{shares}", shares, "{key}", key)
+	return planStatements{
+		dropShares: in.Replace(dropSharesQuery), saveShares: in.Replace(saveSharesQuery),
+		saveIssues: in.Replace(saveIssuesQuery), dropIssues: in.Replace(dropIssuesQuery), moveIssues: in.Replace(moveIssuesQuery),
+	}
+}
+
+var goalStatements = statementsOf("goals", "goal_issues", "goal_shares", "login")
+
 // The guests of a plan are replaced by these statements in one transaction:
-// those not in the list go, and the list is saved, if the plan is there.
-const dropSharesQuery = `DELETE FROM goal_shares
-WHERE login = ?2 AND guest NOT IN (SELECT value FROM json_each(?1))`
+// those not in the list go, and the list is saved.
+const dropSharesQuery = `DELETE FROM {shares}
+WHERE {key} = ?2 AND guest NOT IN (SELECT value FROM json_each(?1))
+  AND EXISTS (SELECT 1 FROM {plans} WHERE {key} = ?2 AND login = ?3)`
 
-const saveSharesQuery = `INSERT INTO goal_shares (login, guest)
-SELECT ?2, value FROM json_each(?1) WHERE EXISTS (SELECT 1 FROM goals WHERE login = ?2)
-ON CONFLICT (login, guest) DO NOTHING`
+const saveSharesQuery = `INSERT INTO {shares} ({key}, guest)
+SELECT ?2, value FROM json_each(?1) WHERE EXISTS (SELECT 1 FROM {plans} WHERE {key} = ?2 AND login = ?3)
+ON CONFLICT ({key}, guest) DO NOTHING`
 
-// putGoalShares handles PUT /api/goals/shares: who the user shares their plan
-// with, from now on.
-func (s *Server) putGoalShares(r *http.Request) (any, error) {
+// saveShares replaces the guests of the user's plan that key names by those of
+// the request: each once, as GitHub takes logins, the same in any case.
+func (s *Server) saveShares(r *http.Request, q planStatements, key string) error {
 	u := userFrom(r.Context())
 	var body treehubv1.PutGoalSharesRequest
 	if err := readJSON(r, &body); err != nil {
-		return nil, badRequest("invalid_body", err)
+		return badRequest("invalid_body", err)
 	}
 	if len(body.Guests) > maxGoalGuests {
-		return nil, badRequest("invalid_body", fmt.Errorf("at most %d people", maxGoalGuests))
+		return badRequest("invalid_body", fmt.Errorf("at most %d people", maxGoalGuests))
 	}
-	// Each once, as GitHub takes logins: the same in any case
 	guests := []string{}
 	seen := map[string]bool{}
 	for _, guest := range body.Guests {
 		guest = strings.ToLower(guest)
 		if !validLogin(guest) || guest == strings.ToLower(u.Login) {
-			return nil, badRequest("invalid_body", errors.New("expected the logins on GitHub of other people"))
+			return badRequest("invalid_body", errors.New("expected the logins on GitHub of other people"))
 		}
 		if !seen[guest] {
 			seen[guest] = true
@@ -208,13 +236,20 @@ func (s *Server) putGoalShares(r *http.Request) (any, error) {
 	}
 	list, err := json.Marshal(guests)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	_, err = s.Transact(r.Context(), []db.Statement{
-		{Query: dropSharesQuery, Args: []any{string(list), u.Login}},
-		{Query: saveSharesQuery, Args: []any{string(list), u.Login}},
+		{Query: q.dropShares, Args: []any{string(list), key, u.Login}},
+		{Query: q.saveShares, Args: []any{string(list), key, u.Login}},
 	})
-	if err != nil {
+	return err
+}
+
+// putGoalShares handles PUT /api/goals/shares: who the user shares their plan
+// with, from now on.
+func (s *Server) putGoalShares(r *http.Request) (any, error) {
+	u := userFrom(r.Context())
+	if err := s.saveShares(r, goalStatements, u.Login); err != nil {
 		return nil, err
 	}
 	g, err := s.Q.GetGoals(r.Context(), u.Login)
@@ -228,23 +263,30 @@ func (s *Server) putGoalShares(r *http.Request) (any, error) {
 	return s.myGoals(r.Context(), u.Login, &g)
 }
 
+// readProgress reads what a browser read on GitHub, and when, off the body of
+// a request.
+func (s *Server) readProgress(r *http.Request) (progress, at string, err error) {
+	var body treehubv1.SaveGoalsProgressRequest
+	if err := readJSONUpTo(r, &body, 2*maxGoalsProgress+256); err != nil {
+		return "", "", badRequest("invalid_body", err)
+	}
+	if !isJSONObject(body.Progress, maxGoalsProgress) {
+		return "", "", badRequest("invalid_body", fmt.Errorf("expected the progress, a JSON object of at most %d bytes", maxGoalsProgress))
+	}
+	at, err = s.timeParam("checked_at", body.CheckedAt)
+	return body.Progress, at, err
+}
+
 // saveGoalsProgress handles PUT /api/goals/progress, and returns the goals as
 // they are then: with what another browser read later, or without a plan if it
 // was deleted meanwhile.
 func (s *Server) saveGoalsProgress(r *http.Request) (any, error) {
 	u := userFrom(r.Context())
-	var body treehubv1.SaveGoalsProgressRequest
-	if err := readJSONUpTo(r, &body, 2*maxGoalsProgress+256); err != nil {
-		return nil, badRequest("invalid_body", err)
-	}
-	if !isJSONObject(body.Progress, maxGoalsProgress) {
-		return nil, badRequest("invalid_body", fmt.Errorf("expected the progress, a JSON object of at most %d bytes", maxGoalsProgress))
-	}
-	at, err := s.timeParam("checked_at", body.CheckedAt)
+	progress, at, err := s.readProgress(r)
 	if err != nil {
 		return nil, err
 	}
-	err = s.Q.SetGoalsProgress(r.Context(), db.SetGoalsProgressParams{Progress: &body.Progress, CheckedAt: &at, Login: u.Login})
+	err = s.Q.SetGoalsProgress(r.Context(), db.SetGoalsProgressParams{Progress: &progress, CheckedAt: &at, Login: u.Login})
 	if err != nil {
 		return nil, err
 	}
@@ -263,25 +305,25 @@ func (s *Server) saveGoalsProgress(r *http.Request) (any, error) {
 // these statements in one transaction. The first two only change the issues if
 // they still are at the version of the pull: one saves those that were read,
 // the other removes those the plan doesn't link to anymore. The last one moves
-// the issues to the next version, and returns no row if they weren't at that
-// one, or if the plan is gone: else the name of its lists, to tell their room.
-const saveIssuesQuery = `INSERT INTO goal_issues (login, key, state)
+// the issues to the next version, with until when each Jira is read from this
+// pull on, and returns no row if they weren't at that one, or if the plan is
+// gone: else the name of its document, to tell its room.
+const saveIssuesQuery = `INSERT INTO {issues} ({key}, key, state)
 SELECT ?2, j.value ->> '$.key', j.value ->> '$.state' FROM json_each(?1) AS j
-WHERE (SELECT issues_version FROM goals WHERE login = ?2) = ?3
-ON CONFLICT (login, key) DO UPDATE SET state = excluded.state`
+WHERE (SELECT issues_version FROM {plans} WHERE {key} = ?2 AND login = ?4) = ?3
+ON CONFLICT ({key}, key) DO UPDATE SET state = excluded.state`
 
-const dropIssuesQuery = `DELETE FROM goal_issues
-WHERE login = ?2 AND key NOT IN (SELECT value FROM json_each(?1))
-  AND (SELECT issues_version FROM goals WHERE login = ?2) = ?3`
+const dropIssuesQuery = `DELETE FROM {issues}
+WHERE {key} = ?2 AND key NOT IN (SELECT value FROM json_each(?1))
+  AND (SELECT issues_version FROM {plans} WHERE {key} = ?2 AND login = ?4) = ?3`
 
-const moveIssuesQuery = `UPDATE goals SET
-  issues_version = issues_version + 1,
-  issues_checked_at = COALESCE(MAX(issues_checked_at, ?1), ?1)
-WHERE login = ?2 AND issues_version = ?3
+const moveIssuesQuery = `UPDATE {plans} SET issues_version = issues_version + 1, issues_read = ?1
+WHERE {key} = ?2 AND login = ?4 AND issues_version = ?3
 RETURNING doc`
 
-// saveGoalIssues handles POST /api/goals/issues.
-func (s *Server) saveGoalIssues(r *http.Request) (any, error) {
+// saveIssues saves the pull of a request, of the issues of the user's plan
+// that key names.
+func (s *Server) saveIssues(r *http.Request, q planStatements, key string) (any, error) {
 	u := userFrom(r.Context())
 	var body treehubv1.SaveGoalIssuesRequest
 	if err := readJSONUpTo(r, &body, maxIssuesBody); err != nil {
@@ -290,12 +332,11 @@ func (s *Server) saveGoalIssues(r *http.Request) (any, error) {
 	if len(body.Keys) > maxGoalIssues || len(body.Items) > maxGoalIssues {
 		return nil, badRequest("invalid_body", fmt.Errorf("at most %d issues", maxGoalIssues))
 	}
-	at, err := s.timeParam("checked_at", body.CheckedAt)
-	if err != nil {
-		return nil, err
+	if !isJSONObject(body.Read, maxIssuesRead) {
+		return nil, badRequest("invalid_body", fmt.Errorf("expected until when each Jira is read, a JSON object of at most %d bytes", maxIssuesRead))
 	}
-	for _, key := range body.Keys {
-		if !validIssueKey(key) {
+	for _, issue := range body.Keys {
+		if !validIssueKey(issue) {
 			return nil, badRequest("invalid_body", errors.New("expected the keys of the issues"))
 		}
 	}
@@ -310,7 +351,7 @@ func (s *Server) saveGoalIssues(r *http.Request) (any, error) {
 		}
 		items = append(items, savedIssue{Key: it.Key, State: it.State})
 	}
-	read, err := json.Marshal(items)
+	saved, err := json.Marshal(items)
 	if err != nil {
 		return nil, err
 	}
@@ -321,9 +362,9 @@ func (s *Server) saveGoalIssues(r *http.Request) (any, error) {
 
 	version := int64(body.Version)
 	results, err := s.Transact(r.Context(), []db.Statement{
-		{Query: saveIssuesQuery, Args: []any{string(read), u.Login, version}},
-		{Query: dropIssuesQuery, Args: []any{string(keys), u.Login, version}},
-		{Query: moveIssuesQuery, Args: []any{at, u.Login, version}},
+		{Query: q.saveIssues, Args: []any{string(saved), key, version, u.Login}},
+		{Query: q.dropIssues, Args: []any{string(keys), key, version, u.Login}},
+		{Query: q.moveIssues, Args: []any{body.Read, key, version, u.Login}},
 	})
 	if err != nil {
 		return nil, err
@@ -339,6 +380,11 @@ func (s *Server) saveGoalIssues(r *http.Request) (any, error) {
 	}
 	tellRoom(r, moved[0].Doc)
 	return &treehubv1.OkResponse{Ok: true}, nil
+}
+
+// saveGoalIssues handles POST /api/goals/issues.
+func (s *Server) saveGoalIssues(r *http.Request) (any, error) {
+	return s.saveIssues(r, goalStatements, userFrom(r.Context()).Login)
 }
 
 // deleteGoals is idempotent: removing a missing plan succeeds. The lists of

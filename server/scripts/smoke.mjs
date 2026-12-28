@@ -111,6 +111,8 @@ async function main() {
     check(a.error === "login_required", "error code", a);
     const g = await expectJSON("PUT", "/api/goals?version=0", 401);
     check(g.error === "login_required", "error code", g);
+    const s = await expectJSON("POST", "/api/sprints", 401);
+    check(s.error === "login_required", "error code", s);
     ok("401 login_required without a token");
   }
 
@@ -419,34 +421,39 @@ async function main() {
     await read(JSON.stringify({ merged: [] }), "yesterday", 400);
     ok("goals GET / PUT / progress (+ versions, reads in order, validation)");
 
-    // The issues of the plan follow Jira like the queue follows GitHub: a pull is saved from the version it started from.
+    // The issues of the plan follow Jira like the queue follows GitHub: a pull is saved from the version it started from,
+    // with until when each Jira is read from then on: Apache's, and a site of Jira Cloud.
     const state = (status) => JSON.stringify({ status });
-    const pull = (version, status, keys, items, checkedAt) =>
-      expectJSON("POST", "/api/goals/issues", status, { token: session, body: { version, checked_at: checkedAt, keys, items } });
+    const cloud = "example.atlassian.net/TEAM-12";
+    const apache = JSON.stringify({ "": at(9) });
+    const both = JSON.stringify({ "": at(5), "example.atlassian.net": at(4) });
+    const pull = (version, status, keys, items, read) =>
+      expectJSON("POST", "/api/goals/issues", status, { token: session, body: { version, read, keys, items } });
     const issues = async () => {
       const g = await expectJSON("GET", "/api/goals", 200, { token: session });
-      return { version: g.issues_version || 0, at: g.issues_checked_at, list: (g.issues || []).map((i) => `${i.key} ${i.state}`).join(", ") };
+      return { version: g.issues_version || 0, read: g.issues_read, list: (g.issues || []).map((i) => `${i.key} ${i.state}`).join(", ") };
     };
-    check((await issues()).version === 0 && (await issues()).list === "", "no issues at first", await issues());
-    await pull(0, 200, ["HDDS-1", "RATIS-2"], [{ key: "RATIS-2", state: state("Open") }, { key: "HDDS-1", state: state("Open") }], at(9));
+    const unread = await issues();
+    check(unread.version === 0 && unread.list === "" && unread.read === "{}", "no issues at first", unread);
+    await pull(0, 200, ["HDDS-1", "RATIS-2"], [{ key: "RATIS-2", state: state("Open") }, { key: "HDDS-1", state: state("Open") }], apache);
     const pulled = await issues();
-    check(pulled.version === 1 && pulled.list === `HDDS-1 ${state("Open")}, RATIS-2 ${state("Open")}` && pulled.at, "the first pull of the issues", pulled);
-    const twice = await pull(0, 409, ["HDDS-1"], [{ key: "HDDS-1", state: state("Resolved") }], at(8));
+    check(pulled.version === 1 && pulled.list === `HDDS-1 ${state("Open")}, RATIS-2 ${state("Open")}` && pulled.read === apache, "the first pull of the issues", pulled);
+    const twice = await pull(0, 409, ["HDDS-1"], [{ key: "HDDS-1", state: state("Resolved") }], both);
     check(twice.error === "version_conflict" && (await issues()).list === pulled.list, "a pull from an older version", twice);
-    await pull(1, 200, ["HDDS-1", "HDDS-3"], [{ key: "HDDS-1", state: state("Resolved") }, { key: "HDDS-3", state: state("Open") }], at(5));
+    await pull(1, 200, ["HDDS-1", cloud], [{ key: "HDDS-1", state: state("Resolved") }, { key: cloud, state: state("To Do") }], both);
     const changed = await issues();
-    check(changed.version === 2 && changed.list === `HDDS-1 ${state("Resolved")}, HDDS-3 ${state("Open")}` && changed.at > pulled.at, "a pull with a change, a new issue and one less", changed);
-    await pull(2, 200, ["HDDS-1", "HDDS-3"], [], at(8));
+    check(changed.version === 2 && changed.list === `HDDS-1 ${state("Resolved")}, ${cloud} ${state("To Do")}` && changed.read === both, "a pull with a change, a new issue of another Jira and one less", changed);
+    await pull(2, 200, ["HDDS-1", cloud], [], apache);
     const moved = await issues();
-    check(moved.version === 3 && moved.list === changed.list && moved.at === changed.at, "a pull without changes; the time doesn't go back", moved);
+    check(moved.version === 3 && moved.list === changed.list && moved.read === apache, "a pull without changes says until when Jira is read, as it is", moved);
     const kept = await put(3, 200, { plan: plan("Fourth") });
     check(kept.version === 4 && kept.issues_version === 3 && kept.issues.length === 2, "a change of the plan keeps the issues", kept);
-    for (const [keys, items] of [[["hdds-1"], []], [["HDDS-1) OR (key = X-1"], []], [["HDDS-1"], [{ key: "HDDS-1", state: "[]" }]], [["HDDS-1"], [{ state: "{}" }]]]) {
-      const bad = await pull(3, 400, keys, items, at(1));
+    for (const [keys, items] of [[["hdds-1"], []], [["HDDS-1) OR (key = X-1"], []], [["localhost/TEAM-12"], []], [["HDDS-1"], [{ key: "HDDS-1", state: "[]" }]], [["HDDS-1"], [{ state: "{}" }]]]) {
+      const bad = await pull(3, 400, keys, items, apache);
       check(bad.error === "invalid_body", "invalid issues", bad);
     }
-    await pull(3, 400, ["HDDS-1"], [], "yesterday");
-    ok("goal issues POST (+ versions, changes, removal, validation)");
+    for (const read of [undefined, "yesterday", "[]"]) await pull(3, 400, ["HDDS-1"], [], read);
+    ok("goal issues POST (+ versions, changes, removal, each Jira, validation)");
 
     const del = await expectJSON("DELETE", "/api/goals", 200, { token: session });
     check(del.ok === true, "DELETE goals", del);
@@ -455,9 +462,89 @@ async function main() {
     check(Object.keys(gone).length === 0, "goals still there after DELETE", gone);
     const lost = await put(4, 409, { plan: plan("Changed after it was deleted") });
     check(lost.error === "version_conflict", "a change of a deleted plan", lost);
-    const late = await expectJSON("POST", "/api/goals/issues", 409, { token: session, body: { version: 3, checked_at: new Date().toISOString(), keys: ["HDDS-1"], items: [] } });
+    const late = await expectJSON("POST", "/api/goals/issues", 409, { token: session, body: { version: 3, read: "{}", keys: ["HDDS-1"], items: [] } });
     check(late.error === "version_conflict", "a pull of the issues of a deleted plan", late);
     ok("goals DELETE (idempotent), and no change of a deleted plan, nor of its issues");
+  }
+
+  // Sprint plans.
+  {
+    const at = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+    const none = await expectJSON("GET", "/api/sprints", 200, { token: session });
+    check(Object.keys(none).length === 0, "no sprint plans at first", none);
+    const made = await expectJSON("POST", "/api/sprints", 200, { token: session, body: { title: "  Sprint 12  " } });
+    check(/^[0-9a-f]{32}$/.test(made.id) && made.title === "Sprint 12" && made.owner === login && made.created_at && made.issues_read === "{}", "POST a sprint plan", made);
+    const path = `/api/sprints/${made.id}`;
+    const next = await expectJSON("POST", "/api/sprints", 200, { token: session, body: { title: "Sprint 13" } });
+    const renamed = await expectJSON("PUT", path, 200, { token: session, body: { title: "Sprint 12, again" } });
+    check(renamed.id === made.id && renamed.title === "Sprint 12, again" && renamed.created_at === made.created_at, "PUT another title", renamed);
+    const list = await expectJSON("GET", "/api/sprints", 200, { token: session });
+    check(list.plans.map((p) => `${p.owner}: ${p.title}`).join() === `${login}: Sprint 13,${login}: Sprint 12, again` && list.plans[0].id === next.id, "GET sprint plans, the newest first", list);
+    for (const body of [{}, { title: " " }, { title: "x".repeat(101) }]) {
+      const bad = await expectJSON("POST", "/api/sprints", 400, { token: session, body });
+      check(bad.error === "invalid_body", "invalid title", bad);
+    }
+    for (const id of ["0".repeat(32), "sprint-12", made.id.toUpperCase() + "A"]) {
+      const missing = await expectJSON("GET", `/api/sprints/${id}`, 404, { token: session });
+      check(missing.error === "not_found", "a plan that isn't there", missing);
+    }
+    ok("sprint plans POST / GET / PUT (+ the newest first, validation, 404)");
+
+    // What the browsers of its user read for a plan, on GitHub and in Jira, like for the goals. Each plan has its own.
+    const progress = JSON.stringify({ merged: [1] });
+    const found = await expectJSON("PUT", `${path}/progress`, 200, { token: session, body: { progress, checked_at: at(5) } });
+    check(found.progress === progress && found.checked_at && found.title === "Sprint 12, again", "PUT progress", found);
+    const older = await expectJSON("PUT", `${path}/progress`, 200, { token: session, body: { progress: "{}", checked_at: at(10) } });
+    check(older.progress === progress && older.checked_at === found.checked_at, "an older read doesn't replace a later one", older);
+    const issue = { key: "example.atlassian.net/TEAM-12", state: JSON.stringify({ status: "To Do" }) };
+    const read = JSON.stringify({ "": at(5), "example.atlassian.net": at(4) });
+    const pull = (version, status, token = session) =>
+      expectJSON("POST", `${path}/issues`, status, { token, body: { version, read, keys: ["HDDS-1", issue.key], items: [issue] } });
+    check((await pull(0, 200)).ok === true, "a pull of the issues");
+    check((await pull(0, 409)).error === "version_conflict", "a pull from an older version");
+    const plan = await expectJSON("GET", path, 200, { token: session });
+    check(plan.issues_version === 1 && plan.issues_read === read && JSON.stringify(plan.issues) === JSON.stringify([issue]) && plan.progress === progress, "GET a sprint plan", plan);
+    const other = await expectJSON("GET", `/api/sprints/${next.id}`, 200, { token: session });
+    check(other.title === "Sprint 13" && other.progress === undefined && other.issues === undefined && other.issues_read === "{}", "nothing was read for the other plan", other);
+    ok("sprint plan progress and issues (+ reads in order, versions, each plan its own)");
+
+    // Shared with someone: they read all of the plan and may write its document, but change nothing else of it.
+    const friend = `${login}-friend`;
+    const guest = await devLogin(friend);
+    const unshared = await expectJSON("GET", path, 404, { token: guest });
+    check(unshared.error === "not_found", "a plan that isn't shared", unshared);
+    const shared = await expectJSON("PUT", `${path}/shares`, 200, { token: session, body: { guests: [friend.toUpperCase(), "octocat"] } });
+    check(JSON.stringify(shared.shared_with) === JSON.stringify(["octocat", friend]), "PUT shares", shared);
+    const theirs = await expectJSON("GET", path, 200, { token: guest });
+    check(theirs.owner === login && theirs.shared_with === undefined && theirs.progress === progress && theirs.issues.length === 1, "a guest reads the plan", theirs);
+    const listed = await expectJSON("GET", "/api/sprints", 200, { token: guest });
+    check(listed.plans.length === 1 && listed.plans[0].id === made.id, "a guest lists the plan", listed);
+    const live = await expectJSON("GET", `${path}/live`, 200, { token: guest });
+    check(live.doc === made.id && live.login === friend && live.owner === undefined, "GET live as a guest", live);
+    const mine = await expectJSON("GET", `${path}/live`, 200, { token: session });
+    check(mine.doc === made.id && mine.login === login && mine.owner === true, "GET live as its user", mine);
+    await expectJSON("PUT", path, 404, { token: guest, body: { title: "Theirs" } });
+    await expectJSON("PUT", `${path}/shares`, 404, { token: guest, body: { guests: [] } });
+    await expectJSON("PUT", `${path}/progress`, 404, { token: guest, body: { progress: "{}", checked_at: at(0) } });
+    await pull(1, 409, guest);
+    await expectJSON("DELETE", path, 200, { token: guest });
+    const still = await expectJSON("GET", path, 200, { token: session });
+    check(still.title === "Sprint 12, again" && still.progress === progress && still.issues_version === 1 && still.shared_with.length === 2, "a guest changed the plan", still);
+    const alone = await expectJSON("PUT", `${path}/shares`, 200, { token: session, body: { guests: [] } });
+    check(alone.shared_with === undefined, "PUT no shares", alone);
+    await expectJSON("GET", `${path}/live`, 404, { token: guest });
+    await expectJSON("DELETE", "/api/me", 200, { token: guest });
+    ok("sprint plan shares and live (+ what a guest reads, and may not change)");
+
+    const del = await expectJSON("DELETE", path, 200, { token: session });
+    check(del.ok === true, "DELETE a sprint plan", del);
+    await expectJSON("DELETE", path, 200, { token: session });
+    await expectJSON("GET", path, 404, { token: session });
+    check((await pull(1, 409)).error === "version_conflict", "a pull of the issues of a deleted plan");
+    await expectJSON("DELETE", `/api/sprints/${next.id}`, 200, { token: session });
+    const gone = await expectJSON("GET", "/api/sprints", 200, { token: session });
+    check(Object.keys(gone).length === 0, "sprint plans still there after DELETE", gone);
+    ok("sprint plans DELETE (idempotent), and no change of a deleted plan");
   }
 
   // A rename keeps data and sessions, which needs D1 to run ON UPDATE CASCADE.
@@ -470,7 +557,8 @@ async function main() {
     await expectJSON("PUT", "/api/history/pulls/octo-org/rename-check/7", 200, { token: session, body: { title: "Rename check" } });
     await expectJSON("PUT", "/api/goals?version=0", 200, { token: session, body: { plan: "{}" } });
     const issue = { key: "HDDS-7", state: "{}" };
-    await expectJSON("POST", "/api/goals/issues", 200, { token: session, body: { version: 0, checked_at: new Date().toISOString(), keys: ["HDDS-7"], items: [issue] } });
+    await expectJSON("POST", "/api/goals/issues", 200, { token: session, body: { version: 0, read: "{}", keys: ["HDDS-7"], items: [issue] } });
+    const sprint = await expectJSON("POST", "/api/sprints", 200, { token: session, body: { title: "Rename check" } });
     const renamed = login.toUpperCase();
     await devLogin(renamed);
     const me = await expectJSON("GET", "/api/me", 200, { token: session });
@@ -488,7 +576,10 @@ async function main() {
     check(goals.plan === "{}" && goals.version === 1, "goals lost by the rename", goals);
     check(JSON.stringify(goals.issues) === JSON.stringify([issue]) && goals.issues_version === 1, "issues of the goals lost by the rename", goals);
     await expectJSON("DELETE", "/api/goals", 200, { token: session });
-    ok(`rename ${login} -> ${renamed} keeps the session, bookmarks, queue, history and goals`);
+    const sprints = await expectJSON("GET", "/api/sprints", 200, { token: session });
+    check((sprints.plans || []).some((p) => p.id === sprint.id && p.owner === renamed), "sprint plan lost by the rename", sprints);
+    await expectJSON("DELETE", `/api/sprints/${sprint.id}`, 200, { token: session });
+    ok(`rename ${login} -> ${renamed} keeps the session, bookmarks, queue, history, goals and sprint plans`);
   }
 
   // Sign out everywhere revokes the session.
@@ -511,6 +602,7 @@ async function main() {
     await expectJSON("POST", "/api/activity", 200, { token: before, body: { items: [{ id: "event:9", at: new Date().toISOString(), details: "{}" }] } });
     await expectJSON("PUT", "/api/activity/status", 200, { token: before, body: { paused: true } });
     await expectJSON("PUT", "/api/goals?version=0", 200, { token: before, body: { plan: "{}" } });
+    await expectJSON("POST", "/api/sprints", 200, { token: before, body: { title: "Delete check" } });
     const del = await expectJSON("DELETE", "/api/me", 200, { token: before });
     check(del.ok === true, "DELETE /api/me", del);
     const gone = await expectJSON("GET", "/api/me", 401, { token: before });
@@ -531,6 +623,8 @@ async function main() {
     check((activity.items || []).length === 0 && Object.keys(activity.status).length === 0, "fresh account has old activity", activity);
     const goals = await expectJSON("GET", "/api/goals", 200, { token: fresh });
     check(Object.keys(goals).length === 0, "fresh account has old goals", goals);
+    const sprints = await expectJSON("GET", "/api/sprints", 200, { token: fresh });
+    check(Object.keys(sprints).length === 0, "fresh account has old sprint plans", sprints);
     const still = await expectJSON("GET", "/api/me", 401, { token: before });
     check(still.error === "login_required", "old session revived by signing up again", still);
     await expectJSON("DELETE", "/api/me", 200, { token: fresh });

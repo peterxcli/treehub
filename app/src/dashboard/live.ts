@@ -1,5 +1,6 @@
 // The lists of a plan, live: the document that this browser shares with the others that have them open (see
-// lib/lists.ts), through the room of the plan on the backend (server/worker-shim/room.mjs), over a WebSocket.
+// lib/lists.ts), through the room of the plan on the backend (server/worker-shim/room.mjs), over a WebSocket. The
+// plan is the user's goals or those that another shares with them, or a sprint plan.
 // - What the user changes goes to the room at once, which passes it on to the others and keeps it. Until the room
 //   says it kept a change, the change waits here, and goes again after a break: the document takes it twice as once.
 // - What the others change comes from the room, and all of the document when this browser comes in.
@@ -13,7 +14,7 @@ import {state} from './store.ts';
 
 /** Where a user is in the lists: what they selected in one of them, and where their pointer is. */
 export interface Presence {
-  /** The list (the id of its phase) that the caret is in, with what is selected there */
+  /** The list (how its text is named in the document) that the caret is in, with what is selected there */
   list?: string;
   held?: Held;
   /**
@@ -34,6 +35,9 @@ export interface Peer {
   agent: string;
   presence: Presence;
 }
+
+/** The colors of the other browsers: each shows in one that the others in the room don't, by its `slot`. */
+export const PEER_COLORS = ['#bf3989', '#1a7f37', '#bc4c00', '#8250df', '#1b7c83', '#9a6700', '#cf222e', '#6639ba'];
 
 export interface Me {
   id: number;
@@ -109,12 +113,12 @@ export class Live {
   private closed = false;
 
   /**
-   * @param of whose plan, when it isn't the user's own
+   * @param path where the room of the plan answers on the backend, like "/api/goals/live"
    * @param on what to do when the room says that something else of the plan changed on the backend (`changed`),
    *   or that the plan is gone, or not shared with the user anymore (`gone`)
    */
   constructor(
-    private readonly of: string | undefined,
+    private readonly path: string,
     private readonly on: {changed: () => void; gone: () => void}
   ) {
     this.connect();
@@ -123,9 +127,8 @@ export class Live {
   private connect() {
     const session = state.auth && state.auth.session;
     if (this.closed || !session) return;
-    const url = `${API_URL.replace(/^http/, 'ws')}/api/goals/live${this.of ? `?of=${encodeURIComponent(this.of)}` : ''}`;
     // A socket can't send headers: the session goes as a protocol
-    const socket = new WebSocket(url, [PROTOCOL, session]);
+    const socket = new WebSocket(`${API_URL.replace(/^http/, 'ws')}${this.path}`, [PROTOCOL, session]);
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
     this.loaded = false;

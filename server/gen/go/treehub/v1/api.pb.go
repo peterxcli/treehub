@@ -1787,10 +1787,12 @@ type Goals struct {
 	// into it.
 	Progress  *string `protobuf:"bytes,3,opt,name=progress,proto3,oneof" json:"progress,omitempty"`
 	CheckedAt *string `protobuf:"bytes,4,opt,name=checked_at,json=checkedAt,proto3,oneof" json:"checked_at,omitempty"` // RFC 3339; absent before the first read
-	// The issues in Apache's Jira that the plan links to, as the user's browsers read them there, by key
-	Issues          []*GoalIssue `protobuf:"bytes,5,rep,name=issues,proto3" json:"issues,omitempty"`
-	IssuesVersion   int32        `protobuf:"varint,6,opt,name=issues_version,json=issuesVersion,proto3" json:"issues_version,omitempty"`              // of the issues, to save a pull made from it (SaveGoalIssuesRequest)
-	IssuesCheckedAt *string      `protobuf:"bytes,7,opt,name=issues_checked_at,json=issuesCheckedAt,proto3,oneof" json:"issues_checked_at,omitempty"` // RFC 3339, until when the changes in Jira are in the issues. Absent at first
+	// The issues in Jira that the plan links to, as the user's browsers read them there, by key
+	Issues        []*GoalIssue `protobuf:"bytes,5,rep,name=issues,proto3" json:"issues,omitempty"`
+	IssuesVersion int32        `protobuf:"varint,6,opt,name=issues_version,json=issuesVersion,proto3" json:"issues_version,omitempty"` // of the issues, to save a pull made from it (SaveGoalIssuesRequest)
+	// Until when the issues have what changed in Jira: a JSON object that says it for each Jira they come from, by its
+	// site ("" for Apache's), as an RFC 3339 time. "{}" before the first pull. The server doesn't look into it.
+	IssuesRead string `protobuf:"bytes,7,opt,name=issues_read,json=issuesRead,proto3" json:"issues_read,omitempty"`
 	// Who the user shares the plan with: logins on GitHub, in lower case (PutGoalSharesRequest)
 	SharedWith []string `protobuf:"bytes,8,rep,name=shared_with,json=sharedWith,proto3" json:"shared_with,omitempty"`
 	// Whose plans are shared with the user: their logins. Also without a plan of their own
@@ -1871,9 +1873,9 @@ func (x *Goals) GetIssuesVersion() int32 {
 	return 0
 }
 
-func (x *Goals) GetIssuesCheckedAt() string {
-	if x != nil && x.IssuesCheckedAt != nil {
-		return *x.IssuesCheckedAt
+func (x *Goals) GetIssuesRead() string {
+	if x != nil {
+		return x.IssuesRead
 	}
 	return ""
 }
@@ -1892,9 +1894,12 @@ func (x *Goals) GetOthers() []string {
 	return nil
 }
 
+// An issue that a plan links to (Goals, SprintPlan), in one of several Jiras: Apache's, or a site of Jira Cloud.
 type GoalIssue struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Key   string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"` // in Jira, like "HDDS-1234"
+	// What names it: for Apache's Jira its key there, like "HDDS-1234"; for Jira Cloud the site and the key, like
+	// "example.atlassian.net/TEAM-12"
+	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// JSON (JiraIssue in app/src/lib/goals.ts), at most 4 KB. The server doesn't look into it.
 	State         string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1994,6 +1999,8 @@ func (x *PutGoalsRequest) GetPlan() string {
 // Body of PUT /api/goals/shares: who the user shares their plan with, instead of who it was shared with before. They
 // may read the plan, with how far the user is and its issues (GET /api/goals?of=), and write its lists. Returns the
 // Goals; 404 not_found without a plan.
+//
+// Also the body of PUT /api/sprints/{id}/shares, for a sprint plan of the user. Returns the SprintPlan.
 type PutGoalSharesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Logins on GitHub, in any case, at most 20, not the user's own. They need no TreeHub account yet
@@ -2042,6 +2049,8 @@ func (x *PutGoalSharesRequest) GetGuests() []string {
 // GET /api/goals/live, and GET /api/goals/live?of= for the plan that the user `of` shares with this one: where the
 // lists of the plan are written. The Worker asks for it before it connects a browser to the editors of that document
 // (worker-shim); 404 not_found when there is no such plan.
+//
+// Also what GET /api/sprints/{id}/live answers, for the document of a sprint plan.
 type GoalsLive struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Doc           string                 `protobuf:"bytes,1,opt,name=doc,proto3" json:"doc,omitempty"`      // names the lists of the plan: a new name for each plan a user makes
@@ -2104,6 +2113,8 @@ func (x *GoalsLive) GetOwner() bool {
 
 // Body of PUT /api/goals/progress: what a browser read on GitHub, and when it started to. An older read than the one
 // saved changes nothing. Returns the Goals as they are then.
+//
+// Also the body of PUT /api/sprints/{id}/progress, for a sprint plan of the user. Returns the SprintPlan as it is then.
 type SaveGoalsProgressRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Progress      string                 `protobuf:"bytes,1,opt,name=progress,proto3" json:"progress,omitempty"`
@@ -2159,12 +2170,17 @@ func (x *SaveGoalsProgressRequest) GetCheckedAt() string {
 // Body of POST /api/goals/issues: what a browser read in Jira since it got the Goals. All of it is saved in one
 // transaction, or nothing if the issues have another version by then, or the plan is gone: 409 version_conflict, as
 // another browser pulled meanwhile. (This version only counts pulls.)
+//
+// Also the body of POST /api/sprints/{id}/issues, for a sprint plan of the user: what a browser read since it got the
+// SprintPlan. A plan of somebody else is refused as one that is gone. Both return an OkResponse.
 type SaveGoalIssuesRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Version       int32                  `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`                     // issues_version of the Goals
-	CheckedAt     string                 `protobuf:"bytes,2,opt,name=checked_at,json=checkedAt,proto3" json:"checked_at,omitempty"` // RFC 3339: until when the issues have the changes in Jira. It never goes back
-	Keys          []string               `protobuf:"bytes,3,rep,name=keys,proto3" json:"keys,omitempty"`                            // of all the issues the plan links to, at most 200: the others are removed
-	Items         []*GoalIssue           `protobuf:"bytes,4,rep,name=items,proto3" json:"items,omitempty"`                          // those read: the ones not there yet, and those that changed. None if nothing changed
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Version int32                  `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"` // issues_version of the Goals, or of the SprintPlan
+	// Until when the issues have what changed in Jira, from this pull on: issues_read of the Goals or of the SprintPlan,
+	// a JSON object of at most 4 KB. It replaces the one saved
+	Read          string       `protobuf:"bytes,2,opt,name=read,proto3" json:"read,omitempty"`
+	Keys          []string     `protobuf:"bytes,3,rep,name=keys,proto3" json:"keys,omitempty"`   // of all the issues the plan links to, at most 200: the others are removed
+	Items         []*GoalIssue `protobuf:"bytes,4,rep,name=items,proto3" json:"items,omitempty"` // those read: the ones not there yet, and those that changed. None if nothing changed
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2206,9 +2222,9 @@ func (x *SaveGoalIssuesRequest) GetVersion() int32 {
 	return 0
 }
 
-func (x *SaveGoalIssuesRequest) GetCheckedAt() string {
+func (x *SaveGoalIssuesRequest) GetRead() string {
 	if x != nil {
-		return x.CheckedAt
+		return x.Read
 	}
 	return ""
 }
@@ -2225,6 +2241,222 @@ func (x *SaveGoalIssuesRequest) GetItems() []*GoalIssue {
 		return x.Items
 	}
 	return nil
+}
+
+// A sprint plan (GET /api/sprints/{id}): another kind of plan, of which a user makes up to 50. It is a title and one
+// document, which the editors of the plan write together like the lists of the goals (GoalsLive, from
+// GET /api/sprints/{id}/live), with what the browsers of its user read of what the document links to: on GitHub, and
+// the issues in Jira. Those the plan is shared with read all of it and write the document; only its user changes the
+// rest. 404 not_found when there is no such plan, or it isn't shared with the user: here, and wherever a plan is named.
+type SprintPlan struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"` // names the plan and its document: 32 hexadecimal digits, a new name for each plan
+	Title     string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Owner     string                 `protobuf:"bytes,3,opt,name=owner,proto3" json:"owner,omitempty"`                          // whose plan it is: their login on GitHub
+	CreatedAt string                 `protobuf:"bytes,4,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"` // RFC 3339
+	// What GitHub said at checked_at: JSON, at most 128 KB. The server doesn't look into it.
+	Progress  *string `protobuf:"bytes,5,opt,name=progress,proto3,oneof" json:"progress,omitempty"`
+	CheckedAt *string `protobuf:"bytes,6,opt,name=checked_at,json=checkedAt,proto3,oneof" json:"checked_at,omitempty"` // RFC 3339; absent before the first read
+	// The issues in Jira that the plan links to, as the browsers of its user read them there, by key
+	Issues        []*GoalIssue `protobuf:"bytes,7,rep,name=issues,proto3" json:"issues,omitempty"`
+	IssuesVersion int32        `protobuf:"varint,8,opt,name=issues_version,json=issuesVersion,proto3" json:"issues_version,omitempty"` // of the issues, to save a pull made from it (SaveGoalIssuesRequest)
+	IssuesRead    string       `protobuf:"bytes,9,opt,name=issues_read,json=issuesRead,proto3" json:"issues_read,omitempty"`           // as Goals.issues_read
+	// Who the plan is shared with: logins on GitHub, in lower case (PutGoalSharesRequest). Only told to its user
+	SharedWith    []string `protobuf:"bytes,10,rep,name=shared_with,json=sharedWith,proto3" json:"shared_with,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SprintPlan) Reset() {
+	*x = SprintPlan{}
+	mi := &file_treehub_v1_api_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SprintPlan) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SprintPlan) ProtoMessage() {}
+
+func (x *SprintPlan) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SprintPlan.ProtoReflect.Descriptor instead.
+func (*SprintPlan) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *SprintPlan) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *SprintPlan) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *SprintPlan) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *SprintPlan) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *SprintPlan) GetProgress() string {
+	if x != nil && x.Progress != nil {
+		return *x.Progress
+	}
+	return ""
+}
+
+func (x *SprintPlan) GetCheckedAt() string {
+	if x != nil && x.CheckedAt != nil {
+		return *x.CheckedAt
+	}
+	return ""
+}
+
+func (x *SprintPlan) GetIssues() []*GoalIssue {
+	if x != nil {
+		return x.Issues
+	}
+	return nil
+}
+
+func (x *SprintPlan) GetIssuesVersion() int32 {
+	if x != nil {
+		return x.IssuesVersion
+	}
+	return 0
+}
+
+func (x *SprintPlan) GetIssuesRead() string {
+	if x != nil {
+		return x.IssuesRead
+	}
+	return ""
+}
+
+func (x *SprintPlan) GetSharedWith() []string {
+	if x != nil {
+		return x.SharedWith
+	}
+	return nil
+}
+
+// GET /api/sprints: the sprint plans of the user, and those shared with them, newest first.
+type SprintPlans struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Plans         []*SprintPlan          `protobuf:"bytes,1,rep,name=plans,proto3" json:"plans,omitempty"` // each with its id, title, owner and created_at only
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SprintPlans) Reset() {
+	*x = SprintPlans{}
+	mi := &file_treehub_v1_api_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SprintPlans) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SprintPlans) ProtoMessage() {}
+
+func (x *SprintPlans) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SprintPlans.ProtoReflect.Descriptor instead.
+func (*SprintPlans) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *SprintPlans) GetPlans() []*SprintPlan {
+	if x != nil {
+		return x.Plans
+	}
+	return nil
+}
+
+// Body of POST /api/sprints, which makes a plan, and of PUT /api/sprints/{id}, which renames one of the user. Both
+// return the SprintPlan; a user who has 50 plans makes no more (400 limit_reached). DELETE /api/sprints/{id} removes a
+// plan of the user with its document, what was read for it and who it is shared with.
+type PutSprintPlanRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Title         string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"` // 1 to 100 characters, once trimmed
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PutSprintPlanRequest) Reset() {
+	*x = PutSprintPlanRequest{}
+	mi := &file_treehub_v1_api_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PutSprintPlanRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PutSprintPlanRequest) ProtoMessage() {}
+
+func (x *PutSprintPlanRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_treehub_v1_api_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PutSprintPlanRequest.ProtoReflect.Descriptor instead.
+func (*PutSprintPlanRequest) Descriptor() ([]byte, []int) {
+	return file_treehub_v1_api_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *PutSprintPlanRequest) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
 }
 
 var File_treehub_v1_api_proto protoreflect.FileDescriptor
@@ -2397,7 +2629,7 @@ const file_treehub_v1_api_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2\x18.treehub.v1.ActivityItemR\x05items\x12\"\n" +
 	"\n" +
 	"checked_at\x18\x02 \x01(\tH\x00R\tcheckedAt\x88\x01\x01B\r\n" +
-	"\v_checked_at\"\xfa\x02\n" +
+	"\v_checked_at\"\xd4\x02\n" +
 	"\x05Goals\x12\x17\n" +
 	"\x04plan\x18\x01 \x01(\tH\x00R\x04plan\x88\x01\x01\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x05R\aversion\x12\x1f\n" +
@@ -2405,15 +2637,15 @@ const file_treehub_v1_api_proto_rawDesc = "" +
 	"\n" +
 	"checked_at\x18\x04 \x01(\tH\x02R\tcheckedAt\x88\x01\x01\x12-\n" +
 	"\x06issues\x18\x05 \x03(\v2\x15.treehub.v1.GoalIssueR\x06issues\x12%\n" +
-	"\x0eissues_version\x18\x06 \x01(\x05R\rissuesVersion\x12/\n" +
-	"\x11issues_checked_at\x18\a \x01(\tH\x03R\x0fissuesCheckedAt\x88\x01\x01\x12\x1f\n" +
+	"\x0eissues_version\x18\x06 \x01(\x05R\rissuesVersion\x12\x1f\n" +
+	"\vissues_read\x18\a \x01(\tR\n" +
+	"issuesRead\x12\x1f\n" +
 	"\vshared_with\x18\b \x03(\tR\n" +
 	"sharedWith\x12\x16\n" +
 	"\x06others\x18\t \x03(\tR\x06othersB\a\n" +
 	"\x05_planB\v\n" +
 	"\t_progressB\r\n" +
-	"\v_checked_atB\x14\n" +
-	"\x12_issues_checked_at\"3\n" +
+	"\v_checked_at\"3\n" +
 	"\tGoalIssue\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\"%\n" +
@@ -2428,13 +2660,35 @@ const file_treehub_v1_api_proto_rawDesc = "" +
 	"\x18SaveGoalsProgressRequest\x12\x1a\n" +
 	"\bprogress\x18\x01 \x01(\tR\bprogress\x12\x1d\n" +
 	"\n" +
-	"checked_at\x18\x02 \x01(\tR\tcheckedAt\"\x91\x01\n" +
+	"checked_at\x18\x02 \x01(\tR\tcheckedAt\"\x86\x01\n" +
 	"\x15SaveGoalIssuesRequest\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\x05R\aversion\x12\x1d\n" +
-	"\n" +
-	"checked_at\x18\x02 \x01(\tR\tcheckedAt\x12\x12\n" +
+	"\aversion\x18\x01 \x01(\x05R\aversion\x12\x12\n" +
+	"\x04read\x18\x02 \x01(\tR\x04read\x12\x12\n" +
 	"\x04keys\x18\x03 \x03(\tR\x04keys\x12+\n" +
-	"\x05items\x18\x04 \x03(\v2\x15.treehub.v1.GoalIssueR\x05itemsBAZ?github.com/peterxcli/treehub/server/gen/go/treehub/v1;treehubv1b\x06proto3"
+	"\x05items\x18\x04 \x03(\v2\x15.treehub.v1.GoalIssueR\x05items\"\xe0\x02\n" +
+	"\n" +
+	"SprintPlan\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
+	"\x05owner\x18\x03 \x01(\tR\x05owner\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\x04 \x01(\tR\tcreatedAt\x12\x1f\n" +
+	"\bprogress\x18\x05 \x01(\tH\x00R\bprogress\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"checked_at\x18\x06 \x01(\tH\x01R\tcheckedAt\x88\x01\x01\x12-\n" +
+	"\x06issues\x18\a \x03(\v2\x15.treehub.v1.GoalIssueR\x06issues\x12%\n" +
+	"\x0eissues_version\x18\b \x01(\x05R\rissuesVersion\x12\x1f\n" +
+	"\vissues_read\x18\t \x01(\tR\n" +
+	"issuesRead\x12\x1f\n" +
+	"\vshared_with\x18\n" +
+	" \x03(\tR\n" +
+	"sharedWithB\v\n" +
+	"\t_progressB\r\n" +
+	"\v_checked_at\";\n" +
+	"\vSprintPlans\x12,\n" +
+	"\x05plans\x18\x01 \x03(\v2\x16.treehub.v1.SprintPlanR\x05plans\",\n" +
+	"\x14PutSprintPlanRequest\x12\x14\n" +
+	"\x05title\x18\x01 \x01(\tR\x05titleBAZ?github.com/peterxcli/treehub/server/gen/go/treehub/v1;treehubv1b\x06proto3"
 
 var (
 	file_treehub_v1_api_proto_rawDescOnce sync.Once
@@ -2448,7 +2702,7 @@ func file_treehub_v1_api_proto_rawDescGZIP() []byte {
 	return file_treehub_v1_api_proto_rawDescData
 }
 
-var file_treehub_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
+var file_treehub_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_treehub_v1_api_proto_goTypes = []any{
 	(*User)(nil),                       // 0: treehub.v1.User
 	(*MeResponse)(nil),                 // 1: treehub.v1.MeResponse
@@ -2486,6 +2740,9 @@ var file_treehub_v1_api_proto_goTypes = []any{
 	(*GoalsLive)(nil),                  // 33: treehub.v1.GoalsLive
 	(*SaveGoalsProgressRequest)(nil),   // 34: treehub.v1.SaveGoalsProgressRequest
 	(*SaveGoalIssuesRequest)(nil),      // 35: treehub.v1.SaveGoalIssuesRequest
+	(*SprintPlan)(nil),                 // 36: treehub.v1.SprintPlan
+	(*SprintPlans)(nil),                // 37: treehub.v1.SprintPlans
+	(*PutSprintPlanRequest)(nil),       // 38: treehub.v1.PutSprintPlanRequest
 }
 var file_treehub_v1_api_proto_depIdxs = []int32{
 	0,  // 0: treehub.v1.MeResponse.user:type_name -> treehub.v1.User
@@ -2503,11 +2760,13 @@ var file_treehub_v1_api_proto_depIdxs = []int32{
 	25, // 12: treehub.v1.SaveActivityRequest.items:type_name -> treehub.v1.ActivityItem
 	30, // 13: treehub.v1.Goals.issues:type_name -> treehub.v1.GoalIssue
 	30, // 14: treehub.v1.SaveGoalIssuesRequest.items:type_name -> treehub.v1.GoalIssue
-	15, // [15:15] is the sub-list for method output_type
-	15, // [15:15] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	30, // 15: treehub.v1.SprintPlan.issues:type_name -> treehub.v1.GoalIssue
+	36, // 16: treehub.v1.SprintPlans.plans:type_name -> treehub.v1.SprintPlan
+	17, // [17:17] is the sub-list for method output_type
+	17, // [17:17] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_treehub_v1_api_proto_init() }
@@ -2535,13 +2794,14 @@ func file_treehub_v1_api_proto_init() {
 	file_treehub_v1_api_proto_msgTypes[27].OneofWrappers = []any{}
 	file_treehub_v1_api_proto_msgTypes[28].OneofWrappers = []any{}
 	file_treehub_v1_api_proto_msgTypes[29].OneofWrappers = []any{}
+	file_treehub_v1_api_proto_msgTypes[36].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_treehub_v1_api_proto_rawDesc), len(file_treehub_v1_api_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   36,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

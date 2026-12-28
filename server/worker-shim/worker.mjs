@@ -6,7 +6,7 @@ import "./wasm_exec.js";
 import { createRuntimeContext, loadModule } from "./runtime.mjs";
 import { PROTOCOL } from "./room.mjs";
 
-// The rooms of the plans, where the browsers share their lists (see room.mjs)
+// The rooms of the plans, where the browsers share the document of each (see room.mjs)
 export { GoalsRoom } from "./room.mjs";
 
 let mod;
@@ -79,24 +79,31 @@ async function serve(req, env, ctx) {
 
 const room = (env, doc) => env.GOALS.get(env.GOALS.idFromName(doc));
 
+/** The kind of plan whose room a browser asks for at this path. None at the other paths. */
+function liveKind(pathname) {
+  if (pathname === "/api/goals/live") return "goals";
+  if (/^\/api\/sprints\/[^/]+\/live$/.test(pathname)) return "sprints";
+}
+
 /**
- * Lets a browser into the room of a plan, with a WebSocket. A browser can't send headers with one: its session comes
- * as the second protocol it asks for. The API says whose it is, and the document of their plan or of the plan that is
- * shared with them (GET /api/goals/live), or refuses.
+ * Lets a browser into the room of a plan of this kind, with a WebSocket. A browser can't send headers with one: its
+ * session comes as the second protocol it asks for. The API says whose it is, and the document of their plan or of
+ * the plan that is shared with them (GET /api/goals/live, GET /api/sprints/{id}/live), or refuses.
  */
-async function live(req, env, ctx) {
+async function live(req, env, ctx, kind) {
   const [protocol, session] = (req.headers.get("Sec-WebSocket-Protocol") || "").split(",").map((each) => each.trim());
   if (protocol !== PROTOCOL || !session) return new Response(null, { status: 400 });
   const asked = await serve(new Request(req.url, { headers: { Authorization: `Bearer ${session}` } }), env, ctx);
   if (!asked.ok) return asked;
   const { doc, login, owner } = await asked.json();
   const url = new URL("https://room/live");
-  url.search = String(new URLSearchParams({ doc, login, owner: owner ? "1" : "" }));
+  url.search = String(new URLSearchParams({ kind, doc, login, owner: owner ? "1" : "" }));
   return room(env, doc).fetch(new Request(url, req));
 }
 
 async function fetch(req, env, ctx) {
-  if (req.headers.get("Upgrade") === "websocket" && new URL(req.url).pathname === "/api/goals/live") return live(req, env, ctx);
+  const kind = req.headers.get("Upgrade") === "websocket" && liveKind(new URL(req.url).pathname);
+  if (kind) return live(req, env, ctx, kind);
   const res = await serve(req, env, ctx);
   // The API changed something of a plan: its room tells the browsers that are in it
   const doc = res.headers.get("X-Goals-Doc");

@@ -17,7 +17,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file treehub/v1/api.proto.
  */
 export const file_treehub_v1_api: GenFile = /*@__PURE__*/
-  fileDesc("ChR0cmVlaHViL3YxL2FwaS5wcm90bxIKdHJlZWh1Yi52MSKEAQoEVXNlchINCgVsb2dpbhgBIAEoCRIVCglnaXRodWJfaWQYAiABKANCAjABEhEKBG5hbWUYAyABKAlIAIgBARIXCgphdmF0YXJfdXJsGAQgASgJSAGIAQESEgoKY3JlYXRlZF9hdBgFIAEoCUIHCgVfbmFtZUINCgtfYXZhdGFyX3VybCIsCgpNZVJlc3BvbnNlEh4KBHVzZXIYASABKAsyEC50cmVlaHViLnYxLlVzZXIiKQoWUmVmcmVzaFNlc3Npb25SZXNwb25zZRIPCgdzZXNzaW9uGAEgASgJIjIKGVJlZnJlc2hHaXRIdWJUb2tlblJlcXVlc3QSFQoNcmVmcmVzaF90b2tlbhgBIAEoCSK9AQoLR2l0SHViVG9rZW4SFAoMYWNjZXNzX3Rva2VuGAEgASgJEhcKCmV4cGlyZXNfYXQYAiABKAlIAIgBARIaCg1yZWZyZXNoX3Rva2VuGAMgASgJSAGIAQESJQoYcmVmcmVzaF90b2tlbl9leHBpcmVzX2F0GAQgASgJSAKIAQFCDQoLX2V4cGlyZXNfYXRCEAoOX3JlZnJlc2hfdG9rZW5CGwoZX3JlZnJlc2hfdG9rZW5fZXhwaXJlc19hdCJ7CghCb29rbWFyaxIMCgRyZXBvGAEgASgJEhIKCmNyZWF0ZWRfYXQYAiABKAkSEQoEbm90ZRgDIAEoCUgAiAEBEg8KB3ZlcnNpb24YBCABKAUSFAoHZGV0YWlscxgFIAEoCUgBiAEBQgcKBV9ub3RlQgoKCF9kZXRhaWxzIjAKElB1dEJvb2ttYXJrUmVxdWVzdBIRCgRub3RlGAEgASgJSACIAQFCBwoFX25vdGUiIAoQUGF0Y2hJdGVtUmVxdWVzdBIMCgRub3RlGAEgASgJIkEKGlNhdmVCb29rbWFya0RldGFpbHNSZXF1ZXN0EiMKBWl0ZW1zGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayJAChVMaXN0Qm9va21hcmtzUmVzcG9uc2USJwoJYm9va21hcmtzGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayKwAgoJUXVldWVJdGVtEgwKBHJlcG8YASABKAkSDgoGbnVtYmVyGAIgASgFEhIKBXRpdGxlGAMgASgJSACIAQESEAoIYWRkZWRfYXQYBCABKAkSGQoMbGFzdF9zZWVuX2F0GAUgASgJSAGIAQESEQoEbm90ZRgGIAEoCUgCiAEBEhgKC2ZpbmlzaGVkX2F0GAcgASgJSAOIAQESHgoRZmluaXNoZWRfaGVhZF9vaWQYCCABKAlIBIgBARIPCgd2ZXJzaW9uGAkgASgFEhIKBXN0YXRlGAogASgJSAWIAQFCCAoGX3RpdGxlQg8KDV9sYXN0X3NlZW5fYXRCBwoFX25vdGVCDgoMX2ZpbmlzaGVkX2F0QhQKEl9maW5pc2hlZF9oZWFkX29pZEIICgZfc3RhdGUicgoRTGlzdFF1ZXVlUmVzcG9uc2USJAoFaXRlbXMYASADKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbRIPCgd2ZXJzaW9uGAIgASgFEhcKCmNoZWNrZWRfYXQYAyABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJ4ChdTYXZlUXVldWVVcGRhdGVzUmVxdWVzdBIPCgd2ZXJzaW9uGAEgASgFEiQKBWl0ZW1zGAIgAygLMhUudHJlZWh1Yi52MS5RdWV1ZUl0ZW0SFwoKY2hlY2tlZF9hdBgDIAEoCUgAiAEBQg0KC19jaGVja2VkX2F0IlMKGFNhdmVRdWV1ZVVwZGF0ZXNSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgFEhcKCmNoZWNrZWRfYXQYAiABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJPChNQdXRRdWV1ZUl0ZW1SZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQESEQoEbm90ZRgCIAEoCUgBiAEBQggKBl90aXRsZUIHCgVfbm90ZSJLChZGaW5pc2hRdWV1ZUl0ZW1SZXF1ZXN0Eg0KBWFzX29mGAEgASgJEhUKCGhlYWRfb2lkGAIgASgJSACIAQFCCwoJX2hlYWRfb2lkIqABCgxTZWFyY2hSZXN1bHQSDAoEa2luZBgBIAEoCRIMCgRyZXBvGAIgASgJEg4KBm51bWJlchgDIAEoBRISCgpyZXBvX21hdGNoGAQgASgJEhgKC3RpdGxlX21hdGNoGAUgASgJSACIAQESFwoKbm90ZV9tYXRjaBgGIAEoCUgBiAEBQg4KDF90aXRsZV9tYXRjaEINCgtfbm90ZV9tYXRjaCI7Cg5TZWFyY2hSZXNwb25zZRIpCgdyZXN1bHRzGAEgAygLMhgudHJlZWh1Yi52MS5TZWFyY2hSZXN1bHQiuQEKDUVycm9yUmVzcG9uc2USDQoFZXJyb3IYASABKAkSFAoHbWVzc2FnZRgCIAEoCUgAiAEBEi4KCnF1ZXVlX2l0ZW0YAyABKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbUgBiAEBEisKCGJvb2ttYXJrGAQgASgLMhQudHJlZWh1Yi52MS5Cb29rbWFya0gCiAEBQgoKCF9tZXNzYWdlQg0KC19xdWV1ZV9pdGVtQgsKCV9ib29rbWFyayIYCgpPa1Jlc3BvbnNlEgoKAm9rGAEgASgIIpwBCgtIaXN0b3J5SXRlbRIMCgRraW5kGAEgASgJEgwKBHJlcG8YAiABKAkSDgoGbnVtYmVyGAMgASgFEhIKBXRpdGxlGAQgASgJSACIAQESFwoPZmlyc3Rfdmlld2VkX2F0GAUgASgJEhYKDmxhc3Rfdmlld2VkX2F0GAYgASgJEhIKCnZpZXdfY291bnQYByABKAVCCAoGX3RpdGxlImcKE0xpc3RIaXN0b3J5UmVzcG9uc2USJgoFaXRlbXMYASADKAsyFy50cmVlaHViLnYxLkhpc3RvcnlJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQFCDgoMX25leHRfY3Vyc29yIjEKEVJlY29yZFZpZXdSZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQFCCAoGX3RpdGxlIlkKElJlY29yZFZpZXdSZXNwb25zZRIqCgRpdGVtGAEgASgLMhcudHJlZWh1Yi52MS5IaXN0b3J5SXRlbUgAiAEBEg4KBnBhdXNlZBgCIAEoCEIHCgVfaXRlbSI5Cg9IaXN0b3J5U2V0dGluZ3MSFgoOcmV0ZW50aW9uX2RheXMYASABKAUSDgoGcGF1c2VkGAIgASgIIjcKDEFjdGl2aXR5SXRlbRIKCgJpZBgBIAEoCRIKCgJhdBgCIAEoCRIPCgdkZXRhaWxzGAMgASgJImQKDkFjdGl2aXR5U3RhdHVzEhcKCmNoZWNrZWRfYXQYASABKAlIAIgBARIOCgZwYXVzZWQYAiABKAgSEQoEZnJvbRgDIAEoCUgBiAEBQg0KC19jaGVja2VkX2F0QgcKBV9mcm9tIpUBChRMaXN0QWN0aXZpdHlSZXNwb25zZRInCgVpdGVtcxgBIAMoCzIYLnRyZWVodWIudjEuQWN0aXZpdHlJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQESKgoGc3RhdHVzGAMgASgLMhoudHJlZWh1Yi52MS5BY3Rpdml0eVN0YXR1c0IOCgxfbmV4dF9jdXJzb3IiZgoTU2F2ZUFjdGl2aXR5UmVxdWVzdBInCgVpdGVtcxgBIAMoCzIYLnRyZWVodWIudjEuQWN0aXZpdHlJdGVtEhcKCmNoZWNrZWRfYXQYAiABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCKaAgoFR29hbHMSEQoEcGxhbhgBIAEoCUgAiAEBEg8KB3ZlcnNpb24YAiABKAUSFQoIcHJvZ3Jlc3MYAyABKAlIAYgBARIXCgpjaGVja2VkX2F0GAQgASgJSAKIAQESJQoGaXNzdWVzGAUgAygLMhUudHJlZWh1Yi52MS5Hb2FsSXNzdWUSFgoOaXNzdWVzX3ZlcnNpb24YBiABKAUSHgoRaXNzdWVzX2NoZWNrZWRfYXQYByABKAlIA4gBARITCgtzaGFyZWRfd2l0aBgIIAMoCRIOCgZvdGhlcnMYCSADKAlCBwoFX3BsYW5CCwoJX3Byb2dyZXNzQg0KC19jaGVja2VkX2F0QhQKEl9pc3N1ZXNfY2hlY2tlZF9hdCInCglHb2FsSXNzdWUSCwoDa2V5GAEgASgJEg0KBXN0YXRlGAIgASgJIh8KD1B1dEdvYWxzUmVxdWVzdBIMCgRwbGFuGAEgASgJIiYKFFB1dEdvYWxTaGFyZXNSZXF1ZXN0Eg4KBmd1ZXN0cxgBIAMoCSI2CglHb2Fsc0xpdmUSCwoDZG9jGAEgASgJEg0KBWxvZ2luGAIgASgJEg0KBW93bmVyGAMgASgIIkAKGFNhdmVHb2Fsc1Byb2dyZXNzUmVxdWVzdBIQCghwcm9ncmVzcxgBIAEoCRISCgpjaGVja2VkX2F0GAIgASgJInAKFVNhdmVHb2FsSXNzdWVzUmVxdWVzdBIPCgd2ZXJzaW9uGAEgASgFEhIKCmNoZWNrZWRfYXQYAiABKAkSDAoEa2V5cxgDIAMoCRIkCgVpdGVtcxgEIAMoCzIVLnRyZWVodWIudjEuR29hbElzc3VlQkFaP2dpdGh1Yi5jb20vcGV0ZXJ4Y2xpL3RyZWVodWIvc2VydmVyL2dlbi9nby90cmVlaHViL3YxO3RyZWVodWJ2MWIGcHJvdG8z");
+  fileDesc("ChR0cmVlaHViL3YxL2FwaS5wcm90bxIKdHJlZWh1Yi52MSKEAQoEVXNlchINCgVsb2dpbhgBIAEoCRIVCglnaXRodWJfaWQYAiABKANCAjABEhEKBG5hbWUYAyABKAlIAIgBARIXCgphdmF0YXJfdXJsGAQgASgJSAGIAQESEgoKY3JlYXRlZF9hdBgFIAEoCUIHCgVfbmFtZUINCgtfYXZhdGFyX3VybCIsCgpNZVJlc3BvbnNlEh4KBHVzZXIYASABKAsyEC50cmVlaHViLnYxLlVzZXIiKQoWUmVmcmVzaFNlc3Npb25SZXNwb25zZRIPCgdzZXNzaW9uGAEgASgJIjIKGVJlZnJlc2hHaXRIdWJUb2tlblJlcXVlc3QSFQoNcmVmcmVzaF90b2tlbhgBIAEoCSK9AQoLR2l0SHViVG9rZW4SFAoMYWNjZXNzX3Rva2VuGAEgASgJEhcKCmV4cGlyZXNfYXQYAiABKAlIAIgBARIaCg1yZWZyZXNoX3Rva2VuGAMgASgJSAGIAQESJQoYcmVmcmVzaF90b2tlbl9leHBpcmVzX2F0GAQgASgJSAKIAQFCDQoLX2V4cGlyZXNfYXRCEAoOX3JlZnJlc2hfdG9rZW5CGwoZX3JlZnJlc2hfdG9rZW5fZXhwaXJlc19hdCJ7CghCb29rbWFyaxIMCgRyZXBvGAEgASgJEhIKCmNyZWF0ZWRfYXQYAiABKAkSEQoEbm90ZRgDIAEoCUgAiAEBEg8KB3ZlcnNpb24YBCABKAUSFAoHZGV0YWlscxgFIAEoCUgBiAEBQgcKBV9ub3RlQgoKCF9kZXRhaWxzIjAKElB1dEJvb2ttYXJrUmVxdWVzdBIRCgRub3RlGAEgASgJSACIAQFCBwoFX25vdGUiIAoQUGF0Y2hJdGVtUmVxdWVzdBIMCgRub3RlGAEgASgJIkEKGlNhdmVCb29rbWFya0RldGFpbHNSZXF1ZXN0EiMKBWl0ZW1zGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayJAChVMaXN0Qm9va21hcmtzUmVzcG9uc2USJwoJYm9va21hcmtzGAEgAygLMhQudHJlZWh1Yi52MS5Cb29rbWFyayKwAgoJUXVldWVJdGVtEgwKBHJlcG8YASABKAkSDgoGbnVtYmVyGAIgASgFEhIKBXRpdGxlGAMgASgJSACIAQESEAoIYWRkZWRfYXQYBCABKAkSGQoMbGFzdF9zZWVuX2F0GAUgASgJSAGIAQESEQoEbm90ZRgGIAEoCUgCiAEBEhgKC2ZpbmlzaGVkX2F0GAcgASgJSAOIAQESHgoRZmluaXNoZWRfaGVhZF9vaWQYCCABKAlIBIgBARIPCgd2ZXJzaW9uGAkgASgFEhIKBXN0YXRlGAogASgJSAWIAQFCCAoGX3RpdGxlQg8KDV9sYXN0X3NlZW5fYXRCBwoFX25vdGVCDgoMX2ZpbmlzaGVkX2F0QhQKEl9maW5pc2hlZF9oZWFkX29pZEIICgZfc3RhdGUicgoRTGlzdFF1ZXVlUmVzcG9uc2USJAoFaXRlbXMYASADKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbRIPCgd2ZXJzaW9uGAIgASgFEhcKCmNoZWNrZWRfYXQYAyABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJ4ChdTYXZlUXVldWVVcGRhdGVzUmVxdWVzdBIPCgd2ZXJzaW9uGAEgASgFEiQKBWl0ZW1zGAIgAygLMhUudHJlZWh1Yi52MS5RdWV1ZUl0ZW0SFwoKY2hlY2tlZF9hdBgDIAEoCUgAiAEBQg0KC19jaGVja2VkX2F0IlMKGFNhdmVRdWV1ZVVwZGF0ZXNSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgFEhcKCmNoZWNrZWRfYXQYAiABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCJPChNQdXRRdWV1ZUl0ZW1SZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQESEQoEbm90ZRgCIAEoCUgBiAEBQggKBl90aXRsZUIHCgVfbm90ZSJLChZGaW5pc2hRdWV1ZUl0ZW1SZXF1ZXN0Eg0KBWFzX29mGAEgASgJEhUKCGhlYWRfb2lkGAIgASgJSACIAQFCCwoJX2hlYWRfb2lkIqABCgxTZWFyY2hSZXN1bHQSDAoEa2luZBgBIAEoCRIMCgRyZXBvGAIgASgJEg4KBm51bWJlchgDIAEoBRISCgpyZXBvX21hdGNoGAQgASgJEhgKC3RpdGxlX21hdGNoGAUgASgJSACIAQESFwoKbm90ZV9tYXRjaBgGIAEoCUgBiAEBQg4KDF90aXRsZV9tYXRjaEINCgtfbm90ZV9tYXRjaCI7Cg5TZWFyY2hSZXNwb25zZRIpCgdyZXN1bHRzGAEgAygLMhgudHJlZWh1Yi52MS5TZWFyY2hSZXN1bHQiuQEKDUVycm9yUmVzcG9uc2USDQoFZXJyb3IYASABKAkSFAoHbWVzc2FnZRgCIAEoCUgAiAEBEi4KCnF1ZXVlX2l0ZW0YAyABKAsyFS50cmVlaHViLnYxLlF1ZXVlSXRlbUgBiAEBEisKCGJvb2ttYXJrGAQgASgLMhQudHJlZWh1Yi52MS5Cb29rbWFya0gCiAEBQgoKCF9tZXNzYWdlQg0KC19xdWV1ZV9pdGVtQgsKCV9ib29rbWFyayIYCgpPa1Jlc3BvbnNlEgoKAm9rGAEgASgIIpwBCgtIaXN0b3J5SXRlbRIMCgRraW5kGAEgASgJEgwKBHJlcG8YAiABKAkSDgoGbnVtYmVyGAMgASgFEhIKBXRpdGxlGAQgASgJSACIAQESFwoPZmlyc3Rfdmlld2VkX2F0GAUgASgJEhYKDmxhc3Rfdmlld2VkX2F0GAYgASgJEhIKCnZpZXdfY291bnQYByABKAVCCAoGX3RpdGxlImcKE0xpc3RIaXN0b3J5UmVzcG9uc2USJgoFaXRlbXMYASADKAsyFy50cmVlaHViLnYxLkhpc3RvcnlJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQFCDgoMX25leHRfY3Vyc29yIjEKEVJlY29yZFZpZXdSZXF1ZXN0EhIKBXRpdGxlGAEgASgJSACIAQFCCAoGX3RpdGxlIlkKElJlY29yZFZpZXdSZXNwb25zZRIqCgRpdGVtGAEgASgLMhcudHJlZWh1Yi52MS5IaXN0b3J5SXRlbUgAiAEBEg4KBnBhdXNlZBgCIAEoCEIHCgVfaXRlbSI5Cg9IaXN0b3J5U2V0dGluZ3MSFgoOcmV0ZW50aW9uX2RheXMYASABKAUSDgoGcGF1c2VkGAIgASgIIjcKDEFjdGl2aXR5SXRlbRIKCgJpZBgBIAEoCRIKCgJhdBgCIAEoCRIPCgdkZXRhaWxzGAMgASgJImQKDkFjdGl2aXR5U3RhdHVzEhcKCmNoZWNrZWRfYXQYASABKAlIAIgBARIOCgZwYXVzZWQYAiABKAgSEQoEZnJvbRgDIAEoCUgBiAEBQg0KC19jaGVja2VkX2F0QgcKBV9mcm9tIpUBChRMaXN0QWN0aXZpdHlSZXNwb25zZRInCgVpdGVtcxgBIAMoCzIYLnRyZWVodWIudjEuQWN0aXZpdHlJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQESKgoGc3RhdHVzGAMgASgLMhoudHJlZWh1Yi52MS5BY3Rpdml0eVN0YXR1c0IOCgxfbmV4dF9jdXJzb3IiZgoTU2F2ZUFjdGl2aXR5UmVxdWVzdBInCgVpdGVtcxgBIAMoCzIYLnRyZWVodWIudjEuQWN0aXZpdHlJdGVtEhcKCmNoZWNrZWRfYXQYAiABKAlIAIgBAUINCgtfY2hlY2tlZF9hdCL5AQoFR29hbHMSEQoEcGxhbhgBIAEoCUgAiAEBEg8KB3ZlcnNpb24YAiABKAUSFQoIcHJvZ3Jlc3MYAyABKAlIAYgBARIXCgpjaGVja2VkX2F0GAQgASgJSAKIAQESJQoGaXNzdWVzGAUgAygLMhUudHJlZWh1Yi52MS5Hb2FsSXNzdWUSFgoOaXNzdWVzX3ZlcnNpb24YBiABKAUSEwoLaXNzdWVzX3JlYWQYByABKAkSEwoLc2hhcmVkX3dpdGgYCCADKAkSDgoGb3RoZXJzGAkgAygJQgcKBV9wbGFuQgsKCV9wcm9ncmVzc0INCgtfY2hlY2tlZF9hdCInCglHb2FsSXNzdWUSCwoDa2V5GAEgASgJEg0KBXN0YXRlGAIgASgJIh8KD1B1dEdvYWxzUmVxdWVzdBIMCgRwbGFuGAEgASgJIiYKFFB1dEdvYWxTaGFyZXNSZXF1ZXN0Eg4KBmd1ZXN0cxgBIAMoCSI2CglHb2Fsc0xpdmUSCwoDZG9jGAEgASgJEg0KBWxvZ2luGAIgASgJEg0KBW93bmVyGAMgASgIIkAKGFNhdmVHb2Fsc1Byb2dyZXNzUmVxdWVzdBIQCghwcm9ncmVzcxgBIAEoCRISCgpjaGVja2VkX2F0GAIgASgJImoKFVNhdmVHb2FsSXNzdWVzUmVxdWVzdBIPCgd2ZXJzaW9uGAEgASgFEgwKBHJlYWQYAiABKAkSDAoEa2V5cxgDIAMoCRIkCgVpdGVtcxgEIAMoCzIVLnRyZWVodWIudjEuR29hbElzc3VlIv8BCgpTcHJpbnRQbGFuEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg0KBW93bmVyGAMgASgJEhIKCmNyZWF0ZWRfYXQYBCABKAkSFQoIcHJvZ3Jlc3MYBSABKAlIAIgBARIXCgpjaGVja2VkX2F0GAYgASgJSAGIAQESJQoGaXNzdWVzGAcgAygLMhUudHJlZWh1Yi52MS5Hb2FsSXNzdWUSFgoOaXNzdWVzX3ZlcnNpb24YCCABKAUSEwoLaXNzdWVzX3JlYWQYCSABKAkSEwoLc2hhcmVkX3dpdGgYCiADKAlCCwoJX3Byb2dyZXNzQg0KC19jaGVja2VkX2F0IjQKC1NwcmludFBsYW5zEiUKBXBsYW5zGAEgAygLMhYudHJlZWh1Yi52MS5TcHJpbnRQbGFuIiUKFFB1dFNwcmludFBsYW5SZXF1ZXN0Eg0KBXRpdGxlGAEgASgJQkFaP2dpdGh1Yi5jb20vcGV0ZXJ4Y2xpL3RyZWVodWIvc2VydmVyL2dlbi9nby90cmVlaHViL3YxO3RyZWVodWJ2MWIGcHJvdG8z");
 
 /**
  * A GitHub user signed in to TreeHub. The GitHub handle (login) identifies the user.
@@ -1724,7 +1724,7 @@ export type Goals = Message<"treehub.v1.Goals"> & {
   checkedAt?: string | undefined;
 
   /**
-   * The issues in Apache's Jira that the plan links to, as the user's browsers read them there, by key
+   * The issues in Jira that the plan links to, as the user's browsers read them there, by key
    *
    * @generated from field: repeated treehub.v1.GoalIssue issues = 5;
    */
@@ -1738,11 +1738,12 @@ export type Goals = Message<"treehub.v1.Goals"> & {
   issuesVersion: number;
 
   /**
-   * RFC 3339, until when the changes in Jira are in the issues. Absent at first
+   * Until when the issues have what changed in Jira: a JSON object that says it for each Jira they come from, by its
+   * site ("" for Apache's), as an RFC 3339 time. "{}" before the first pull. The server doesn't look into it.
    *
-   * @generated from field: optional string issues_checked_at = 7;
+   * @generated from field: string issues_read = 7;
    */
-  issuesCheckedAt?: string | undefined;
+  issuesRead: string;
 
   /**
    * Who the user shares the plan with: logins on GitHub, in lower case (PutGoalSharesRequest)
@@ -1799,7 +1800,7 @@ export type GoalsJson = {
   checkedAt?: string;
 
   /**
-   * The issues in Apache's Jira that the plan links to, as the user's browsers read them there, by key
+   * The issues in Jira that the plan links to, as the user's browsers read them there, by key
    *
    * @generated from field: repeated treehub.v1.GoalIssue issues = 5;
    */
@@ -1813,11 +1814,12 @@ export type GoalsJson = {
   issuesVersion?: number;
 
   /**
-   * RFC 3339, until when the changes in Jira are in the issues. Absent at first
+   * Until when the issues have what changed in Jira: a JSON object that says it for each Jira they come from, by its
+   * site ("" for Apache's), as an RFC 3339 time. "{}" before the first pull. The server doesn't look into it.
    *
-   * @generated from field: optional string issues_checked_at = 7;
+   * @generated from field: string issues_read = 7;
    */
-  issuesCheckedAt?: string;
+  issuesRead?: string;
 
   /**
    * Who the user shares the plan with: logins on GitHub, in lower case (PutGoalSharesRequest)
@@ -1842,11 +1844,14 @@ export const GoalsSchema: GenMessage<Goals, {jsonType: GoalsJson}> = /*@__PURE__
   messageDesc(file_treehub_v1_api, 29);
 
 /**
+ * An issue that a plan links to (Goals, SprintPlan), in one of several Jiras: Apache's, or a site of Jira Cloud.
+ *
  * @generated from message treehub.v1.GoalIssue
  */
 export type GoalIssue = Message<"treehub.v1.GoalIssue"> & {
   /**
-   * in Jira, like "HDDS-1234"
+   * What names it: for Apache's Jira its key there, like "HDDS-1234"; for Jira Cloud the site and the key, like
+   * "example.atlassian.net/TEAM-12"
    *
    * @generated from field: string key = 1;
    */
@@ -1861,11 +1866,14 @@ export type GoalIssue = Message<"treehub.v1.GoalIssue"> & {
 };
 
 /**
+ * An issue that a plan links to (Goals, SprintPlan), in one of several Jiras: Apache's, or a site of Jira Cloud.
+ *
  * @generated from message treehub.v1.GoalIssue
  */
 export type GoalIssueJson = {
   /**
-   * in Jira, like "HDDS-1234"
+   * What names it: for Apache's Jira its key there, like "HDDS-1234"; for Jira Cloud the site and the key, like
+   * "example.atlassian.net/TEAM-12"
    *
    * @generated from field: string key = 1;
    */
@@ -1924,6 +1932,8 @@ export const PutGoalsRequestSchema: GenMessage<PutGoalsRequest, {jsonType: PutGo
  * may read the plan, with how far the user is and its issues (GET /api/goals?of=), and write its lists. Returns the
  * Goals; 404 not_found without a plan.
  *
+ * Also the body of PUT /api/sprints/{id}/shares, for a sprint plan of the user. Returns the SprintPlan.
+ *
  * @generated from message treehub.v1.PutGoalSharesRequest
  */
 export type PutGoalSharesRequest = Message<"treehub.v1.PutGoalSharesRequest"> & {
@@ -1939,6 +1949,8 @@ export type PutGoalSharesRequest = Message<"treehub.v1.PutGoalSharesRequest"> & 
  * Body of PUT /api/goals/shares: who the user shares their plan with, instead of who it was shared with before. They
  * may read the plan, with how far the user is and its issues (GET /api/goals?of=), and write its lists. Returns the
  * Goals; 404 not_found without a plan.
+ *
+ * Also the body of PUT /api/sprints/{id}/shares, for a sprint plan of the user. Returns the SprintPlan.
  *
  * @generated from message treehub.v1.PutGoalSharesRequest
  */
@@ -1962,6 +1974,8 @@ export const PutGoalSharesRequestSchema: GenMessage<PutGoalSharesRequest, {jsonT
  * GET /api/goals/live, and GET /api/goals/live?of= for the plan that the user `of` shares with this one: where the
  * lists of the plan are written. The Worker asks for it before it connects a browser to the editors of that document
  * (worker-shim); 404 not_found when there is no such plan.
+ *
+ * Also what GET /api/sprints/{id}/live answers, for the document of a sprint plan.
  *
  * @generated from message treehub.v1.GoalsLive
  */
@@ -1992,6 +2006,8 @@ export type GoalsLive = Message<"treehub.v1.GoalsLive"> & {
  * GET /api/goals/live, and GET /api/goals/live?of= for the plan that the user `of` shares with this one: where the
  * lists of the plan are written. The Worker asks for it before it connects a browser to the editors of that document
  * (worker-shim); 404 not_found when there is no such plan.
+ *
+ * Also what GET /api/sprints/{id}/live answers, for the document of a sprint plan.
  *
  * @generated from message treehub.v1.GoalsLive
  */
@@ -2029,6 +2045,8 @@ export const GoalsLiveSchema: GenMessage<GoalsLive, {jsonType: GoalsLiveJson}> =
  * Body of PUT /api/goals/progress: what a browser read on GitHub, and when it started to. An older read than the one
  * saved changes nothing. Returns the Goals as they are then.
  *
+ * Also the body of PUT /api/sprints/{id}/progress, for a sprint plan of the user. Returns the SprintPlan as it is then.
+ *
  * @generated from message treehub.v1.SaveGoalsProgressRequest
  */
 export type SaveGoalsProgressRequest = Message<"treehub.v1.SaveGoalsProgressRequest"> & {
@@ -2048,6 +2066,8 @@ export type SaveGoalsProgressRequest = Message<"treehub.v1.SaveGoalsProgressRequ
 /**
  * Body of PUT /api/goals/progress: what a browser read on GitHub, and when it started to. An older read than the one
  * saved changes nothing. Returns the Goals as they are then.
+ *
+ * Also the body of PUT /api/sprints/{id}/progress, for a sprint plan of the user. Returns the SprintPlan as it is then.
  *
  * @generated from message treehub.v1.SaveGoalsProgressRequest
  */
@@ -2077,22 +2097,26 @@ export const SaveGoalsProgressRequestSchema: GenMessage<SaveGoalsProgressRequest
  * transaction, or nothing if the issues have another version by then, or the plan is gone: 409 version_conflict, as
  * another browser pulled meanwhile. (This version only counts pulls.)
  *
+ * Also the body of POST /api/sprints/{id}/issues, for a sprint plan of the user: what a browser read since it got the
+ * SprintPlan. A plan of somebody else is refused as one that is gone. Both return an OkResponse.
+ *
  * @generated from message treehub.v1.SaveGoalIssuesRequest
  */
 export type SaveGoalIssuesRequest = Message<"treehub.v1.SaveGoalIssuesRequest"> & {
   /**
-   * issues_version of the Goals
+   * issues_version of the Goals, or of the SprintPlan
    *
    * @generated from field: int32 version = 1;
    */
   version: number;
 
   /**
-   * RFC 3339: until when the issues have the changes in Jira. It never goes back
+   * Until when the issues have what changed in Jira, from this pull on: issues_read of the Goals or of the SprintPlan,
+   * a JSON object of at most 4 KB. It replaces the one saved
    *
-   * @generated from field: string checked_at = 2;
+   * @generated from field: string read = 2;
    */
-  checkedAt: string;
+  read: string;
 
   /**
    * of all the issues the plan links to, at most 200: the others are removed
@@ -2114,22 +2138,26 @@ export type SaveGoalIssuesRequest = Message<"treehub.v1.SaveGoalIssuesRequest"> 
  * transaction, or nothing if the issues have another version by then, or the plan is gone: 409 version_conflict, as
  * another browser pulled meanwhile. (This version only counts pulls.)
  *
+ * Also the body of POST /api/sprints/{id}/issues, for a sprint plan of the user: what a browser read since it got the
+ * SprintPlan. A plan of somebody else is refused as one that is gone. Both return an OkResponse.
+ *
  * @generated from message treehub.v1.SaveGoalIssuesRequest
  */
 export type SaveGoalIssuesRequestJson = {
   /**
-   * issues_version of the Goals
+   * issues_version of the Goals, or of the SprintPlan
    *
    * @generated from field: int32 version = 1;
    */
   version?: number;
 
   /**
-   * RFC 3339: until when the issues have the changes in Jira. It never goes back
+   * Until when the issues have what changed in Jira, from this pull on: issues_read of the Goals or of the SprintPlan,
+   * a JSON object of at most 4 KB. It replaces the one saved
    *
-   * @generated from field: string checked_at = 2;
+   * @generated from field: string read = 2;
    */
-  checkedAt?: string;
+  read?: string;
 
   /**
    * of all the issues the plan links to, at most 200: the others are removed
@@ -2152,4 +2180,243 @@ export type SaveGoalIssuesRequestJson = {
  */
 export const SaveGoalIssuesRequestSchema: GenMessage<SaveGoalIssuesRequest, {jsonType: SaveGoalIssuesRequestJson}> = /*@__PURE__*/
   messageDesc(file_treehub_v1_api, 35);
+
+/**
+ * A sprint plan (GET /api/sprints/{id}): another kind of plan, of which a user makes up to 50. It is a title and one
+ * document, which the editors of the plan write together like the lists of the goals (GoalsLive, from
+ * GET /api/sprints/{id}/live), with what the browsers of its user read of what the document links to: on GitHub, and
+ * the issues in Jira. Those the plan is shared with read all of it and write the document; only its user changes the
+ * rest. 404 not_found when there is no such plan, or it isn't shared with the user: here, and wherever a plan is named.
+ *
+ * @generated from message treehub.v1.SprintPlan
+ */
+export type SprintPlan = Message<"treehub.v1.SprintPlan"> & {
+  /**
+   * names the plan and its document: 32 hexadecimal digits, a new name for each plan
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * whose plan it is: their login on GitHub
+   *
+   * @generated from field: string owner = 3;
+   */
+  owner: string;
+
+  /**
+   * RFC 3339
+   *
+   * @generated from field: string created_at = 4;
+   */
+  createdAt: string;
+
+  /**
+   * What GitHub said at checked_at: JSON, at most 128 KB. The server doesn't look into it.
+   *
+   * @generated from field: optional string progress = 5;
+   */
+  progress?: string | undefined;
+
+  /**
+   * RFC 3339; absent before the first read
+   *
+   * @generated from field: optional string checked_at = 6;
+   */
+  checkedAt?: string | undefined;
+
+  /**
+   * The issues in Jira that the plan links to, as the browsers of its user read them there, by key
+   *
+   * @generated from field: repeated treehub.v1.GoalIssue issues = 7;
+   */
+  issues: GoalIssue[];
+
+  /**
+   * of the issues, to save a pull made from it (SaveGoalIssuesRequest)
+   *
+   * @generated from field: int32 issues_version = 8;
+   */
+  issuesVersion: number;
+
+  /**
+   * as Goals.issues_read
+   *
+   * @generated from field: string issues_read = 9;
+   */
+  issuesRead: string;
+
+  /**
+   * Who the plan is shared with: logins on GitHub, in lower case (PutGoalSharesRequest). Only told to its user
+   *
+   * @generated from field: repeated string shared_with = 10;
+   */
+  sharedWith: string[];
+};
+
+/**
+ * A sprint plan (GET /api/sprints/{id}): another kind of plan, of which a user makes up to 50. It is a title and one
+ * document, which the editors of the plan write together like the lists of the goals (GoalsLive, from
+ * GET /api/sprints/{id}/live), with what the browsers of its user read of what the document links to: on GitHub, and
+ * the issues in Jira. Those the plan is shared with read all of it and write the document; only its user changes the
+ * rest. 404 not_found when there is no such plan, or it isn't shared with the user: here, and wherever a plan is named.
+ *
+ * @generated from message treehub.v1.SprintPlan
+ */
+export type SprintPlanJson = {
+  /**
+   * names the plan and its document: 32 hexadecimal digits, a new name for each plan
+   *
+   * @generated from field: string id = 1;
+   */
+  id?: string;
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title?: string;
+
+  /**
+   * whose plan it is: their login on GitHub
+   *
+   * @generated from field: string owner = 3;
+   */
+  owner?: string;
+
+  /**
+   * RFC 3339
+   *
+   * @generated from field: string created_at = 4;
+   */
+  createdAt?: string;
+
+  /**
+   * What GitHub said at checked_at: JSON, at most 128 KB. The server doesn't look into it.
+   *
+   * @generated from field: optional string progress = 5;
+   */
+  progress?: string;
+
+  /**
+   * RFC 3339; absent before the first read
+   *
+   * @generated from field: optional string checked_at = 6;
+   */
+  checkedAt?: string;
+
+  /**
+   * The issues in Jira that the plan links to, as the browsers of its user read them there, by key
+   *
+   * @generated from field: repeated treehub.v1.GoalIssue issues = 7;
+   */
+  issues?: GoalIssueJson[];
+
+  /**
+   * of the issues, to save a pull made from it (SaveGoalIssuesRequest)
+   *
+   * @generated from field: int32 issues_version = 8;
+   */
+  issuesVersion?: number;
+
+  /**
+   * as Goals.issues_read
+   *
+   * @generated from field: string issues_read = 9;
+   */
+  issuesRead?: string;
+
+  /**
+   * Who the plan is shared with: logins on GitHub, in lower case (PutGoalSharesRequest). Only told to its user
+   *
+   * @generated from field: repeated string shared_with = 10;
+   */
+  sharedWith?: string[];
+};
+
+/**
+ * Describes the message treehub.v1.SprintPlan.
+ * Use `create(SprintPlanSchema)` to create a new message.
+ */
+export const SprintPlanSchema: GenMessage<SprintPlan, {jsonType: SprintPlanJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 36);
+
+/**
+ * GET /api/sprints: the sprint plans of the user, and those shared with them, newest first.
+ *
+ * @generated from message treehub.v1.SprintPlans
+ */
+export type SprintPlans = Message<"treehub.v1.SprintPlans"> & {
+  /**
+   * each with its id, title, owner and created_at only
+   *
+   * @generated from field: repeated treehub.v1.SprintPlan plans = 1;
+   */
+  plans: SprintPlan[];
+};
+
+/**
+ * GET /api/sprints: the sprint plans of the user, and those shared with them, newest first.
+ *
+ * @generated from message treehub.v1.SprintPlans
+ */
+export type SprintPlansJson = {
+  /**
+   * each with its id, title, owner and created_at only
+   *
+   * @generated from field: repeated treehub.v1.SprintPlan plans = 1;
+   */
+  plans?: SprintPlanJson[];
+};
+
+/**
+ * Describes the message treehub.v1.SprintPlans.
+ * Use `create(SprintPlansSchema)` to create a new message.
+ */
+export const SprintPlansSchema: GenMessage<SprintPlans, {jsonType: SprintPlansJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 37);
+
+/**
+ * Body of POST /api/sprints, which makes a plan, and of PUT /api/sprints/{id}, which renames one of the user. Both
+ * return the SprintPlan; a user who has 50 plans makes no more (400 limit_reached). DELETE /api/sprints/{id} removes a
+ * plan of the user with its document, what was read for it and who it is shared with.
+ *
+ * @generated from message treehub.v1.PutSprintPlanRequest
+ */
+export type PutSprintPlanRequest = Message<"treehub.v1.PutSprintPlanRequest"> & {
+  /**
+   * 1 to 100 characters, once trimmed
+   *
+   * @generated from field: string title = 1;
+   */
+  title: string;
+};
+
+/**
+ * Body of POST /api/sprints, which makes a plan, and of PUT /api/sprints/{id}, which renames one of the user. Both
+ * return the SprintPlan; a user who has 50 plans makes no more (400 limit_reached). DELETE /api/sprints/{id} removes a
+ * plan of the user with its document, what was read for it and who it is shared with.
+ *
+ * @generated from message treehub.v1.PutSprintPlanRequest
+ */
+export type PutSprintPlanRequestJson = {
+  /**
+   * 1 to 100 characters, once trimmed
+   *
+   * @generated from field: string title = 1;
+   */
+  title?: string;
+};
+
+/**
+ * Describes the message treehub.v1.PutSprintPlanRequest.
+ * Use `create(PutSprintPlanRequestSchema)` to create a new message.
+ */
+export const PutSprintPlanRequestSchema: GenMessage<PutSprintPlanRequest, {jsonType: PutSprintPlanRequestJson}> = /*@__PURE__*/
+  messageDesc(file_treehub_v1_api, 38);
 

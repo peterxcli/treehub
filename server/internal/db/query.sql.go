@@ -112,6 +112,23 @@ func (q *Queries) DeleteQueueItem(ctx context.Context, arg DeleteQueueItemParams
 	return err
 }
 
+const deleteSprintPlan = `-- name: DeleteSprintPlan :one
+DELETE FROM sprint_plans WHERE doc = ? AND login = ? RETURNING doc
+`
+
+type DeleteSprintPlanParams struct {
+	Doc   string
+	Login string
+}
+
+// The document, its issues and who the plan is shared with go with it.
+func (q *Queries) DeleteSprintPlan(ctx context.Context, arg DeleteSprintPlanParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, deleteSprintPlan, arg.Doc, arg.Login)
+	var doc string
+	err := row.Scan(&doc)
+	return doc, err
+}
+
 const deleteUser = `-- name: DeleteUser :exec
 DELETE FROM users WHERE github_id = ?
 `
@@ -192,7 +209,7 @@ func (q *Queries) GetBookmark(ctx context.Context, arg GetBookmarkParams) (Bookm
 
 const getGoals = `-- name: GetGoals :one
 
-SELECT login, "plan", version, progress, checked_at, issues_version, issues_checked_at, doc FROM goals WHERE login = ?
+SELECT login, "plan", version, progress, checked_at, issues_version, doc, issues_read FROM goals WHERE login = ?
 `
 
 // ---------- goals ----------
@@ -207,8 +224,8 @@ func (q *Queries) GetGoals(ctx context.Context, login string) (Goal, error) {
 		&i.Progress,
 		&i.CheckedAt,
 		&i.IssuesVersion,
-		&i.IssuesCheckedAt,
 		&i.Doc,
+		&i.IssuesRead,
 	)
 	return i, err
 }
@@ -245,7 +262,7 @@ func (q *Queries) GetQueueItem(ctx context.Context, arg GetQueueItemParams) (Que
 }
 
 const getSharedGoals = `-- name: GetSharedGoals :one
-SELECT login, "plan", version, progress, checked_at, issues_version, issues_checked_at, doc FROM goals
+SELECT login, "plan", version, progress, checked_at, issues_version, doc, issues_read FROM goals
 WHERE lower(goals.login) = lower(?1)
   AND EXISTS (SELECT 1 FROM goal_shares WHERE goal_shares.login = goals.login AND goal_shares.guest = ?2)
 `
@@ -267,8 +284,38 @@ func (q *Queries) GetSharedGoals(ctx context.Context, arg GetSharedGoalsParams) 
 		&i.Progress,
 		&i.CheckedAt,
 		&i.IssuesVersion,
-		&i.IssuesCheckedAt,
 		&i.Doc,
+		&i.IssuesRead,
+	)
+	return i, err
+}
+
+const getSprintPlan = `-- name: GetSprintPlan :one
+SELECT doc, login, title, created_at, progress, checked_at, issues_version, issues_read FROM sprint_plans
+WHERE sprint_plans.doc = ?1
+  AND (login = ?2
+    OR EXISTS (SELECT 1 FROM sprint_shares WHERE sprint_shares.doc = sprint_plans.doc AND guest = ?3))
+`
+
+type GetSprintPlanParams struct {
+	Doc   string
+	Login string
+	Guest string
+}
+
+// A plan, for its user or one it is shared with. No row for anybody else.
+func (q *Queries) GetSprintPlan(ctx context.Context, arg GetSprintPlanParams) (SprintPlan, error) {
+	row := q.db.QueryRowContext(ctx, getSprintPlan, arg.Doc, arg.Login, arg.Guest)
+	var i SprintPlan
+	err := row.Scan(
+		&i.Doc,
+		&i.Login,
+		&i.Title,
+		&i.CreatedAt,
+		&i.Progress,
+		&i.CheckedAt,
+		&i.IssuesVersion,
+		&i.IssuesRead,
 	)
 	return i, err
 }
@@ -368,7 +415,7 @@ func (q *Queries) InsertBookmark(ctx context.Context, arg InsertBookmarkParams) 
 const insertGoals = `-- name: InsertGoals :one
 INSERT INTO goals (login, plan, doc) VALUES (?, ?, lower(hex(randomblob(16))))
 ON CONFLICT (login) DO NOTHING
-RETURNING login, "plan", version, progress, checked_at, issues_version, issues_checked_at, doc
+RETURNING login, "plan", version, progress, checked_at, issues_version, doc, issues_read
 `
 
 type InsertGoalsParams struct {
@@ -387,8 +434,8 @@ func (q *Queries) InsertGoals(ctx context.Context, arg InsertGoalsParams) (Goal,
 		&i.Progress,
 		&i.CheckedAt,
 		&i.IssuesVersion,
-		&i.IssuesCheckedAt,
 		&i.Doc,
+		&i.IssuesRead,
 	)
 	return i, err
 }
@@ -435,6 +482,42 @@ func (q *Queries) InsertQueueItem(ctx context.Context, arg InsertQueueItemParams
 		&i.FinishedHeadOid,
 		&i.State,
 		&i.Version,
+	)
+	return i, err
+}
+
+const insertSprintPlan = `-- name: InsertSprintPlan :one
+INSERT INTO sprint_plans (doc, login, title, created_at)
+SELECT lower(hex(randomblob(16))), ?1, ?2, ?3
+WHERE (SELECT COUNT(*) FROM sprint_plans AS theirs WHERE theirs.login = ?1) < CAST(?4 AS INTEGER)
+RETURNING doc, login, title, created_at, progress, checked_at, issues_version, issues_read
+`
+
+type InsertSprintPlanParams struct {
+	Login     string
+	Title     string
+	CreatedAt string
+	MaxPlans  int64
+}
+
+// A new plan, with a new name. No row when the user has max_plans already.
+func (q *Queries) InsertSprintPlan(ctx context.Context, arg InsertSprintPlanParams) (SprintPlan, error) {
+	row := q.db.QueryRowContext(ctx, insertSprintPlan,
+		arg.Login,
+		arg.Title,
+		arg.CreatedAt,
+		arg.MaxPlans,
+	)
+	var i SprintPlan
+	err := row.Scan(
+		&i.Doc,
+		&i.Login,
+		&i.Title,
+		&i.CreatedAt,
+		&i.Progress,
+		&i.CheckedAt,
+		&i.IssuesVersion,
+		&i.IssuesRead,
 	)
 	return i, err
 }
@@ -818,6 +901,118 @@ func (q *Queries) ListQueueItems(ctx context.Context, login string) ([]QueueItem
 	return items, nil
 }
 
+const listSprintIssues = `-- name: ListSprintIssues :many
+SELECT key, state FROM sprint_issues WHERE doc = ? ORDER BY key
+`
+
+type ListSprintIssuesRow struct {
+	Key   string
+	State string
+}
+
+// The issues of a plan. A pull saves them in internal/api/goals.go, as those of the goals.
+func (q *Queries) ListSprintIssues(ctx context.Context, doc string) ([]ListSprintIssuesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSprintIssues, doc)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSprintIssuesRow{}
+	for rows.Next() {
+		var i ListSprintIssuesRow
+		if err := rows.Scan(&i.Key, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSprintPlans = `-- name: ListSprintPlans :many
+
+SELECT doc, login, title, created_at FROM sprint_plans
+WHERE login = ?1 OR doc IN (SELECT doc FROM sprint_shares WHERE guest = ?2)
+ORDER BY created_at DESC, rowid DESC
+`
+
+type ListSprintPlansParams struct {
+	Login string
+	Guest string
+}
+
+type ListSprintPlansRow struct {
+	Doc       string
+	Login     string
+	Title     string
+	CreatedAt string
+}
+
+// ---------- sprint plans ----------
+// See migrations/0010_sprints.sql.
+// The plans of a user, and those shared with them (`guest` is their login in lower case), newest first. rowid
+// breaks ties between plans made in the same millisecond.
+func (q *Queries) ListSprintPlans(ctx context.Context, arg ListSprintPlansParams) ([]ListSprintPlansRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSprintPlans, arg.Login, arg.Guest)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSprintPlansRow{}
+	for rows.Next() {
+		var i ListSprintPlansRow
+		if err := rows.Scan(
+			&i.Doc,
+			&i.Login,
+			&i.Title,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSprintShares = `-- name: ListSprintShares :many
+SELECT guest FROM sprint_shares WHERE doc = ? ORDER BY guest
+`
+
+// Who a plan is shared with, in the order of the names.
+func (q *Queries) ListSprintShares(ctx context.Context, doc string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSprintShares, doc)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var guest string
+		if err := rows.Scan(&guest); err != nil {
+			return nil, err
+		}
+		items = append(items, guest)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markQueueItemSeen = `-- name: MarkQueueItemSeen :one
 UPDATE queue_items
 SET last_seen_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), version = version + 1
@@ -1015,7 +1210,7 @@ func (q *Queries) SetBookmarkNote(ctx context.Context, arg SetBookmarkNoteParams
 const setGoalsPlan = `-- name: SetGoalsPlan :one
 UPDATE goals SET plan = ?, version = version + 1
 WHERE login = ? AND version = ?
-RETURNING login, "plan", version, progress, checked_at, issues_version, issues_checked_at, doc
+RETURNING login, "plan", version, progress, checked_at, issues_version, doc, issues_read
 `
 
 type SetGoalsPlanParams struct {
@@ -1035,8 +1230,8 @@ func (q *Queries) SetGoalsPlan(ctx context.Context, arg SetGoalsPlanParams) (Goa
 		&i.Progress,
 		&i.CheckedAt,
 		&i.IssuesVersion,
-		&i.IssuesCheckedAt,
 		&i.Doc,
+		&i.IssuesRead,
 	)
 	return i, err
 }
@@ -1130,6 +1325,57 @@ func (q *Queries) SetQueueItemNote(ctx context.Context, arg SetQueueItemNotePara
 		&i.FinishedHeadOid,
 		&i.State,
 		&i.Version,
+	)
+	return i, err
+}
+
+const setSprintPlanProgress = `-- name: SetSprintPlanProgress :exec
+UPDATE sprint_plans SET progress = ?1, checked_at = ?2
+WHERE doc = ?3 AND login = ?4 AND (checked_at IS NULL OR checked_at < ?2)
+`
+
+type SetSprintPlanProgressParams struct {
+	Progress  *string
+	CheckedAt *string
+	Doc       string
+	Login     string
+}
+
+// What a browser read on GitHub. An older read than the one saved changes nothing.
+func (q *Queries) SetSprintPlanProgress(ctx context.Context, arg SetSprintPlanProgressParams) error {
+	_, err := q.db.ExecContext(ctx, setSprintPlanProgress,
+		arg.Progress,
+		arg.CheckedAt,
+		arg.Doc,
+		arg.Login,
+	)
+	return err
+}
+
+const setSprintPlanTitle = `-- name: SetSprintPlanTitle :one
+UPDATE sprint_plans SET title = ? WHERE doc = ? AND login = ?
+RETURNING doc, login, title, created_at, progress, checked_at, issues_version, issues_read
+`
+
+type SetSprintPlanTitleParams struct {
+	Title string
+	Doc   string
+	Login string
+}
+
+// Here and below, only the user of a plan changes it: no row, or no change, when it is another's, or gone.
+func (q *Queries) SetSprintPlanTitle(ctx context.Context, arg SetSprintPlanTitleParams) (SprintPlan, error) {
+	row := q.db.QueryRowContext(ctx, setSprintPlanTitle, arg.Title, arg.Doc, arg.Login)
+	var i SprintPlan
+	err := row.Scan(
+		&i.Doc,
+		&i.Login,
+		&i.Title,
+		&i.CreatedAt,
+		&i.Progress,
+		&i.CheckedAt,
+		&i.IssuesVersion,
+		&i.IssuesRead,
 	)
 	return i, err
 }

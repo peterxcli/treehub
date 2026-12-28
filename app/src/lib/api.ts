@@ -21,6 +21,7 @@ import {
   PutGoalSharesRequestSchema,
   PutGoalsRequestSchema,
   PutQueueItemRequestSchema,
+  PutSprintPlanRequestSchema,
   QueueItemSchema,
   RecordViewRequestSchema,
   RecordViewResponseSchema,
@@ -32,15 +33,20 @@ import {
   SaveQueueUpdatesRequestSchema,
   SaveQueueUpdatesResponseSchema,
   SearchResponseSchema,
+  SprintPlanSchema,
+  SprintPlansSchema,
   type ActivityStatus as ActivityStatusMessage,
   type Bookmark,
+  type GoalIssue,
   type Goals as GoalsMessage,
   type HistoryItem,
   type QueueItem,
+  type SprintPlan as SprintPlanMessage,
   type User
 } from '../gen/treehub/v1/api_pb.ts';
 import type {ActivityEntry} from './activity.ts';
-import type {Goals, JiraIssue, Plan, Progress} from './goals.ts';
+import type {Goals, Issues, JiraIssue, LinksRead, Plan, Progress} from './goals.ts';
+import type {SprintPlan, SprintPlanInfo} from './sprints.ts';
 import type {Account, ActivityStatus, BookmarkEntry, HistoryEntry, HistorySettings, QueueEntry, RepoDetails} from './storage.ts';
 import type {FinishedRef, PRRef, PRState} from './status.ts';
 
@@ -464,17 +470,49 @@ export async function setActivityPaused(session: string, paused: boolean): Promi
 
 // ---------- Goals ----------
 
+/** The issues that a plan links to, as the backend tells of them. */
+const toIssues = ({issues, issuesVersion, issuesRead}: {issues: GoalIssue[]; issuesVersion: number; issuesRead: string}): Issues => ({
+  issues: issues.map(({key, state}) => ({...JSON.parse(state), key})),
+  issuesVersion,
+  issuesRead: JSON.parse(issuesRead || '{}')
+});
+
 const toGoals = (goals: GoalsMessage): Goals => ({
   plan: goals.plan ? JSON.parse(goals.plan) : undefined,
   version: goals.version,
   progress: goals.progress ? JSON.parse(goals.progress) : undefined,
   checkedAt: goals.checkedAt,
-  issues: goals.issues.map(({key, state}) => ({...JSON.parse(state), key})),
-  issuesVersion: goals.issuesVersion,
-  issuesCheckedAt: goals.issuesCheckedAt,
+  ...toIssues(goals),
   sharedWith: goals.sharedWith,
   others: goals.others
 });
+
+const shares = (guests: string[]): JsonValue => toJson(PutGoalSharesRequestSchema, create(PutGoalSharesRequestSchema, {guests}), {useProtoFieldName: true});
+
+const progressRead = (progress: LinksRead, checkedAt: string): JsonValue =>
+  toJson(SaveGoalsProgressRequestSchema, create(SaveGoalsProgressRequestSchema, {progress: JSON.stringify(progress), checkedAt}), {useProtoFieldName: true});
+
+/** A pull of the issues that a plan links to in Jira (see saveGoalIssues). */
+export interface IssuesPull {
+  /** The version of the issues that the pull was made from */
+  version: number;
+  /** Of all the issues to keep: the others go */
+  keys: string[];
+  /** Those that were read */
+  read: JiraIssue[];
+  /** Until when the issues have what changed in each Jira, from now on (issuesRead) */
+  positions: Record<string, string>;
+}
+
+const issuesPull = ({version, keys, read, positions}: IssuesPull): JsonValue => {
+  const request = create(SaveGoalIssuesRequestSchema, {
+    version,
+    read: JSON.stringify(positions),
+    keys,
+    items: read.map(({key, ...state}) => ({key, state: JSON.stringify(state)}))
+  });
+  return toJson(SaveGoalIssuesRequestSchema, request, {useProtoFieldName: true});
+};
 
 /**
  * The user's plan and how far they are with it; without a plan, only version 0, and whose plans are shared with
@@ -493,8 +531,7 @@ export async function putGoals(session: string, plan: Plan, version: number): Pr
 
 /** Shares the plan with these users, by their logins on GitHub, instead of those it was shared with. */
 export async function putGoalShares(session: string, guests: string[]): Promise<Goals> {
-  const body = toJson(PutGoalSharesRequestSchema, create(PutGoalSharesRequestSchema, {guests}), {useProtoFieldName: true});
-  return toGoals(await call(GoalsSchema, 'PUT', '/api/goals/shares', session, body));
+  return toGoals(await call(GoalsSchema, 'PUT', '/api/goals/shares', session, shares(guests)));
 }
 
 /**
@@ -502,28 +539,71 @@ export async function putGoalShares(session: string, guests: string[]): Promise<
  * they are then.
  */
 export async function saveGoalsProgress(session: string, progress: Progress, checkedAt: string): Promise<Goals> {
-  const request = create(SaveGoalsProgressRequestSchema, {progress: JSON.stringify(progress), checkedAt});
-  const body = toJson(SaveGoalsProgressRequestSchema, request, {useProtoFieldName: true});
-  return toGoals(await call(GoalsSchema, 'PUT', '/api/goals/progress', session, body));
+  return toGoals(await call(GoalsSchema, 'PUT', '/api/goals/progress', session, progressRead(progress, checkedAt)));
 }
 
 /**
- * Saves a pull of the issues the plan links to in Apache's Jira, made since they were at `from.issuesVersion`: those
- * that were read, and until when they have what changed there (`checkedAt`). Of the issues the backend has, only
- * those of `keys` stay. All of it is saved, or nothing and a ConflictError when another browser saved a pull since.
+ * Saves a pull of the issues the plan links to in Jira: those that were read, and until when they have what changed
+ * in each Jira. Of the issues the backend has, only those of `keys` stay. All of it is saved, or nothing and a
+ * ConflictError when another browser saved a pull since the version it was made from.
  */
-export async function saveGoalIssues(session: string, from: Goals, keys: string[], read: JiraIssue[], checkedAt: string): Promise<void> {
-  const request = create(SaveGoalIssuesRequestSchema, {
-    version: from.issuesVersion,
-    checkedAt,
-    keys,
-    items: read.map(({key, ...state}) => ({key, state: JSON.stringify(state)}))
-  });
-  const body = toJson(SaveGoalIssuesRequestSchema, request, {useProtoFieldName: true});
-  await call(OkResponseSchema, 'POST', '/api/goals/issues', session, body);
+export async function saveGoalIssues(session: string, pull: IssuesPull): Promise<void> {
+  await call(OkResponseSchema, 'POST', '/api/goals/issues', session, issuesPull(pull));
 }
 
 /** Deletes the plan, its progress and its issues. */
 export async function deleteGoals(session: string): Promise<void> {
   await call(OkResponseSchema, 'DELETE', '/api/goals', session);
+}
+
+// ---------- Sprint plans ----------
+
+const toSprintInfo = ({id, title, owner, createdAt}: SprintPlanMessage): SprintPlanInfo => ({id, title, owner, createdAt});
+
+const toSprintPlan = (plan: SprintPlanMessage): SprintPlan => ({
+  ...toSprintInfo(plan),
+  progress: plan.progress ? JSON.parse(plan.progress) : undefined,
+  checkedAt: plan.checkedAt,
+  ...toIssues(plan),
+  sharedWith: plan.sharedWith
+});
+
+const titled = (title: string): JsonValue => toJson(PutSprintPlanRequestSchema, create(PutSprintPlanRequestSchema, {title}), {useProtoFieldName: true});
+
+/** The user's sprint plans, and those that others share with them: the newest first. */
+export async function listSprints(session: string): Promise<SprintPlanInfo[]> {
+  return (await call(SprintPlansSchema, 'GET', '/api/sprints', session)).plans.map(toSprintInfo);
+}
+
+export async function createSprint(session: string, title: string): Promise<SprintPlan> {
+  return toSprintPlan(await call(SprintPlanSchema, 'POST', '/api/sprints', session, titled(title)));
+}
+
+/** A sprint plan of the user, or one that is shared with them. Refused (not_found) when it is neither. */
+export async function getSprint(session: string, id: string): Promise<SprintPlan> {
+  return toSprintPlan(await call(SprintPlanSchema, 'GET', `/api/sprints/${id}`, session));
+}
+
+export async function renameSprint(session: string, id: string, title: string): Promise<SprintPlan> {
+  return toSprintPlan(await call(SprintPlanSchema, 'PUT', `/api/sprints/${id}`, session, titled(title)));
+}
+
+/** Deletes a sprint plan of the user, with its list. */
+export async function deleteSprint(session: string, id: string): Promise<void> {
+  await call(OkResponseSchema, 'DELETE', `/api/sprints/${id}`, session);
+}
+
+/** Shares a sprint plan with these users, by their logins on GitHub, instead of those it was shared with. */
+export async function putSprintShares(session: string, id: string, guests: string[]): Promise<SprintPlan> {
+  return toSprintPlan(await call(SprintPlanSchema, 'PUT', `/api/sprints/${id}/shares`, session, shares(guests)));
+}
+
+/** As saveGoalsProgress, for a sprint plan. */
+export async function saveSprintProgress(session: string, id: string, progress: LinksRead, checkedAt: string): Promise<SprintPlan> {
+  return toSprintPlan(await call(SprintPlanSchema, 'PUT', `/api/sprints/${id}/progress`, session, progressRead(progress, checkedAt)));
+}
+
+/** As saveGoalIssues, for a sprint plan. */
+export async function saveSprintIssues(session: string, id: string, pull: IssuesPull): Promise<void> {
+  await call(OkResponseSchema, 'POST', `/api/sprints/${id}/issues`, session, issuesPull(pull));
 }

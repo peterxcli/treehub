@@ -1130,7 +1130,7 @@ a.chip:hover {
   font-variant-numeric: tabular-nums;
 }
 
-/* What to get done in a phase, written as it shows (ItemsEditor.vue) */
+/* What to get done, written as it shows (ItemsEditor.vue) */
 .goal-editor {
   margin: 4px 0 0;
 }
@@ -1255,15 +1255,68 @@ a.chip:hover {
 .goal-rows > div {
   position: relative;
   min-height: 21px;
+  /* A row that is brought into view isn't under the top bar and the tools */
+  scroll-margin: 104px 0 24px;
 }
 
 .goal-rows > div + div {
   margin-top: 6px;
 }
 
-.goal-rows > [data-done] {
+.goal-rows > [data-done],
+.goal-rows > [data-kind='bullet'] {
   margin-left: calc(var(--depth) * 24px);
   padding-left: 24px;
+}
+
+/* A bullet is drawn too, where the checkbox of an item is */
+.goal-rows > [data-kind='bullet']::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fg-muted);
+}
+
+/* The headings: of a sprint plan, the largest are its sprints */
+.goal-rows > [data-kind^='h'] {
+  font-weight: 600;
+}
+
+.goal-rows > [data-kind='h1'] {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-muted);
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.goal-rows > [data-kind='h2'] {
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.goal-rows > div + [data-kind='h1'] {
+  margin-top: 28px;
+}
+
+.goal-rows > div + [data-kind='h2'],
+.goal-rows > div + [data-kind='h3'] {
+  margin-top: 18px;
+}
+
+.goal-rows strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.goal-rows code {
+  padding: 1px 5px;
+  border-radius: var(--radius);
+  background: var(--neutral-muted);
+  font: 12px ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 /* The checkbox of an item is drawn */
@@ -1286,9 +1339,14 @@ a.chip:hover {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23fff' d='M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z'/%3E%3C/svg%3E");
 }
 
-.goal-rows > :not([data-done]),
+/* A remark, and what is done, are less than what is left to do */
+.goal-rows > :not([data-done], [data-kind]),
 .goal-rows > [data-done='true'] {
   color: var(--fg-muted);
+}
+
+.goal-rows > [data-done='true'] strong {
+  color: inherit;
 }
 
 .goal-rows a,
@@ -1298,7 +1356,14 @@ a.chip:hover {
 
 .goal-rows .chip {
   margin-left: 6px;
+  /* As in a row of text, whatever the size of a heading */
+  font-weight: 500;
   vertical-align: 1px;
+}
+
+/* A pull request of an issue: it opens */
+.goal-rows .chip[data-href]:hover {
+  background: var(--tone-muted);
 }
 
 /* GitHub or Jira is being asked about a link: where its state will show */
@@ -1313,7 +1378,7 @@ a.chip:hover {
 
 /* Nothing written yet */
 .goal-rows.blank > div::after {
-  content: 'Something to get done';
+  content: var(--hint, 'Something to get done');
   position: absolute;
   top: 0;
   left: 24px;
@@ -1321,8 +1386,23 @@ a.chip:hover {
   pointer-events: none;
 }
 
-.goal-rows.blank > :not([data-done])::after {
+.goal-rows.blank > :not([data-done], [data-kind='bullet'])::after {
   left: 0;
+}
+
+/* The tools that say how the text at the caret shows */
+.goal-editor-bar .btn[aria-pressed='true'] {
+  border-color: var(--accent-border);
+  background: var(--accent-muted);
+  color: var(--accent);
+}
+
+.goal-bold {
+  font-weight: 700;
+}
+
+.goal-code {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
 }
 
 .goal-reading {
@@ -1534,11 +1614,83 @@ a.chip:hover {
   color: var(--accent);
 }
 
+/* ---------- Sprints ---------- */
+
+/* The sprints of a plan, each with how far it is: a click goes to it */
+.sprint-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.sprint-card {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sprint-card:hover {
+  background: var(--bg-muted);
+}
+
+.sprint-card.now {
+  border-color: var(--accent-border);
+}
+
+.sprint-card.past strong {
+  color: var(--fg-muted);
+}
+
+.sprint-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sprint-card-head strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sprint-card > .muted,
+.sprint-card-count {
+  font-size: 12px;
+}
+
+.sprint-card-count {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The list of a plan: its tools are at the top of it, and show all the time, as the list is all there is under the
+   sprints. They are for use once the user is in the list */
+.sprint-plan {
+  padding-top: 8px;
+}
+
+.sprint-plan .goal-editor:not(:focus-within) > .goal-editor-bar > :not(.goal-subtasks) {
+  visibility: visible;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 .goal-share {
   display: grid;
   gap: 12px;
   max-width: 560px;
-  margin-top: 16px;
+  margin: 16px 0;
   padding: 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius);

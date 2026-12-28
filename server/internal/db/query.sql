@@ -237,3 +237,49 @@ SELECT key, state FROM goal_issues WHERE login = ? ORDER BY key;
 SELECT login, guest FROM goal_shares
 WHERE login = @login OR guest = @guest
 ORDER BY guest, login COLLATE NOCASE;
+
+-- ---------- sprint plans ----------
+-- See migrations/0010_sprints.sql.
+
+-- The plans of a user, and those shared with them (`guest` is their login in lower case), newest first. rowid
+-- breaks ties between plans made in the same millisecond.
+-- name: ListSprintPlans :many
+SELECT doc, login, title, created_at FROM sprint_plans
+WHERE login = @login OR doc IN (SELECT doc FROM sprint_shares WHERE guest = @guest)
+ORDER BY created_at DESC, rowid DESC;
+
+-- A plan, for its user or one it is shared with. No row for anybody else.
+-- name: GetSprintPlan :one
+SELECT * FROM sprint_plans
+WHERE sprint_plans.doc = @doc
+  AND (login = @login
+    OR EXISTS (SELECT 1 FROM sprint_shares WHERE sprint_shares.doc = sprint_plans.doc AND guest = @guest));
+
+-- A new plan, with a new name. No row when the user has max_plans already.
+-- name: InsertSprintPlan :one
+INSERT INTO sprint_plans (doc, login, title, created_at)
+SELECT lower(hex(randomblob(16))), @login, @title, @created_at
+WHERE (SELECT COUNT(*) FROM sprint_plans AS theirs WHERE theirs.login = @login) < CAST(@max_plans AS INTEGER)
+RETURNING *;
+
+-- Here and below, only the user of a plan changes it: no row, or no change, when it is another's, or gone.
+-- name: SetSprintPlanTitle :one
+UPDATE sprint_plans SET title = ? WHERE doc = ? AND login = ?
+RETURNING *;
+
+-- What a browser read on GitHub. An older read than the one saved changes nothing.
+-- name: SetSprintPlanProgress :exec
+UPDATE sprint_plans SET progress = @progress, checked_at = @checked_at
+WHERE doc = @doc AND login = @login AND (checked_at IS NULL OR checked_at < @checked_at);
+
+-- The document, its issues and who the plan is shared with go with it.
+-- name: DeleteSprintPlan :one
+DELETE FROM sprint_plans WHERE doc = ? AND login = ? RETURNING doc;
+
+-- The issues of a plan. A pull saves them in internal/api/goals.go, as those of the goals.
+-- name: ListSprintIssues :many
+SELECT key, state FROM sprint_issues WHERE doc = ? ORDER BY key;
+
+-- Who a plan is shared with, in the order of the names.
+-- name: ListSprintShares :many
+SELECT guest FROM sprint_shares WHERE doc = ? ORDER BY guest;

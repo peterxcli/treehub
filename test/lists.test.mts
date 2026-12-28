@@ -8,10 +8,13 @@ import * as Y from 'yjs';
 import {issueUrl} from '../app/src/lib/goals.ts';
 import {
   box,
+  bullet,
   cut,
+  head,
   insert,
   lengthOf,
   link,
+  mark,
   move,
   readPasted,
   readRows,
@@ -25,13 +28,13 @@ import {
   type Row,
   type Selected
 } from '../app/src/lib/items.ts';
-import {anchorAt, held, hold, indexOf, pointAt, pointOf, readText, startWith, writeText} from '../app/src/lib/lists.ts';
+import {anchorAt, held, hold, indexOf, pointAt, pointOf, readText, writeText} from '../app/src/lib/lists.ts';
 
-const LIST = `- Set up the tools
+const LIST = `- [ ] Set up the tools
   - [x] The laptop
-  - The accounts
-    - VPN
-- Read the design
+  - [ ] The accounts
+    - [ ] VPN
+- [ ] Read the design
 Ask around first`;
 const SHOWN = ['[ ] Set up the tools', '  [x] The laptop', '  [ ] The accounts', '    [ ] VPN', '[ ] Read the design', 'Ask around first'];
 
@@ -45,11 +48,16 @@ const item = (text: string, more: Partial<Row> = {}): Row => ({depth: 0, done: f
 /** The row to write in that a list without rows has. */
 const EMPTY: Row[] = [item('')];
 
-/** Rows as they show: moved in by two spaces each time, "[ ]" or "[x]" for an item, links as "<text>", and what was put under an item. */
+const KINDS = {bullet: '• ', h1: '# ', h2: '## ', h3: '### '};
+/**
+ * Rows as they show: moved in by two spaces each time, "[ ]" or "[x]" for an item, "•" for a bullet, "#" for a
+ * heading, links as "<text>", what is bold between "*", and what was put under an item.
+ */
 const shown = (rows: Row[]): string[] =>
-  rows.map(({depth, done, parts, subs}) => {
-    const text = parts.map((part) => (part.url ? `<${part.text}>` : part.text)).join('');
-    return `${'  '.repeat(depth)}${done === undefined ? '' : done ? '[x] ' : '[ ] '}${text}${subs === undefined ? '' : ` {${subs}}`}`;
+  rows.map(({depth, done, kind, parts, subs}) => {
+    const said = ({text, bold, code}: Row['parts'][number]) => (bold ? `*${code ? `\`${text}\`` : text}*` : code ? `\`${text}\`` : text);
+    const text = parts.map((part) => (part.url ? `<${said(part)}>` : said(part))).join('');
+    return `${'  '.repeat(depth)}${done === undefined ? (kind ? KINDS[kind] : '') : done ? '[x] ' : '[ ] '}${text}${subs === undefined ? '' : ` {${subs}}`}`;
   });
 
 /** An editor: a document of its own, and the list of a phase in it. */
@@ -111,6 +119,37 @@ test('the rows of a list are kept in a text, and read back the same', () => {
   const mine = editor();
   write(mine, rows);
   assert.deepEqual(readText(mine.text), rows);
+
+  // A bullet, a heading, and what is bold or code: each says so, the row on its break and the text on itself
+  const plan: Row[] = [
+    {depth: 0, kind: 'h1', parts: [{text: 'Sprint 1'}]},
+    {depth: 0, parts: [{text: 'Goal', bold: true}, {text: ' — ship '}, {text: 'ozone admin', code: true}]},
+    {depth: 0, done: false, parts: [{text: 'the design', url: 'https://example.com/design', bold: true, code: true}]},
+    {depth: 1, kind: 'bullet', parts: [{text: 'A note'}]},
+    {depth: 2, done: true, parts: [{text: 'under it'}]},
+    {depth: 0, kind: 'h3', parts: []}
+  ];
+  const planned = editor();
+  write(planned, plan);
+  assert.deepEqual(readText(planned.text), plan);
+  assert.deepEqual(planned.text.toDelta(), [
+    {insert: 'Sprint 1'},
+    {insert: '\n', attributes: {item: 'h1'}},
+    {insert: 'Goal', attributes: {bold: true}},
+    {insert: ' — ship '},
+    {insert: 'ozone admin', attributes: {code: true}},
+    {insert: '\n'},
+    {insert: 'the design', attributes: {link: 'https://example.com/design', bold: true, code: true}},
+    {insert: '\n', attributes: {item: 'todo'}},
+    {insert: 'A note'},
+    {insert: '\n', attributes: {item: 'bullet', depth: 1}},
+    {insert: 'under it'},
+    {insert: '\n', attributes: {item: 'done', depth: 2}},
+    {insert: '\n', attributes: {item: 'h3'}}
+  ]);
+  const reader = editor();
+  sync(planned, reader);
+  assert.deepEqual(readText(reader.text), plan);
   // A row is its text up to a line break, which says what the row is; a link is text that has its address
   assert.equal(mine.text.toString(), 'A remark, see the plan.\nHDDS-1 first\nHDDS-12\n\nTwo links: ab\n\nDone 😀\n\n');
   assert.deepEqual(mine.text.toDelta().slice(0, 8), [
@@ -183,7 +222,7 @@ test('what is typed or removed is written where it is, and nothing else', () => 
   // Enter at the end of a row: a line break after it, for the new row
   assert.deepEqual(written((all) => split(all, {row: 4, offset: 15}).rows), [{retain: breakOf(rows, 4) + 1}, {insert: '\n', attributes: {item: 'todo'}}]);
   // What is pasted at the end of the last row, a remark: its rows, and the last of them is an item
-  assert.deepEqual(written((all) => insert(all, {row: 5, offset: 16}, readPasted('- [x] one\n  - two')).rows), [
+  assert.deepEqual(written((all) => insert(all, {row: 5, offset: 16}, readPasted('- [x] one\n  - [ ] two')).rows), [
     {retain: breakOf(rows, 5)},
     {insert: 'one\ntwo'},
     {retain: 1, attributes: {item: 'todo'}}
@@ -241,10 +280,19 @@ test('what a row is changes without a character of it changing', () => {
   assert.deepEqual(changed((all) => all.map((row, index) => (index ? row : {...row, subs: 'HDDS-12 HDDS-11'}))), [
     [breakOf(rows, 0), {item: 'todo', subs: 'HDDS-12 HDDS-11'}]
   ]);
+  // A bullet of an item, where it is, and a heading of a remark
+  assert.deepEqual(changed((all) => bullet(all, at(3, 0)).rows), [[breakOf(rows, 3), {item: 'bullet', depth: 2}]]);
+  assert.deepEqual(changed((all) => head(all, at(5, 0)).rows), [[breakOf(rows, 5), {item: 'h1'}]]);
+  assert.deepEqual(changed((all) => head(all, at(5, 0)).rows, head(rows, at(5, 0)).rows), [[breakOf(rows, 5), {item: 'h2'}]]);
+  // Bold, and not anymore; code within it
+  assert.deepEqual(changed((all) => mark(all, over(4, 9, 4, 15), 'bold').rows), six({bold: true}));
+  const bold = mark(rows, over(4, 9, 4, 15), 'bold').rows;
+  assert.deepEqual(changed((all) => mark(all, over(4, 9, 4, 15), 'bold').rows, bold), six({bold: ''}));
+  assert.deepEqual(changed((all) => mark(all, over(4, 9, 4, 15), 'code').rows, bold), six({bold: true, code: true}));
 });
 
 test('two editors who change different things of a row both get what they wanted', () => {
-  const rows = rowsOf('- one\n- two\n- three\nA remark\n- four');
+  const rows = rowsOf('- [ ] one\n- [ ] two\n- [ ] three\nA remark\n- [ ] four');
   // One ticks an item while the other moves it in
   together(rows, (a, b) => {
     change(a, (all) => tick(all, 1));
@@ -303,7 +351,7 @@ test('two editors who change different things of a row both get what they wanted
 
 test('two editors who change the same thing of a row at once get what one of them wanted, and the rows after it stay what they are', () => {
   const [design, other] = [issueUrl('HDDS-2'), issueUrl('HDDS-3')];
-  const rows = rowsOf(`- one\n- Read [the design](${design})\nA remark\nAnother, with [a link](${other})\n- four`);
+  const rows = rowsOf(`- [ ] one\n- [ ] Read [the design](${design})\nA remark\nAnother, with [a link](${other})\n- [ ] four`);
   const rest = ['A remark', 'Another, with <a link>', '[ ] four'];
   /** What the second row is for both editors, with where it links to; the other rows are as they were. */
   const second = (a: Editor, b: Editor): string => {
@@ -370,7 +418,7 @@ test('two editors who change the same thing of a row at once get what one of the
 test('whatever two editors do around a row at once, the rows that neither of them touched stay what they are', () => {
   const [first, second] = [issueUrl('HDDS-2'), issueUrl('HDDS-3')];
   // Remarks around an item with an item under it, which has a link; then an item that is done, and one without text
-  const rows = rowsOf(`Above\n- Parent\n  - A [child](${first})\nBelow\nFurther below\n- [x] Done\n- \nLast`);
+  const rows = rowsOf(`Above\n- [ ] Parent\n  - [ ] A [child](${first})\nBelow\nFurther below\n- [x] Done\n- [ ] \nLast`);
   assert.deepEqual(shown(rows), ['Above', '[ ] Parent', '  [ ] A <child>', 'Below', 'Further below', '[x] Done', '[ ] ', 'Last']);
   const [inChild, endOfChild] = ['A ch'.length, 'A child'.length];
   /** What an editor does, and the rows it is about. */
@@ -467,7 +515,7 @@ test('two editors who write at different places both keep what they wrote', () =
   });
   // One puts rows in while the other removes rows above, and writes below
   together(rows, (a, b) => {
-    change(a, (all) => insert(all, {row: 3, offset: 3}, readPasted('- first\n  - [x] and the wiki')).rows);
+    change(a, (all) => insert(all, {row: 3, offset: 3}, readPasted('- [ ] first\n  - [x] and the wiki')).rows);
     change(b, (all) => cut(all, over(0, 'Set up the tools'.length, 1, 'The laptop'.length)).rows);
     change(b, (all) => typeText(all, at(4, 0), '> ').rows);
     assert.deepEqual(agreed(a, b), ['[ ] Set up the tools', '  [ ] The accounts', '    [ ] VPNfirst', '      [x] and the wiki', '[ ] Read the design', '> Ask around first']);
@@ -514,9 +562,9 @@ test('a change of rows that are apart leaves what another editor writes between 
     assert.deepEqual(agreed(a, b), ['[x] Set up the tools', SHOWN[1], '  [ ] Their accounts', SHOWN[3], '[x] Read the design', 'So: Ask around first']);
   });
   // Subtasks go under two items at once, while the other writes between these
-  const two = rowsOf(`- ${'[HDDS-1](' + issueUrl('HDDS-1') + ')'}
-- In between
-- ${'[HDDS-2](' + issueUrl('HDDS-2') + ')'}`);
+  const two = rowsOf(`- [ ] ${'[HDDS-1](' + issueUrl('HDDS-1') + ')'}
+- [ ] In between
+- [ ] ${'[HDDS-2](' + issueUrl('HDDS-2') + ')'}`);
   const subtasks = (key: string) => (key === 'HDDS-1' ? [{key: 'HDDS-11', open: true}] : key === 'HDDS-2' ? [{key: 'HDDS-21', open: true}] : []);
   together(two, (a, b) => {
     change(a, (all) => withSubtasks(all, subtasks)!);
@@ -639,7 +687,7 @@ test('what is held reads the same from either end, and not at all when it is of 
 
   // Of the list of another phase, or of none: nowhere
   const other = mine.doc.getText('p2');
-  mine.doc.transact(() => writeText(other, rowsOf('- Another list')));
+  mine.doc.transact(() => writeText(other, rowsOf('- [ ] Another list')));
   const elsewhere = anchorAt(other, readText(other), {row: 0, offset: 3});
   assert.deepEqual(pointAt(other, readText(other), elsewhere), {row: 0, offset: 3});
   assert.equal(pointAt(mine.text, readText(mine.text), elsewhere), undefined);
@@ -678,45 +726,6 @@ test('a place in the rows is a number of characters of the text, and back', () =
   assert.deepEqual([pointOf(EMPTY, 0), pointOf(EMPTY, 5), indexOf(EMPTY, {row: 0, offset: 0})], [{row: 0, offset: 0}, {row: 0, offset: 0}, 0]);
 });
 
-test('the lists of a plan from before they were a document start it, the same from every browser', () => {
-  const lists = [
-    {id: 'p1', text: LIST},
-    {id: 'p2', text: ''},
-    {id: 'p3', text: 'See https://github.com/apache/ozone/pull/10572 first.\n\n* [x] Then [the design](https://issues.apache.org/jira/browse/HDDS-15945)\n'}
-  ];
-  const start = startWith(lists);
-  // The same bytes each time, in another order of the lists too: from a plan that is the same
-  assert.deepEqual(startWith(lists), start);
-  assert.ok(start instanceof Uint8Array && start.length > LIST.length);
-
-  // Two browsers start with them at once, and each goes on writing: the lists are there once
-  const [a, b] = [editor(1001), editor(2002)];
-  Y.applyUpdate(a.doc, start);
-  Y.applyUpdate(b.doc, startWith(lists));
-  assert.deepEqual(shown(readText(a.text)), SHOWN);
-  change(a, (all) => tick(all, 0));
-  change(b, (all) => typeText(all, at(5, 0), 'Or: ').rows);
-  assert.deepEqual(agreed(a, b), ['[x] Set up the tools', ...SHOWN.slice(1, 5), 'Or: Ask around first']);
-  const third = (doc: Y.Doc) => shown(readText(doc.getText('p3')));
-  assert.deepEqual([third(a.doc), third(b.doc)], [['See <apache/ozone#10572> first.', '[x] Then <the design>'], ['See <apache/ozone#10572> first.', '[x] Then <the design>']]);
-  // A browser that comes later starts with them again: still once
-  const late = editor(3003);
-  Y.applyUpdate(late.doc, startWith(lists));
-  sync(a, b, late);
-  assert.deepEqual([shown(readText(late.text)), third(late.doc)], [shown(readText(a.text)), third(a.doc)]);
-  Y.applyUpdate(a.doc, start);
-  assert.deepEqual(shown(readText(a.text)), ['[x] Set up the tools', ...SHOWN.slice(1, 5), 'Or: Ask around first']);
-
-  // A list without text starts nothing: its text is the row to write in
-  assert.deepEqual([a.doc.getText('p2').length, readText(a.doc.getText('p2'))], [0, EMPTY]);
-  const none = new Y.Doc();
-  Y.applyUpdate(none, startWith([{id: 'p1', text: ''}, {id: 'p2', text: ' \n\n'}]));
-  assert.deepEqual([none.getText('p1').length, none.getText('p2').length], [0, 0]);
-  assert.deepEqual(startWith([{id: 'p1', text: ''}]), startWith([]));
-  // What started the document is not of the editor that applied it: all of them can
-  assert.deepEqual([...Y.decodeStateVector(Y.encodeStateVectorFromUpdate(start)).keys()], [1]);
-});
-
 test('a text that no editor would write still reads as rows, and is tidy once written', () => {
   const mine = editor();
   // Without a line break at its end: a remark
@@ -728,7 +737,7 @@ test('a text that no editor would write still reads as rows, and is tidy once wr
   // What isn't known is not read: other attributes, another kind of row, a depth or an address that is none
   const odd = editor();
   odd.text.applyDelta([
-    {insert: 'Bold', attributes: {bold: true}},
+    {insert: 'Italic', attributes: {italic: true, bold: 'very', code: 1}},
     {insert: '\n', attributes: {item: 'todo', depth: 25, color: 'red'}},
     // No deeper than the deepest there is
     {insert: 'Too deep'},
@@ -741,6 +750,13 @@ test('a text that no editor would write still reads as rows, and is tidy once wr
     {insert: '\n', attributes: {item: 'todo', depth: '1', subs: 'HDDS-12'}},
     {insert: 'No such kind'},
     {insert: '\n', attributes: {item: 'maybe', depth: 1, subs: 'HDDS-12'}},
+    // Only an item is told with subtasks, and a heading is at the edge
+    {insert: 'A bullet'},
+    {insert: '\n', attributes: {item: 'bullet', depth: 1, subs: 'HDDS-12'}},
+    {insert: 'A heading'},
+    {insert: '\n', attributes: {item: 'h2', depth: 2, subs: 'HDDS-12'}},
+    {insert: 'Too small'},
+    {insert: '\n', attributes: {item: 'h4'}},
     {insert: 'An item, '},
     {insert: 'not a link', attributes: {link: 42}},
     {insert: '\n', attributes: {item: 'done', link: 'https://example.com/break'}},
@@ -749,12 +765,15 @@ test('a text that no editor would write still reads as rows, and is tidy once wr
   ]);
   const rows = readText(odd.text);
   assert.deepEqual(rows, [
-    {depth: 0, done: false, parts: [{text: 'Bold'}]},
+    {depth: 0, done: false, parts: [{text: 'Italic'}]},
     {depth: 0, done: true, parts: [{text: 'Too deep'}]},
     {depth: 0, done: false, parts: [{text: 'Half deep'}]},
     {depth: 0, done: true, parts: [{text: 'Less than none'}]},
     {depth: 0, done: false, parts: [{text: 'Deep as text'}], subs: 'HDDS-12'},
     {depth: 0, parts: [{text: 'No such kind'}]},
+    {depth: 0, kind: 'bullet', parts: [{text: 'A bullet'}]},
+    {depth: 0, kind: 'h2', parts: [{text: 'A heading'}]},
+    {depth: 0, parts: [{text: 'Too small'}]},
     {depth: 0, done: true, parts: [{text: 'An item, not a link'}]},
     {depth: 0, parts: [{text: 'A link', url: 'https://example.com/plan'}]},
     {depth: 0, parts: [{text: 'The end'}]}

@@ -23,7 +23,7 @@
     "type": "module"
   },
   "permissions": ["storage", "identity", "alarms"],
-  "optional_host_permissions": ["https://issues.apache.org/*"],
+  "optional_host_permissions": ["https://issues.apache.org/*", "https://*.atlassian.net/*"],
   "web_accessible_resources": [
     {
       "resources": ["*.woff2", "*.png", "*.gif"],

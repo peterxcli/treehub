@@ -22,14 +22,14 @@ type Bookmark struct {
 }
 
 type Goal struct {
-	Login           string
-	Plan            string
-	Version         int64
-	Progress        *string
-	CheckedAt       *string
-	IssuesVersion   int64
-	IssuesCheckedAt *string
-	Doc             string
+	Login         string
+	Plan          string
+	Version       int64
+	Progress      *string
+	CheckedAt     *string
+	IssuesVersion int64
+	Doc           string
+	IssuesRead    string
 }
 
 type GoalIssue struct {
@@ -88,6 +88,34 @@ type SearchKey struct {
 	Login  string
 	Repo   string
 	Number int64
+}
+
+type SprintIssue struct {
+	Doc   string
+	Key   string
+	State string
+}
+
+type SprintPlan struct {
+	Doc           string
+	Login         string
+	Title         string
+	CreatedAt     string
+	Progress      *string
+	CheckedAt     *string
+	IssuesVersion int64
+	IssuesRead    string
+}
+
+type SprintShare struct {
+	Doc   string
+	Guest string
+}
+
+type SprintUpdate struct {
+	Doc  string
+	Seq  int64
+	Data []byte
 }
 
 type User struct {

@@ -59,12 +59,8 @@ func validExtensionID(s string) bool {
 	return true
 }
 
-// validOid matches the hash of a git commit: 40 hexadecimal digits (SHA-1) or 64
-// (SHA-256).
-func validOid(s string) bool {
-	if len(s) != 40 && len(s) != 64 {
-		return false
-	}
+// isHex tells whether s is hexadecimal digits only, in lower case.
+func isHex(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return false
@@ -73,17 +69,59 @@ func validOid(s string) bool {
 	return true
 }
 
+// validOid matches the hash of a git commit: 40 hexadecimal digits (SHA-1) or 64
+// (SHA-256).
+func validOid(s string) bool {
+	return (len(s) == 40 || len(s) == 64) && isHex(s)
+}
+
+// validDoc matches the name of a document that editors write together (see
+// migrations/0009_goal_docs.sql): 32 hexadecimal digits.
+func validDoc(s string) bool {
+	return len(s) == 32 && isHex(s)
+}
+
 // isJSONObject tells whether s is a JSON object of at most limit bytes: what
 // the extension saves of GitHub, which the server keeps without looking into it.
 func isJSONObject(s string, limit int) bool {
 	return len(s) >= 2 && len(s) <= limit && s[0] == '{' && json.Valid([]byte(s))
 }
 
-// validIssueKey accepts the key of an issue in Jira: a project, like "HDDS", a
-// dash and a number.
+// validJiraSite accepts the host of a site of Jira Cloud, like
+// "example.atlassian.net": lower-case letters, digits, and inside it dashes and
+// dots, at least one dot.
+func validJiraSite(s string) bool {
+	if !strings.Contains(s, ".") {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		inside := i > 0 && i < len(s)-1
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', inside && (c == '-' || c == '.'):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// validIssueKey accepts what names an issue: its key in Jira, a project like
+// "HDDS", a dash and a number. That is all for an issue in Apache's Jira; one
+// of Jira Cloud has its site and a slash before it, like
+// "example.atlassian.net/TEAM-12".
 func validIssueKey(s string) bool {
+	if len(s) > maxIssueKey {
+		return false
+	}
+	if slash := strings.IndexByte(s, '/'); slash >= 0 {
+		if !validJiraSite(s[:slash]) {
+			return false
+		}
+		s = s[slash+1:]
+	}
 	dash := strings.LastIndexByte(s, '-')
-	if len(s) > maxIssueKey || dash < 1 || dash == len(s)-1 {
+	if dash < 1 || dash == len(s)-1 {
 		return false
 	}
 	for i := 0; i < len(s); i++ {

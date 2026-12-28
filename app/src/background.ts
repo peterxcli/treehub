@@ -116,6 +116,20 @@ async function handle(request: Request): Promise<unknown> {
       return hub.saveGoals(request.plan, request.version);
     case 'treehub:deleteGoals':
       return hub.deleteGoals();
+    case 'treehub:listSprints':
+      return hub.listSprints();
+    case 'treehub:getSprint':
+      return hub.getSprint(request.id);
+    case 'treehub:refreshSprint':
+      return hub.refreshSprint(request.id, request.ifOlderThanMs, request.linked);
+    case 'treehub:createSprint':
+      return hub.createSprint(request.title);
+    case 'treehub:renameSprint':
+      return hub.renameSprint(request.id, request.title);
+    case 'treehub:shareSprint':
+      return hub.shareSprint(request.id, request.guests);
+    case 'treehub:deleteSprint':
+      return hub.deleteSprint(request.id);
   }
   throw new Error(`Unknown request: ${(request as {type?: string}).type}`);
 }

@@ -1,48 +1,27 @@
 <script setup lang="ts">
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch} from 'vue';
-import * as Y from 'yjs';
 import {STALE_MS} from '../../config.ts';
-import {
-  countByPhase,
-  dayAt,
-  isFresh,
-  jiraOf,
-  linksOf,
-  newPlan,
-  phaseAt,
-  progressOf,
-  signOf,
-  spansOf,
-  subtasksOf,
-  type Counted,
-  type Goals,
-  type Linked,
-  type Plan
-} from '../../lib/goals.ts';
-import {browserOf} from '../../lib/browsers.ts';
-import {lengthOf, withSubtasks} from '../../lib/items.ts';
-import {JIRA_ACCESS} from '../../lib/jira.ts';
-import {readText, startWith, writeText} from '../../lib/lists.ts';
+import {countByPhase, dayAt, isFresh, newPlan, phaseAt, progressOf, spansOf, type Counted, type Goals, type Plan} from '../../lib/goals.ts';
+import {lengthOf} from '../../lib/items.ts';
 import {prKey, type PRRef} from '../../lib/status.ts';
-import type {Known} from '../chips.ts';
 import {fullTime, shortDay, timeAgo} from '../format.ts';
 import type {OcticonName} from '../icons.ts';
+import {useLinked} from '../linked.ts';
 import {Live} from '../live.ts';
-import {busy, clock, request, state} from '../store.ts';
+import {busy, clock, request} from '../store.ts';
 import GoalChart from './GoalChart.vue';
 import GoalsForm from './GoalsForm.vue';
 import ItemsEditor from './ItemsEditor.vue';
+import JiraAccess from './JiraAccess.vue';
 import Octicon from './Octicon.vue';
+import PeersHere from './PeersHere.vue';
+import ShareForm from './ShareForm.vue';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KINDS = [
   {key: 'merged', label: 'Merged pull requests', name: 'merged', icon: 'git-merge', verb: 'Merged'},
   {key: 'reviewed', label: 'Reviewed pull requests', name: 'reviewed', icon: 'code-review', verb: 'Reviewed'}
 ] as const;
-// The colors of the other editors, as in ItemsEditor.vue
-const COLORS = ['#bf3989', '#1a7f37', '#bc4c00', '#8250df', '#1b7c83', '#9a6700', '#cf222e', '#6639ba'];
-// What the lists link to is read once the user stopped writing for this long
-const LINKED_MS = 2000;
 
 // The user's own goals, with whose plans are shared with them
 const own = ref<Goals | null>(null);
@@ -50,17 +29,12 @@ const own = ref<Goals | null>(null);
 const of = ref<string>();
 const theirs = ref<Goals | null>(null);
 const goals = computed(() => (of.value ? theirs.value : own.value));
-// Whether this browser may read Apache's Jira: the user allows it here, once
-const jiraAllowed = ref(true);
 // The plan being written, if any: a new one, or the user's
 const draft = ref<Plan | null>(null);
-// Who the plan is being shared with, as the user writes them
-const sharing = ref<string | null>(null);
+// Whether the user is choosing who to share the plan with
+const sharing = ref(false);
 // The lists of the plan that shows, with the others who have them open
 const live = shallowRef<Live>();
-
-/** A plan from before its lists were a document has phases without a name for theirs: the same in every browser. */
-const named = (plan: Plan): Plan => ({...plan, phases: plan.phases.map((phase, index) => ({...phase, id: phase.id || `p${index + 1}`}))});
 
 async function load() {
   const latest = await request<Goals>('goals', {type: 'treehub:getGoals'});
@@ -77,26 +51,32 @@ function show(login?: string) {
   of.value = login;
   theirs.value = null;
   draft.value = null;
-  sharing.value = null;
+  sharing.value = false;
   if (login) void load();
 }
 
-// How many times GitHub and Jira are being asked now about what the lists link to, and whether they are about to be
-const pulls = ref(0);
-const scheduled = ref(false);
+const plan = computed(() => (goals.value ? goals.value.plan : undefined));
+const progress = computed(() => (goals.value ? progressOf(goals.value) : undefined));
+
+const {doc, isAway, others, lists, linked, during, closed, allow, known} = useLinked({
+  live: () => live.value,
+  names: () => (plan.value ? plan.value.phases.map(({id}) => id) : []),
+  issues: () => (goals.value ? goals.value.issues : []),
+  read: () => progress.value,
+  mine: () => !of.value,
+  refresh: () => refresh()
+});
 
 /** Reads GitHub again, unless it was read more recently than `ifOlderThanMs`. Of the user's own plan: theirs to read. */
 async function refresh(ifOlderThanMs?: number) {
   if (of.value) return load();
-  // As the pull itself decides (pullGoals in lib/hub.ts): what was read not long ago isn't read again
-  const asks = ifOlderThanMs === undefined || !own.value || !isFresh(own.value, ifOlderThanMs);
-  if (asks) pulls.value++;
-  try {
+  const pull = async () => {
     const latest = await request<Goals>('refreshGoals', {type: 'treehub:refreshGoals', ifOlderThanMs, linked: linked.value});
     if (latest) own.value = latest;
-  } finally {
-    if (asks) pulls.value--;
-  }
+  };
+  // As the pull itself decides (pullGoals in lib/hub.ts): what was read not long ago isn't read again
+  const asks = ifOlderThanMs === undefined || !own.value || !isFresh(own.value, ifOlderThanMs);
+  return asks ? during(pull) : pull();
 }
 
 const onVisibilityChange = () => {
@@ -105,31 +85,22 @@ const onVisibilityChange = () => {
 
 onMounted(async () => {
   document.addEventListener('visibilitychange', onVisibilityChange);
-  jiraAllowed.value = await chrome.permissions.contains(JIRA_ACCESS);
   await load();
   await refresh(STALE_MS);
 });
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibilityChange);
-  clearTimeout(asking);
   if (live.value) live.value.close();
 });
-
-/** Asks the user, by the browser, to let TreeHub read Apache's Jira. */
-async function allowJira() {
-  jiraAllowed.value = await chrome.permissions.request(JIRA_ACCESS);
-  if (jiraAllowed.value) void refresh();
-}
 
 function saved(latest: Goals) {
   const before = plan.value;
   draft.value = null;
   own.value = latest;
   // The list of a phase that is gone has nothing to say anymore
-  const doc = live.value && live.value.doc.value;
-  const kept = new Set(named(latest.plan!).phases.map(({id}) => id));
-  for (const {id} of before && doc ? before.phases : []) {
-    if (!kept.has(id)) doc!.getText(id).delete(0, doc!.getText(id).length);
+  const kept = new Set(latest.plan!.phases.map(({id}) => id));
+  for (const {id} of before && doc.value ? before.phases : []) {
+    if (!kept.has(id)) doc.value!.getText(id).delete(0, doc.value!.getText(id).length);
   }
   // Other days or repositories: GitHub has to tell
   void refresh();
@@ -140,16 +111,12 @@ function deleted() {
   void load();
 }
 
-async function share() {
-  const guests = [...new Set(sharing.value!.split(/[\s,]+/).map((login) => login.replace(/^@/, '').toLowerCase()).filter(Boolean))];
+async function share(guests: string[]) {
   const latest = await request<Goals>('shareGoals', {type: 'treehub:shareGoals', guests});
   if (!latest) return;
   own.value = latest;
-  sharing.value = null;
+  sharing.value = false;
 }
-
-const plan = computed(() => (goals.value && goals.value.plan ? named(goals.value.plan) : undefined));
-const progress = computed(() => (goals.value ? progressOf(goals.value) : undefined));
 
 // ---------- The lists ----------
 
@@ -157,7 +124,7 @@ const progress = computed(() => (goals.value ? progressOf(goals.value) : undefin
 function open() {
   if (live.value) live.value.close();
   live.value = plan.value
-    ? new Live(of.value, {
+    ? new Live(`/api/goals/live${of.value ? `?of=${encodeURIComponent(of.value)}` : ''}`, {
         changed: () => void load(),
         // Deleted, maybe for another plan; or not shared with the user anymore
         gone: async () => {
@@ -172,95 +139,6 @@ function open() {
     : undefined;
 }
 watch(() => `${of.value || ''} ${!!plan.value}`, open);
-
-const doc = computed(() => (live.value ? live.value.doc.value : undefined));
-
-/** Whether the lists are read, and the room isn't there: what the user writes waits. */
-const isAway = computed(() => !!doc.value && !live.value!.here.value);
-
-/** The rows of the list of each phase, as they are now. */
-const lists = computed(() => {
-  if (!doc.value || !plan.value) return undefined;
-  void live.value!.changes.value;
-  return plan.value.phases.map(({id}) => readText(doc.value!.getText(id)));
-});
-
-/** What the lists link to: GitHub and Jira are asked about it. */
-const linked = computed<Linked | undefined>(() => {
-  if (!lists.value) return undefined;
-  const all = lists.value.flat();
-  return {refs: linksOf(all), jira: jiraOf(all)};
-});
-
-// The lists link to something else than GitHub was last asked about: time to ask, for the user's own plan
-let asking: ReturnType<typeof setTimeout> | undefined;
-watch(
-  () => !of.value && linked.value && progress.value && signOf(linked.value) !== progress.value.linked && signOf(linked.value),
-  (changed) => {
-    clearTimeout(asking);
-    scheduled.value = !!changed;
-    if (!changed) return;
-    asking = setTimeout(() => {
-      scheduled.value = false;
-      void refresh();
-    }, LINKED_MS);
-  }
-);
-
-/**
- * What GitHub and Jira are being asked about by this browser, or are about to be: the links to it show that. While
- * they are asked, that is all that the lists link to; before, what they weren't asked about yet. As one text, which
- * is the same as long as they are: the lists are drawn again when it changes, not whenever they are written in.
- */
-const beingRead = computed(() => {
-  if (of.value || !linked.value || !(pulls.value || scheduled.value)) return '';
-  const all = [...linked.value.refs.map(prKey), ...(jiraAllowed.value ? linked.value.jira : [])];
-  const asked = new Set(pulls.value || !progress.value || !progress.value.linked ? [] : progress.value.linked.split(' '));
-  return all.filter((key) => !asked.has(key)).join(' ');
-});
-const reading = computed(() => new Set(beingRead.value ? beingRead.value.split(' ') : []));
-
-/**
- * Starts the document with the lists of a plan from before they were one, then takes them out of the plan. Every
- * browser makes the same of them: two that do it at once write them once.
- */
-let starting = false;
-watch([doc, own], async () => {
-  const before = !of.value && own.value && own.value.plan;
-  if (!before || !doc.value || starting || !before.phases.some(({id, text}) => !id || text !== undefined)) return;
-  starting = true;
-  const {phases} = named(before);
-  Y.applyUpdate(doc.value, startWith(phases.map(({id, text}) => ({id, text: text || ''}))));
-  await live.value!.kept();
-  const latest = await request<Goals>('saveGoals', {
-    type: 'treehub:saveGoals',
-    plan: {...before, phases: phases.map(({id, title, end}) => ({id, title, end}))},
-    version: own.value!.version
-  });
-  starting = false;
-  // Refused: another browser changed the plan meanwhile, maybe to the same
-  if (latest) own.value = latest;
-  else void load();
-});
-
-const others = computed(() => (live.value ? live.value.peers.value : []));
-const me = computed(() => state.auth && state.auth.account.login);
-
-/**
- * Puts the subtasks of the issues that the lists link to under their items (see withSubtasks). One of the browsers
- * that have the lists open does: the one that came first.
- */
-watch([lists, () => goals.value && goals.value.issues, others], () => {
-  const mine = live.value && live.value.me.value;
-  if (!lists.value || !mine || !live.value!.here.value || others.value.some(({id}) => id < mine.id)) return;
-  const open = (key: string) => subtasksOf(jira.value, key).map((issue) => ({key: issue.key, open: issue.category !== 'done'}));
-  doc.value!.transact(() => {
-    lists.value!.forEach((rows, index) => {
-      const next = withSubtasks(rows, open);
-      if (next) writeText(doc.value!.getText(plan.value!.phases[index].id), next);
-    });
-  });
-});
 
 const spans = computed(() => (plan.value ? spansOf(plan.value) : []));
 const current = computed(() => phaseAt(spans.value, clock.value));
@@ -336,11 +214,6 @@ const tiles = computed(() =>
   })
 );
 
-const links = computed(() => new Map((progress.value ? progress.value.links : []).map((link) => [prKey(link), link])));
-const jiraKeys = computed(() => (linked.value ? linked.value.jira : []));
-const jira = computed(() => new Map((goals.value ? goals.value.issues : []).map((issue) => [issue.key, issue])));
-const known = computed<Known>(() => ({links: links.value, issues: jira.value, reading: reading.value}));
-
 /** The phases, each with its counts. */
 const phases = computed(() =>
   spans.value.map((span, index) => {
@@ -402,19 +275,13 @@ const pullUrl = ({repo, number}: PRRef) => `https://github.com/${repo}/pull/${nu
           </p>
         </div>
         <div class="history-settings">
-          <span v-if="others.length" class="goal-here" role="group" aria-label="Also here">
-            <!-- Each with the browser they are in, as it says itself: one user may be here in several -->
-            <span v-for="peer in others" :key="peer.id" class="chip" :style="{'--peer': COLORS[peer.slot % COLORS.length]}" :title="peer.agent || undefined">
-              <i /> {{ peer.login === me ? 'You, elsewhere' : peer.login }}
-              <span v-if="browserOf(peer.agent)" class="goal-in">· {{ browserOf(peer.agent) }}</span>
-            </span>
-          </span>
+          <PeersHere :peers="others" />
           <button type="button" class="btn" :disabled="busy.refreshGoals || busy.goals" @click="refresh()">
             <Octicon name="sync" :class="{spin: busy.refreshGoals}" />
             {{ busy.refreshGoals ? 'Refreshing…' : 'Refresh' }}
           </button>
           <template v-if="!of">
-            <button type="button" class="btn" :aria-expanded="sharing !== null" @click="sharing = sharing === null ? goals.sharedWith.join(' ') : null">
+            <button type="button" class="btn" :aria-expanded="sharing" @click="sharing = !sharing">
               <Octicon name="person" /> Share{{ goals.sharedWith.length ? ` (${goals.sharedWith.length})` : '' }}
             </button>
             <button type="button" class="btn" @click="draft = plan"><Octicon name="pencil" /> Edit</button>
@@ -422,34 +289,17 @@ const pullUrl = ({repo, number}: PRRef) => `https://github.com/${repo}/pull/${nu
         </div>
       </div>
 
-      <form v-if="sharing !== null" class="goal-share" @submit.prevent="share">
-        <label class="goal-field">
-          <span>Share with</span>
-          <input v-model="sharing" type="text" spellcheck="false" placeholder="octocat hubot" />
-          <small class="muted">
-            Their names on GitHub, between spaces. In their TreeHub, they see this plan with your numbers, and write its
-            lists with you. They can't change the plan itself, nor share it.
-          </small>
-        </label>
-        <div class="goal-form-actions">
-          <button type="submit" class="btn btn-primary" :disabled="busy.shareGoals">Save</button>
-          <button type="button" class="btn" @click="sharing = null">Cancel</button>
-        </div>
-      </form>
+      <ShareForm v-if="sharing" :guests="goals.sharedWith" :saving="busy.shareGoals" @save="share" @cancel="sharing = false">
+        Their names on GitHub, between spaces. In their TreeHub, they see this plan with your numbers, and write its
+        lists with you. They can't change the plan itself, nor share it.
+      </ShareForm>
 
       <div v-if="isAway" class="flash">
         <Octicon name="alert" />
         <span>Not connected to TreeHub. What you write in the lists stays here, and is saved once it is back.</span>
       </div>
 
-      <div v-if="!of && !jiraAllowed && jiraKeys.length" class="flash">
-        <Octicon name="lock" />
-        <span>
-          Your lists link to {{ plural(jiraKeys.length, 'issue') }} in Apache's Jira. To show their titles and statuses here, with their
-          subtasks, allow TreeHub to read issues.apache.org.
-        </span>
-        <button type="button" class="btn btn-sm" @click="allowJira">Allow</button>
-      </div>
+      <JiraAccess :closed="closed" :busy="busy.refreshGoals" @allow="allow" @retry="refresh()" />
 
       <div class="goal-timeline" aria-hidden="true">
         <div v-for="(phase, index) in phases" :key="phase.from" class="goal-timeline-phase" :class="phase.state" :style="{flexGrow: phase.days}">

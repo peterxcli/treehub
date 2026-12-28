@@ -15,6 +15,8 @@ export const KEYS = {
   signinProblem: 'treehub.signin_problem',
   /** {@link TokenSeen}: when GitHub last accepted each token. */
   tokenSeen: 'treehub.token_seen',
+  /** The sites of Jira Cloud that didn't know the user when a plan's issues were last read there: they aren't signed in to them in this browser. */
+  jiraAway: 'treehub.jira_away',
   /** {@link ActivitySeen}: what this browser read of the user's activity on GitHub. */
   activitySeen: 'treehub.activity_seen',
   /** Personal access token entered in the sidebar settings (src/core.constants.js). */
@@ -143,13 +145,15 @@ export interface State {
   hub?: Hub;
   refreshFailure?: RefreshFailure;
   signinProblem?: CredentialProblem;
+  jiraAway?: string[];
 }
 
 const NAMES = {
   auth: KEYS.auth,
   hub: KEYS.hub,
   refreshFailure: KEYS.refreshFailure,
-  signinProblem: KEYS.signinProblem
+  signinProblem: KEYS.signinProblem,
+  jiraAway: KEYS.jiraAway
 } as const;
 
 export async function load(): Promise<State> {
@@ -158,7 +162,8 @@ export async function load(): Promise<State> {
     auth: values[KEYS.auth] as Auth | undefined,
     hub: values[KEYS.hub] as Hub | undefined,
     refreshFailure: values[KEYS.refreshFailure] as RefreshFailure | undefined,
-    signinProblem: values[KEYS.signinProblem] as CredentialProblem | undefined
+    signinProblem: values[KEYS.signinProblem] as CredentialProblem | undefined,
+    jiraAway: values[KEYS.jiraAway] as string[] | undefined
   };
 }
 

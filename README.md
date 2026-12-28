@@ -102,13 +102,32 @@ GitHub only tells of the last 30 days, so TreeHub reads it along with the review
 
 The Goals tab of the dashboard is for a plan over a stretch of time, in phases, like your first 90 days in a team: how many pull requests to get merged and to review in each phase, and what to get done by then. TreeHub counts your merged pull requests and the pull requests of others that you reviewed, in the repositories you choose, and shows whether you are on pace: the numbers of the phase under way, a chart of the whole plan against its goal, and each phase with its numbers.
 
-What to get done is a list that you write in the tab itself, as it shows: a line with a checkbox for each thing, which Tab puts under the one above, and links by their text. Paste an address to link to it, or a list from a document to take it over with its links. Click a checkbox to tick a line off. To move a line with what is under it, drag it by the handle that shows left of it: a line shows where it goes, and moving the pointer to the side puts it under the item above, or out of it. The keys do it too (Alt+Shift+↑ or ↓, or the buttons above the list). There is nothing to save: what you write is kept as you write it, also while the server can't be reached, until it is back.
+What to get done is a list that you write in the tab itself, as it shows: a line with a checkbox for each thing, which Tab puts under the one above, and links by their text. Paste an address to link to it, or a list from a document to take it over with its links. Lines can also be bullets or headings, and text bold or code: the buttons above the list do it, and so does Markdown as you type it (`- `, `# `, `[ ] `, `**bold**`, `` `code` ``). Click a checkbox to tick a line off. To move a line with what is under it, drag it by the handle that shows left of it: a line shows where it goes, and moving the pointer to the side puts it under the item above, or out of it. The keys do it too (Alt+Shift+↑ or ↓, or the buttons above the list). There is nothing to save: what you write is kept as you write it, also while the server can't be reached, until it is back.
 
-A link to a pull request or an issue on GitHub shows its title and state, and an icon that turns while TreeHub reads it. So does a link to an issue in Apache's Jira (issues.apache.org), with its status there, once you allow TreeHub to read it: the tab asks you. If the issue has subtasks, those that aren't resolved are put under the item, in Jira's order, once: move them, or take away those you don't want. "Subtasks", above the list, chooses which of them are under the item, resolved ones too: tick them and save. The server keeps the issues, and TreeHub only asks Jira for those that changed since.
+A link to a pull request or an issue on GitHub shows its title and state, and an icon that turns while TreeHub reads it. So does a link to an issue in Apache's Jira (issues.apache.org), with its status there, once you allow TreeHub to read it: the tab asks you. After the status come the pull requests that Jira links the issue to, each with its number and state ("#11653 Merged"): click one to open it. If the issue has subtasks, those that aren't resolved are put under the item, in Jira's order, once: move them, or take away those you don't want. "Subtasks", above the list, chooses which of them are under the item, resolved ones too: tick them and save. The server keeps the issues, and TreeHub only asks Jira for those that changed since.
+
+A link to an issue of your team's Jira Cloud site (`your-team.atlassian.net/browse/KEY-1`) works the same, without subtasks. That Jira isn't public, so TreeHub reads it as you: allow it in the tab, and be signed in to the site in the same browser. It finds the pull requests among the links of the issue and in its development panel.
 
 "Share" shows your plan to the people you name by their GitHub handles: in their own Goals tab they see it with your numbers, and write its lists with you. The lists are one document that everyone writes at once (a CRDT, [Yjs](https://github.com/yjs/yjs)): what two people change at the same moment is merged, the same for both. While others have the plan open, you see who they are and which browser each is in (like "Chrome 143 on macOS": you may have the plan open in several yourself), their caret, what they select and where their pointer is in the lists, each in a color. Only you change the plan itself, and who it is shared with.
 
 A pull request counts once as reviewed: on the day of your first review during the plan. TreeHub reads all this on GitHub along with the review queue, and keeps the plan and how far you are on the server.
+
+### Sprints
+
+The Sprints tab of the dashboard is for sprint plans: what to get done over the next sprints, written as one list. A heading is a sprint, and says its days:
+
+```markdown
+# S1 — January 13–27, 2027
+
+- [ ] [HDDS-1234. Read faster](https://issues.apache.org/jira/browse/HDDS-1234) · [TEAM-12](https://your-team.atlassian.net/browse/TEAM-12)
+  - [ ] Link the merged pull request, and its test
+  - **Note** — a bullet under an item, not something to tick
+- [x] Write the design
+```
+
+Paste a plan like this one, as Markdown or copied from a document, or write it in the tab: it is the same editor as the lists of the goals, live and shared in the same way. Above the plan, each sprint has a card: its days, whether it is under way ("Now · 5 days left"), and how many of its items are ticked. A click on the card goes to the sprint.
+
+Each linked issue shows its status, and the pull requests that Jira links it to, so a plan that pairs an upstream issue with your team's ticket shows at a glance which pull requests are open and which are merged. Make as many plans as you need, and share each with the people you name.
 
 ### Dashboard
 
