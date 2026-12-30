@@ -10,6 +10,8 @@
 //
 // A row is dragged by the handle that shows left of it, with what is under it, to between any two other rows: a line
 // shows where it goes, as far in as the pointer is moved to the side.
+//
+// With the pointer on a link to an issue in Jira, a card shows what more is known of the issue (see ../card.ts).
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, useTemplateRef, watch} from 'vue';
 import * as Y from 'yjs';
 import {isListed, issueOf, pullOf, subtasksOf, type Kind, type Part} from '../../lib/goals.ts';
@@ -53,10 +55,12 @@ import {
 } from '../../lib/items.ts';
 import {anchorAt, held, hold, pointAt, readText, writeText, type Anchor, type Held} from '../../lib/lists.ts';
 import {prKey} from '../../lib/status.ts';
+import {cardOf} from '../card.ts';
 import {jiraChip, toldOf, type Chip, type Known} from '../chips.ts';
 import {OCTICONS, type OcticonName} from '../icons.ts';
 import {PEER_COLORS, type Peer, type Presence} from '../live.ts';
 import {readHtml} from '../pasted.ts';
+import IssueCard from './IssueCard.vue';
 import Octicon from './Octicon.vue';
 
 const props = defineProps<{
@@ -103,6 +107,15 @@ const MOST_CHARS = 100000;
 const NEAR_PX = 8;
 // The pointer is over no list
 const AWAY: Presence = {over: undefined, at: undefined, x: undefined, y: undefined};
+// How long the pointer is on a link to an issue before its card shows, and how long the card stays once the pointer
+// left the link: the time it takes to the card, which stays under the pointer
+const CARD_IN_MS = 400;
+const CARD_OUT_MS = 200;
+// How wide a card is, how far from its link, and how much room it is given under the link: with less left in the
+// window, it shows over the link
+const CARD_PX = 340;
+const CARD_GAP_PX = 4;
+const CARD_ROOM_PX = 240;
 // How text shows: bold, or as code
 type Marks = Pick<Part, 'bold' | 'code'>;
 
@@ -174,6 +187,12 @@ function textNode({text, bold, code}: Part): Node {
   return node;
 }
 
+/** Whether an address is of an issue that has a card to show. */
+function hasCard(url: string | undefined): boolean {
+  const key = issueOf(url);
+  return !!key && props.known.issues.has(key);
+}
+
 /** What a link is to, to tell two links to the same apart from their addresses. */
 function linkKey(url: string): string {
   const ref = pullOf(url);
@@ -196,8 +215,9 @@ function rowElement(row: Row): HTMLElement {
     }
     const anchor = document.createElement('a');
     anchor.href = part.url;
-    // What the link says of its address shows with the pointer on it, above the address; and is on it to read back
-    anchor.title = part.title ? `${part.title}\n${part.url}` : part.url;
+    // What the link says of its address shows with the pointer on it, above the address: but on a link to an issue,
+    // where its card shows. It is on the link to read back
+    if (!hasCard(part.url)) anchor.title = part.title ? `${part.title}\n${part.url}` : part.url;
     if (part.title) anchor.dataset.title = part.title;
     anchor.append(textNode(part));
     element.append(anchor);
@@ -490,6 +510,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('selectionchange', onSelectionChange);
   resized.disconnect();
   release();
+  hideCard();
   leave();
   emit('show', AWAY);
 });
@@ -634,6 +655,7 @@ function onKeyDown(event: KeyboardEvent) {
 
 /** A click on the checkbox of an item ticks it. */
 function onMouseDown(event: MouseEvent) {
+  hideCard();
   const elements = [...page.value!.children];
   const row = elements.findIndex((element) => element.contains(event.target as Node));
   if (row < 0 || rows[row].done === undefined || event.clientX - elements[row].getBoundingClientRect().left >= BOX_PX) return;
@@ -955,6 +977,7 @@ function onDragKey(event: KeyboardEvent) {
 /** Takes a row by its handle. */
 function onGrab(event: PointerEvent) {
   if (event.button || hovered.value === undefined || dragging.value) return;
+  hideCard();
   (event.currentTarget as Element).setPointerCapture(event.pointerId);
   const {clientX: x, clientY: y} = event;
   dragging.value = {from: anchorAt(props.text, rows, {row: hovered.value, offset: 0}), startX: x, startY: y, x, y, pulled: false};
@@ -986,6 +1009,102 @@ function onDrop() {
   const before = document.activeElement === page.value ? selection() : undefined;
   change(place(rows, found.at, found.to, found.depth, before), before, false);
 }
+
+// ---------- The card of an issue ----------
+
+/** A link to an issue: where its row starts in the text, and the issue it is to. */
+interface Carded {
+  from: Anchor;
+  key: string;
+}
+
+// The link whose card shows, and the one whose card shows next: once the pointer was on it for long enough, or none
+// once it left for long enough
+const carded = shallowRef<Carded>();
+let wanted: Carded | undefined;
+let cardTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** The row of a link, as the rows are now: others may write meanwhile. */
+const cardedRow = (link: Carded): number | undefined => (pointAt(props.text, rows, link.from) || {row: undefined}).row;
+
+/** Shows the card of a link after a while, or none: unless that is what shows next as it is. */
+function showCard(next: Carded | undefined, wait: number) {
+  if (next && wanted ? next.key === wanted.key && cardedRow(next) === cardedRow(wanted) : next === wanted) return;
+  wanted = next;
+  clearTimeout(cardTimer);
+  cardTimer = setTimeout(() => (carded.value = next), wait);
+}
+
+/** No card at once: the user does something else. */
+function hideCard() {
+  wanted = undefined;
+  clearTimeout(cardTimer);
+  carded.value = undefined;
+}
+
+/**
+ * The link to an issue that something in the rows is of, when the issue has a card: the link itself, or what is told
+ * of it there. Not its pull requests, which say what they are themselves.
+ */
+function cardedAt(target: Element): Carded | undefined {
+  if (target.closest('[data-href]')) return undefined;
+  const told = target.closest('[data-told]');
+  const anchor = told ? told.previousElementSibling : target.closest('a');
+  if (!(anchor instanceof HTMLAnchorElement) || !page.value!.contains(anchor)) return undefined;
+  const url = anchor.getAttribute('href') || undefined;
+  const row = [...page.value!.children].findIndex((element) => element.contains(anchor));
+  return hasCard(url) ? {from: anchorAt(props.text, rows, {row, offset: 0}), key: issueOf(url)!} : undefined;
+}
+
+/**
+ * The pointer came onto something in the rows: the card of the link to an issue there shows after a while, and no
+ * other. Not while the pointer selects text, or drags a row.
+ */
+function onOver(event: PointerEvent) {
+  const link = event.buttons || dragging.value ? undefined : cardedAt(event.target as Element);
+  showCard(link, link ? CARD_IN_MS : CARD_OUT_MS);
+}
+
+function onPointerLeave() {
+  emit('show', AWAY);
+  showCard(undefined, CARD_OUT_MS);
+}
+
+/**
+ * The card that shows, and where: under its link, from where the link starts; or over it, when the window has no
+ * room left under the link, and has some over it.
+ */
+const card = computed(() => {
+  void drawn.value;
+  const link = carded.value;
+  const told = link && cardOf(props.known, link.key);
+  const row = told ? cardedRow(link!) : undefined;
+  const element = row === undefined ? undefined : page.value!.children[row];
+  const anchor = element && [...element.querySelectorAll('a')].find((each) => issueOf(each.getAttribute('href') || undefined) === link!.key);
+  if (!told || !anchor) return undefined;
+  const base = page.value!.getBoundingClientRect();
+  // A long link is on several lines
+  const lines = anchor.getClientRects();
+  const [first, last] = [lines[0], lines[lines.length - 1]];
+  const over = last.bottom + CARD_ROOM_PX > innerHeight && first.top - CARD_ROOM_PX > EDGE_TOP_PX;
+  const at = {left: `${Math.max(0, Math.min((over ? first : last).left - base.left, base.width - CARD_PX))}px`, width: `${CARD_PX}px`};
+  return {told, at: over ? {...at, bottom: `${base.bottom - first.top + CARD_GAP_PX}px`} : {...at, top: `${last.bottom - base.top + CARD_GAP_PX}px`}};
+});
+
+/**
+ * A key takes the card away: Escape, or what the user types in the rows. Not a key that only goes with a click, as
+ * to open a link of the card in another tab; nor one typed elsewhere, as to copy what is selected in the card.
+ */
+function onCardKey(event: KeyboardEvent) {
+  const typed = page.value!.contains(event.target as Node) && !['Meta', 'Control', 'Alt', 'Shift'].includes(event.key);
+  if (event.key === 'Escape' || typed) hideCard();
+}
+
+watch(carded, (shown, _before, onCleanup) => {
+  if (!shown) return;
+  document.addEventListener('keydown', onCardKey, true);
+  onCleanup(() => document.removeEventListener('keydown', onCardKey, true));
+});
 
 // ---------- The other editors ----------
 
@@ -1181,7 +1300,8 @@ function onPointerMove(event: PointerEvent) {
         @blur="onBlur"
         @focus="linking = null"
         @pointermove="onPointerMove"
-        @pointerleave="emit('show', AWAY)"
+        @pointerover="onOver"
+        @pointerleave="onPointerLeave"
         @dragstart.prevent
         @drop.prevent
       />
@@ -1213,6 +1333,8 @@ function onPointerMove(event: PointerEvent) {
           {{ target.text || 'An empty line' }}<b v-if="target.more"> +{{ target.more }}</b>
         </span>
       </div>
+      <!-- The card of the issue that the pointer is on a link to. It stays under the pointer: what it links to opens -->
+      <IssueCard v-if="card" class="goal-card" :card="card.told" :style="card.at" @pointerenter="showCard(carded, 0)" @pointerleave="showCard(undefined, CARD_OUT_MS)" />
       <!-- Where the other editors are -->
       <div class="goal-peers" aria-hidden="true">
         <span

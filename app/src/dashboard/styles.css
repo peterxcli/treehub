@@ -1366,6 +1366,64 @@ a.chip:hover {
   background: var(--tone-muted);
 }
 
+/* The card of an issue in Jira, with the pointer on a link to it. It goes under the tools and the top bar when the
+   rows do */
+.issue-card {
+  position: absolute;
+  z-index: 4;
+  max-width: 100%;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--overlay-bg);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+}
+
+.issue-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.issue-card-head a {
+  font-weight: 600;
+}
+
+.issue-card > strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.issue-card dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-muted);
+  line-height: 22px;
+}
+
+.issue-card dt {
+  color: var(--fg-muted);
+}
+
+.issue-card dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.issue-card a.chip:hover {
+  background: var(--tone-muted);
+  filter: none;
+}
+
 /* GitHub or Jira is being asked about a link: where its state will show */
 .goal-wait {
   margin-left: 6px;
@@ -2303,7 +2361,8 @@ mark {
   .history-settings,
   .goal-editor-bar,
   .goal-grip,
-  .goal-peers {
+  .goal-peers,
+  .issue-card {
     display: none;
   }
 

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ASKED,
   FIRST_GOALS_PAGES,
   MAX_COUNTED,
   MAX_ISSUES,
@@ -16,6 +17,7 @@ import {
   devKinds,
   devPulls,
   devSummary,
+  hasAll,
   isOver,
   issueOf,
   issueUrl,
@@ -398,11 +400,11 @@ test("the issues that lists link to in Apache's Jira are asked for at once, with
   assert.equal(
     jiraSearch(keys, [], undefined, noon),
     '/rest/api/2/search?jql=key+in+%28HDDS-15638%2CHDDS-15945%29+OR+parent+in+%28HDDS-15638%2CHDDS-15945%29' +
-      `&fields=summary%2Cstatus%2Cresolution%2Cparent%2Csubtasks&maxResults=${MAX_ISSUES}&validateQuery=false`
+      `&fields=summary%2Cstatus%2Cresolution%2Cassignee%2Cparent%2Csubtasks&maxResults=${MAX_ISSUES}&validateQuery=false`
   );
   assert.equal(MAX_ISSUES, 200);
   // Read half an hour ago: what changed since, and during the hour before
-  const known = (key: string, subtasks: string[] = []): JiraIssue => ({key, title: '', status: 'Open', category: 'new', subtasks});
+  const known = (key: string, subtasks: string[] = []): JiraIssue => ({key, title: '', status: 'Open', category: 'new', subtasks, asked: ASKED});
   const search = (issues: JiraIssue[], checkedAt: string) =>
     new URLSearchParams(jiraSearch(keys, issues, checkedAt, noon).split('?')[1]).get('jql');
   const jql = (read: string[], checkedAt: string) => search(read.map((key) => known(key)), checkedAt);
@@ -419,13 +421,20 @@ test("the issues that lists link to in Apache's Jira are asked for at once, with
   // An issue that was read without its subtasks is read again, all of it: from before they were read, or when Jira
   // didn't tell of one of them. What didn't change since isn't told otherwise
   const one = 'key in (HDDS-15638) OR parent in (HDDS-15638) OR ((key in (HDDS-15945) OR parent in (HDDS-15945)) AND updated >= -90m)';
-  const before = {key: 'HDDS-15638', title: '', status: 'Open', category: 'new'};
+  const before = {key: 'HDDS-15638', title: '', status: 'Open', category: 'new', asked: ASKED};
   assert.equal(search([before, known('HDDS-15945')], '2026-12-19T11:30:00Z'), one);
   assert.equal(search([known('HDDS-15638', ['HDDS-15640', 'HDDS-15641']), known('HDDS-15640'), known('HDDS-15945')], '2026-12-19T11:30:00Z'), one);
   assert.equal(
     search([known('HDDS-15638', ['HDDS-15640', 'HDDS-15641']), known('HDDS-15640'), known('HDDS-15641'), known('HDDS-15945')], '2026-12-19T11:30:00Z'),
     `(${both} AND updated >= -90m)`
   );
+  // So is one that was read when less was asked of an issue than is now, or one with such a subtask: Jira doesn't
+  // tell the rest of what didn't change
+  const less = (key: string, subtasks: string[] = []): JiraIssue => ({...known(key, subtasks), asked: 'summary,status,resolution'});
+  assert.deepEqual([hasAll(known('HDDS-1')), hasAll(less('HDDS-1')), hasAll(before), hasAll({...before, asked: undefined})], [true, false, true, false]);
+  assert.equal(search([less('HDDS-15638'), known('HDDS-15945')], '2026-12-19T11:30:00Z'), one);
+  assert.equal(search([known('HDDS-15638', ['HDDS-15640']), less('HDDS-15640'), known('HDDS-15945')], '2026-12-19T11:30:00Z'), one);
+  assert.equal(search([less('HDDS-15638'), less('HDDS-15945')], '2026-12-19T11:30:00Z'), 'key in (HDDS-15638,HDDS-15945) OR parent in (HDDS-15638,HDDS-15945)');
 
   const status = (name: string, key: string) => ({name, statusCategory: {key}});
   assert.deepEqual(
@@ -437,19 +446,21 @@ test("the issues that lists link to in Apache's Jira are asked for at once, with
             summary: ' Support S3 Object Lock ',
             status: status('Patch Available', 'indeterminate'),
             resolution: null,
+            // As Apache's Jira tells who it is assigned to: only their name is kept
+            assignee: {name: 'octocat', key: 'JIRAUSER1', displayName: ' Mona Lisa ', emailAddress: 'mona at example dot com', avatarUrls: {}},
             parent: null,
             subtasks: [{key: 'HDDS-15947'}, {key: 'HDDS-15946'}]
           }
         },
-        {key: 'HDDS-15638', fields: {summary: 'Conditional DeleteObjects', status: status('Resolved', 'done'), resolution: {name: 'Fixed'}, subtasks: []}},
+        {key: 'HDDS-15638', fields: {summary: 'Conditional DeleteObjects', status: status('Resolved', 'done'), resolution: {name: 'Fixed'}, assignee: null, subtasks: []}},
         {key: 'HDDS-15946', fields: {summary: 'Legal hold', status: status('Open', 'new'), parent: {key: 'HDDS-15945'}, subtasks: null}}
       ]
     }),
     [
-      {key: 'HDDS-15945', title: 'Support S3 Object Lock', status: 'Patch Available', category: 'indeterminate', subtasks: ['HDDS-15947', 'HDDS-15946']},
-      // Without subtasks: that was read too
-      {key: 'HDDS-15638', title: 'Conditional DeleteObjects', status: 'Resolved', category: 'done', resolution: 'Fixed', subtasks: []},
-      {key: 'HDDS-15946', title: 'Legal hold', status: 'Open', category: 'new', parent: 'HDDS-15945', subtasks: []}
+      {key: 'HDDS-15945', title: 'Support S3 Object Lock', status: 'Patch Available', category: 'indeterminate', assignee: 'Mona Lisa', asked: ASKED, subtasks: ['HDDS-15947', 'HDDS-15946']},
+      // Without subtasks: that was read too. Assigned to no one: so was that
+      {key: 'HDDS-15638', title: 'Conditional DeleteObjects', status: 'Resolved', category: 'done', resolution: 'Fixed', assignee: '', asked: ASKED, subtasks: []},
+      {key: 'HDDS-15946', title: 'Legal hold', status: 'Open', category: 'new', assignee: '', asked: ASKED, parent: 'HDDS-15945', subtasks: []}
     ]
   );
   assert.deepEqual(readJira({}), []);
@@ -459,17 +470,19 @@ test('a site of Jira Cloud is asked for each issue it lacks, and for those that 
   const keys = ['example.atlassian.net/TEAM-12', 'example.atlassian.net/OPS_2-7'];
   const noon = Date.parse('2026-12-19T12:00:00Z');
   // Without the site: that is where it is asked
-  assert.equal(cloudIssue(keys[0]), '/rest/api/3/issue/TEAM-12?fields=summary,status,resolution');
+  assert.equal(cloudIssue(keys[0]), `/rest/api/3/issue/TEAM-12?fields=${ASKED}`);
+  assert.equal(ASKED, 'summary,status,resolution,assignee');
   const search = new URL(cloudSearch(keys, '2026-12-19T11:30:00Z', noon), 'https://example.atlassian.net');
   assert.equal(search.pathname, '/rest/api/3/search/jql');
-  assert.deepEqual(Object.fromEntries(search.searchParams), {jql: 'key in (TEAM-12,OPS_2-7) AND updated >= -90m', fields: 'summary,status,resolution', maxResults: '100'});
+  assert.deepEqual(Object.fromEntries(search.searchParams), {jql: 'key in (TEAM-12,OPS_2-7) AND updated >= -90m', fields: ASKED, maxResults: '100'});
   // ... and the page after one
   assert.equal(new URL(cloudSearch(keys, '2026-12-19T11:30:00Z', noon, 'next=1&2'), 'https://example.atlassian.net').searchParams.get('nextPageToken'), 'next=1&2');
 
   // An issue of a site is named after it, comes with its number there, and without subtasks
-  const found = {id: '10042', key: 'TEAM-12', fields: {summary: 'Ship it', status: {name: 'In Review', statusCategory: {key: 'indeterminate'}}, resolution: null, subtasks: [{key: 'TEAM-13'}]}};
+  const assignee = {accountId: '5b10', displayName: 'Hubot', active: true, avatarUrls: {}};
+  const found = {id: '10042', key: 'TEAM-12', fields: {summary: 'Ship it', status: {name: 'In Review', statusCategory: {key: 'indeterminate'}}, resolution: null, assignee, subtasks: [{key: 'TEAM-13'}]}};
   assert.deepEqual(readJira({issues: [found]}, 'example.atlassian.net'), [
-    {key: 'example.atlassian.net/TEAM-12', title: 'Ship it', status: 'In Review', category: 'indeterminate', id: '10042', subtasks: []}
+    {key: 'example.atlassian.net/TEAM-12', title: 'Ship it', status: 'In Review', category: 'indeterminate', assignee: 'Hubot', asked: ASKED, id: '10042', subtasks: []}
   ]);
   assert.deepEqual(issuesFor(keys, readJira({issues: [found]}, 'example.atlassian.net')), keys);
 });

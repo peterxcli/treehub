@@ -61,7 +61,7 @@ export interface Told {
 }
 
 /** How a pull request of an issue shows: GitHub knows the state of its own better than Jira, which may not say any. */
-function pullChip(links: Known['links'], {url, state}: IssuePull): PullChip {
+export function pullChip(links: Known['links'], {url, state}: IssuePull): PullChip {
   const ref = pullOf(url);
   const link = ref && links.get(prKey(ref));
   const found = link ? PULL_STATES[link.state] : state && PULL_STATES[state];

@@ -1,7 +1,9 @@
-// What shows next to a link in the lists of the goals: what it is to, and whether that is being read.
+// What shows next to a link in the lists of the goals: what it is to, and whether that is being read. And on the card
+// of an issue in Jira, with the pointer on a link to it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {issueUrl, type JiraIssue, type LinkState} from '../app/src/lib/goals.ts';
+import {cardOf} from '../app/src/dashboard/card.ts';
 import {toldOf, type Known} from '../app/src/dashboard/chips.ts';
 
 const PULL: LinkState = {repo: 'apache/ozone', number: 7, title: 'Fix the reader', state: 'merged', issue: false};
@@ -67,4 +69,37 @@ test('an issue in Jira shows the pull requests that Jira links it to, each with 
   });
   // None: nothing more than its state
   assert.equal('pulls' in toldOf({...known(), issues: new Map([['HDDS-1', {...ISSUE, pulls: []}]])}, {text: 'HDDS-1', url: issueUrl('HDDS-1')})!, false);
+});
+
+test('the card of an issue in Jira tells what is known of it, a line each: its status, who it is assigned to, its pull requests', () => {
+  const of = (issue: Partial<JiraIssue>, key = 'HDDS-1') => cardOf({...known(), issues: new Map([[key, {...ISSUE, key, ...issue}]])}, key)!;
+  const status = {label: 'Status', chips: [{label: 'In Progress', tone: 'tone-accent', icon: 'dot-fill'}]};
+  // Read before more was asked of an issue: only what there is
+  assert.deepEqual(cardOf(known(), 'HDDS-1'), {key: 'HDDS-1', host: 'issues.apache.org', url: issueUrl('HDDS-1'), title: 'Read faster', lines: [status]});
+  // An issue of a site of Jira Cloud is named as it is there, and says where that is
+  const site = 'example.atlassian.net/TEAM-12';
+  const pulls = [{url: PULL_URL, state: 'open' as const}, {url: 'https://ghe.example.com/team/tools/pull/9'}];
+  assert.deepEqual(of({assignee: 'Mona Lisa', resolution: 'Duplicate', status: 'Closed', category: 'done', pulls}, site), {
+    key: 'TEAM-12',
+    host: 'example.atlassian.net',
+    url: 'https://example.atlassian.net/browse/TEAM-12',
+    title: 'Read faster',
+    lines: [
+      {label: 'Status', chips: [{label: 'Closed: Duplicate', tone: 'tone-done', icon: 'check-circle'}]},
+      {label: 'Assignee', text: 'Mona Lisa'},
+      // As next to the link: GitHub knows the state of its own, and each opens
+      {label: 'Pull requests', chips: [
+        {label: '#7 Merged', tone: 'tone-done', icon: 'git-merge', url: PULL_URL},
+        {label: '#9', tone: '', icon: 'git-pull-request', url: 'https://ghe.example.com/team/tools/pull/9'}
+      ]}
+    ]
+  });
+  // Assigned to no one, and linked to no pull request: it says so
+  assert.deepEqual(of({assignee: '', pulls: []}).lines.slice(1), [
+    {label: 'Assignee', text: 'Unassigned', faint: true},
+    {label: 'Pull requests', text: 'None linked', faint: true}
+  ]);
+  // No card for what isn't known
+  assert.equal(cardOf(known([], true), 'HDDS-1'), undefined);
+  assert.equal(cardOf(known(), 'HDDS-2'), undefined);
 });

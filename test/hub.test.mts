@@ -6,7 +6,7 @@ import test, {beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {labelOf, type ActivityEntry, type CommitNode, type GitHubEvent} from '../app/src/lib/activity.ts';
-import {NO_GOALS, addDays, dayOf, newPlan, signOf, type Goals, type JiraIssue, type Linked, type Plan} from '../app/src/lib/goals.ts';
+import {ASKED, NO_GOALS, addDays, dayOf, newPlan, signOf, type Goals, type JiraIssue, type Linked, type Plan} from '../app/src/lib/goals.ts';
 import type {SprintPlan} from '../app/src/lib/sprints.ts';
 import {prKey, type PRNode, type PRRef, type QueueQueryResult} from '../app/src/lib/status.ts';
 import type {ActivityStatus, Hub, QueueEntry, RefreshFailure} from '../app/src/lib/storage.ts';
@@ -90,7 +90,7 @@ let cloud: {
   allowed: boolean;
   signedIn: boolean;
   reads: string[];
-  issues: Map<string, {id: string; summary: string; status: string; category: string; changed?: boolean}>;
+  issues: Map<string, {id: string; summary: string; status: string; category: string; assignee?: string; changed?: boolean}>;
   links: Map<string, string[]>;
   pulls: Map<string, Array<{url: string; status: string}>>;
 };
@@ -319,8 +319,8 @@ function answerCloud(url: URL, init: RequestInit): Response {
   if (init.method && init.method !== 'GET') throw new Error(`Jira is only read: ${init.method} ${url}`);
   if (init.credentials !== 'include' || !cloud.signedIn) return Response.json({message: 'Not signed in'}, {status: 401});
   const told = (key: string) => {
-    const {id, summary, status, category} = cloud.issues.get(key)!;
-    return {id, key, fields: {summary, status: {name: status, statusCategory: {key: category}}, resolution: null}};
+    const {id, summary, status, category, assignee} = cloud.issues.get(key)!;
+    return {id, key, fields: {summary, status: {name: status, statusCategory: {key: category}}, resolution: null, assignee: assignee ? {accountId: '7', displayName: assignee} : null}};
   };
   if (path === 'api/3/myself') return Response.json({accountId: '1'});
   if (path === 'api/3/search/jql') {
@@ -1018,12 +1018,13 @@ test('a plan is changed from the version the user saw, and read again when other
 const linking = (...keys: string[]): Linked => ({refs: [], jira: keys});
 
 test("the issues that lists link to in Apache's Jira are pulled like the queue, once the user allows it", async () => {
-  const issue = (key: string, name: string, category: string, resolution?: string, more: {parent?: string; subtasks?: string[]} = {}) => ({
+  const issue = (key: string, name: string, category: string, resolution?: string, more: {parent?: string; subtasks?: string[]; assignee?: string} = {}) => ({
     key,
     fields: {
       summary: `Title of ${key}`,
       status: {name, statusCategory: {key: category}},
       resolution: resolution ? {name: resolution} : null,
+      assignee: more.assignee ? {name: 'octocat', displayName: more.assignee} : null,
       parent: more.parent ? {key: more.parent} : undefined,
       subtasks: (more.subtasks || []).map((each) => ({key: each}))
     }
@@ -1052,13 +1053,13 @@ test("the issues that lists link to in Apache's Jira are pulled like the queue, 
 
   // The first pull asks for all the issues, as anyone: without the user's cookies there
   jiraAllowed = true;
-  answers(issue('RATIS-2', 'Patch Available', 'indeterminate'), issue('HDDS-1', 'Open', 'new'));
+  answers(issue('RATIS-2', 'Patch Available', 'indeterminate'), issue('HDDS-1', 'Open', 'new', undefined, {assignee: 'Mona Lisa'}));
   const first = await pulled(both);
   assert.deepEqual([first.told, first.version], [['HDDS-1 Open', 'RATIS-2 Patch Available'], 1]);
   assert.deepEqual(jiraReads, ['/jira/rest/api/2/search key in (HDDS-1,RATIS-2) OR parent in (HDDS-1,RATIS-2) omit']);
   const [one]: JiraIssue[] = (await hub.getGoals()).issues;
-  // ... each with the pull requests that Jira links it to: none
-  assert.deepEqual(one, {key: 'HDDS-1', title: 'Title of HDDS-1', status: 'Open', category: 'new', subtasks: [], pulls: [], pullsAt: Date.parse(first.at!)});
+  // ... each with who it is assigned to, what was asked of it, and the pull requests that Jira links it to: none
+  assert.deepEqual(one, {key: 'HDDS-1', title: 'Title of HDDS-1', status: 'Open', category: 'new', assignee: 'Mona Lisa', asked: ASKED, subtasks: [], pulls: [], pullsAt: Date.parse(first.at!)});
   assert.deepEqual(jiraLinkReads.sort(), ['HDDS-1 omit', 'RATIS-2 omit']);
 
   // The next ones, of any browser, only for what changed since then (and an hour more): nothing, then one of them.
@@ -1089,7 +1090,7 @@ test("the issues that lists link to in Apache's Jira are pulled like the queue, 
   meanwhile.push({
     pattern: /^POST \/api\/goals\/issues/,
     change: () => {
-      issues.states.set('HDDS-1', JSON.stringify({title: 'Theirs', status: 'Closed', category: 'done', subtasks: []}));
+      issues.states.set('HDDS-1', JSON.stringify({title: 'Theirs', status: 'Closed', category: 'done', subtasks: [], asked: ASKED}));
       issues.version++;
     }
   });
@@ -1125,8 +1126,8 @@ test("the issues that lists link to in Apache's Jira are pulled like the queue, 
   const kept: Goals = await hub.getGoals();
   // ... without their pull requests, which are read for what the lists link to
   assert.deepEqual(kept.issues.slice(1, 3), [
-    {key: 'HDDS-5', title: 'Title of HDDS-5', status: 'Open', category: 'new', subtasks: ['HDDS-52', 'HDDS-51', 'HDDS-53'], pulls: [], pullsAt: kept.issues[1].pullsAt},
-    {key: 'HDDS-51', title: 'Title of HDDS-51', status: 'Resolved', category: 'done', resolution: 'Fixed', parent: 'HDDS-5', subtasks: []}
+    {key: 'HDDS-5', title: 'Title of HDDS-5', status: 'Open', category: 'new', assignee: '', asked: ASKED, subtasks: ['HDDS-52', 'HDDS-51', 'HDDS-53'], pulls: [], pullsAt: kept.issues[1].pullsAt},
+    {key: 'HDDS-51', title: 'Title of HDDS-51', status: 'Resolved', category: 'done', resolution: 'Fixed', assignee: '', asked: ASKED, parent: 'HDDS-5', subtasks: []}
   ]);
   assert.deepEqual(jiraLinkReads, ['HDDS-5 omit']);
   // Jira didn't tell of one of its subtasks: the issue is asked for again, all of it, until they are all there.
@@ -1153,10 +1154,21 @@ test("the issues that lists link to in Apache's Jira are pulled like the queue, 
   assert.match(jiraReads[1], asked(changed('HDDS-1', 'HDDS-53')));
 
   // An issue that was read before its subtasks were is asked for again, all of it, once
-  issues.states.set('HDDS-1', JSON.stringify({title: 'Theirs', status: 'Closed', category: 'done'}));
+  issues.states.set('HDDS-1', JSON.stringify({title: 'Theirs', status: 'Closed', category: 'done', asked: ASKED}));
   answers(issue('HDDS-1', 'Closed', 'done', undefined, {subtasks: ['HDDS-11']}), issue('HDDS-11', 'Open', 'new', undefined, {parent: 'HDDS-1'}));
   assert.deepEqual((await pulled(linking('HDDS-1', 'HDDS-53'))).told, ['HDDS-1 Closed', 'HDDS-11 Open', 'HDDS-53 Open']);
   assert.match(jiraReads[0], asked(all('HDDS-1'), changed('HDDS-53')));
+  answers();
+  await pulled(linking('HDDS-1', 'HDDS-53'));
+  assert.match(jiraReads[0], asked(changed('HDDS-1', 'HDDS-53')));
+  // So is one that was read when less was asked of an issue than is now: it comes with the rest, though it didn't
+  // change, and with its pull requests as they are
+  issues.states.set('HDDS-53', JSON.stringify({title: 'Before', status: 'Open', category: 'new', subtasks: [], pulls: [], pullsAt: Date.now(), asked: 'summary,status,resolution'}));
+  answers(issue('HDDS-53', 'Open', 'new', undefined, {assignee: 'Hubot'}));
+  await pulled(linking('HDDS-1', 'HDDS-53'));
+  assert.match(jiraReads[0], asked(all('HDDS-53'), changed('HDDS-1')));
+  const whole = ((await hub.getGoals()) as Goals).issues.find(({key}) => key === 'HDDS-53')!;
+  assert.deepEqual([whole.title, whole.assignee, whole.asked, jiraLinkReads], ['Title of HDDS-53', 'Hubot', ASKED, ['HDDS-53 omit']]);
   answers();
   await pulled(linking('HDDS-1', 'HDDS-53'));
   assert.match(jiraReads[0], asked(changed('HDDS-1', 'HDDS-53')));
@@ -1239,7 +1251,7 @@ test('the pull requests that Jira links an issue to are read with it, and GitHub
 
 test('a site of Jira Cloud is read as the user who is signed in to it, once they allow it', async () => {
   const at = (key: string) => `${SITE}/${key}`;
-  cloud.issues.set('TEAM-12', {id: '10012', summary: ' Ship it ', status: 'In Review', category: 'indeterminate'});
+  cloud.issues.set('TEAM-12', {id: '10012', summary: ' Ship it ', status: 'In Review', category: 'indeterminate', assignee: 'Hubot'});
   cloud.issues.set('TEAM-13', {id: '10013', summary: 'Then this', status: 'Done', category: 'done'});
   cloud.links.set('TEAM-12', ['https://github.com/apache/ozone/pull/1', 'https://example.com/notes']);
   cloud.pulls.set('10012', [{url: 'https://ghe.example.com/team/tools/pull/7', status: 'MERGED'}]);
@@ -1286,6 +1298,8 @@ test('a site of Jira Cloud is read as the user who is signed in to it, once they
     title: 'Ship it',
     status: 'In Review',
     category: 'indeterminate',
+    assignee: 'Hubot',
+    asked: ASKED,
     subtasks: [],
     pulls: [{url: 'https://github.com/apache/ozone/pull/1'}, {url: 'https://ghe.example.com/team/tools/pull/7', state: 'merged'}],
     pullsAt: Date.parse(first.issuesRead[SITE])
@@ -1305,6 +1319,20 @@ test('a site of Jira Cloud is read as the user who is signed in to it, once they
   assert.deepEqual([told(third)[1], third.issues[1].pulls], [`${at('TEAM-12')} Done`, [{url: 'https://github.com/apache/ozone/pull/1'}]]);
   assert.ok(cloud.reads.includes('api/2/issue/TEAM-12/remotelink') && !cloud.reads.includes('api/2/issue/TEAM-13/remotelink'));
   cloud.issues.get('TEAM-12')!.changed = false;
+
+  // An issue that was read when less was asked of one than is now is asked for by itself again, though it didn't
+  // change: it has the rest then
+  issues.states.set(at('TEAM-13'), JSON.stringify({...JSON.parse(issues.states.get(at('TEAM-13'))!), assignee: undefined, asked: 'summary,status,resolution'}));
+  cloud.issues.get('TEAM-13')!.assignee = 'Mona Lisa';
+  const again = await pulled();
+  assert.deepEqual(cloud.reads.filter((read) => /^api\/3\/(issue|search)/.test(read)).sort(), [
+    'api/3/issue/NOPE-1',
+    'api/3/issue/TEAM-13',
+    'api/3/search/jql jql=key in (TEAM-12) AND updated >= -61m'
+  ]);
+  assert.deepEqual([again.issues[2].assignee, again.issues[2].asked], ['Mona Lisa', ASKED]);
+  assert.equal((await pulled()).issues[2].assignee, 'Mona Lisa');
+  assert.ok(cloud.reads.includes('api/3/search/jql jql=key in (TEAM-12,TEAM-13) AND updated >= -61m'));
 
   // An issue that is gone from the site makes it refuse the search: each is asked for by itself then
   cloud.issues.delete('TEAM-13');

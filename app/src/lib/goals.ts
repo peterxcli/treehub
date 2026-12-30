@@ -66,6 +66,8 @@ export interface JiraIssue {
   category: string;
   /** How it was resolved, like "Fixed" or "Duplicate" */
   resolution?: string;
+  /** Who it is assigned to, by their name there: empty for no one */
+  assignee?: string;
   /** The issue it is a subtask of */
   parent?: string;
   /** Its subtasks, in the order Jira has them in: there once they were read with it, though it may have none */
@@ -73,6 +75,8 @@ export interface JiraIssue {
   /** The pull requests that Jira links it to, once they were read, and when that was (ms) */
   pulls?: IssuePull[];
   pullsAt?: number;
+  /** What Jira was asked of it (ASKED): one that was asked for less is read again, to have the rest */
+  asked?: string;
 }
 
 /** The issues that a plan links to, as the backend keeps them for it. */
@@ -280,8 +284,9 @@ export const MAX_LINKS = 150;
 /** The most issues of Jira that the backend keeps for a plan (maxGoalIssues in server/internal/api/goals.go). */
 export const MAX_ISSUES = 200;
 
-const clip = (title: string | undefined) => {
-  const text = (title || '').trim();
+/** A title or a name, no longer than is kept of one. */
+const clip = (told: string | undefined) => {
+  const text = (told || '').trim();
   return text.length > MAX_TITLE ? `${text.slice(0, MAX_TITLE - 1).trim()}…` : text;
 };
 
@@ -477,6 +482,16 @@ const JIRA_LAG_MS = 60 * 60 * 1000;
 const minutesSince = (since: string, time: number) => Math.max(1, Math.ceil((time - Date.parse(since) + JIRA_LAG_MS) / (60 * 1000)));
 
 /**
+ * What a Jira is asked of an issue: its title, its status and how it was resolved, and what its card tells besides
+ * (dashboard/card.ts). To read more of the issues, name it here and take it in readJira: those that were read without
+ * it are read again then, which Jira wouldn't tell of otherwise until they change.
+ */
+export const ASKED = 'summary,status,resolution,assignee';
+
+/** Whether an issue has all that is asked of one now. */
+export const hasAll = (issue: JiraIssue): boolean => issue.asked === ASKED;
+
+/**
  * Where Apache's Jira tells what a pull of its issues needs, at once: all of the issues that are lacking, with their
  * subtasks, and of the others and their subtasks those that changed since the last pull, or came since. Unchecked,
  * Jira leaves out a key it doesn't know, instead of telling of none.
@@ -486,28 +501,28 @@ const minutesSince = (since: string, time: number) => Math.max(1, Math.ceil((tim
  */
 export function jiraSearch(keys: string[], issues: JiraIssue[], since: string | undefined, time: number): string {
   const known = new Map(issues.map((issue) => [issue.key, issue]));
-  // An issue is lacking until it is there with its subtasks: one that was read before those were, or without
-  // them, is read again, as what didn't change since isn't otherwise
-  const isWhole = (key: string) => {
+  const has = (key: string) => {
     const issue = known.get(key);
-    return !!since && !!issue && !!issue.subtasks && issue.subtasks.every((each) => known.has(each));
+    return !!issue && hasAll(issue);
   };
+  // An issue is lacking until it is there with its subtasks, and they all have what is asked of one now: one that
+  // was read before, or without them, is read again, as what didn't change since isn't otherwise
+  const isWhole = (key: string) => !!since && has(key) && !!known.get(key)!.subtasks && known.get(key)!.subtasks!.every(has);
   const fresh = keys.filter((key) => !isWhole(key));
   const read = keys.filter(isWhole);
   const withSubtasks = (all: string[]) => `key in (${all.join(',')}) OR parent in (${all.join(',')})`;
   const asked = [fresh.length ? withSubtasks(fresh) : '', read.length ? `((${withSubtasks(read)}) AND updated >= -${minutesSince(since!, time)}m)` : ''];
   return `/rest/api/2/search?${new URLSearchParams({
     jql: asked.filter(Boolean).join(' OR '),
-    fields: 'summary,status,resolution,parent,subtasks',
+    // ... and what it is a subtask of, and its subtasks
+    fields: `${ASKED},parent,subtasks`,
     maxResults: String(MAX_ISSUES),
     validateQuery: 'false'
   })}`;
 }
 
-const CLOUD_FIELDS = 'summary,status,resolution';
-
 /** Where a site of Jira Cloud tells of one issue. It refuses a search for a key it doesn't know: such is asked by itself. */
-export const cloudIssue = (issue: string): string => `/rest/api/3/issue/${keyOf(issue)}?fields=${CLOUD_FIELDS}`;
+export const cloudIssue = (issue: string): string => `/rest/api/3/issue/${keyOf(issue)}?fields=${ASKED}`;
 
 /**
  * Where a site of Jira Cloud tells which of its issues changed since it was read until `since`: a page of them, the
@@ -517,7 +532,7 @@ export const cloudIssue = (issue: string): string => `/rest/api/3/issue/${keyOf(
 export const cloudSearch = (keys: string[], since: string, time: number, page?: string): string =>
   `/rest/api/3/search/jql?${new URLSearchParams({
     jql: `key in (${keys.map(keyOf).join(',')}) AND updated >= -${minutesSince(since, time)}m`,
-    fields: CLOUD_FIELDS,
+    fields: ASKED,
     maxResults: '100',
     ...(page ? {nextPageToken: page} : {})
   })}`;
@@ -530,6 +545,7 @@ export interface JiraFound {
     summary?: string;
     status: {name: string; statusCategory: {key: string}};
     resolution?: {name: string} | null;
+    assignee?: {displayName?: string} | null;
     parent?: {key: string} | null;
     subtasks?: Array<{key: string}> | null;
   };
@@ -546,12 +562,14 @@ export interface JiraData {
  * there, and without subtasks: only Apache's are read with theirs.
  */
 export const readJira = (data: JiraData, site = ''): JiraIssue[] =>
-  (data.issues || []).map(({id, key, fields: {summary, status, resolution, parent, subtasks}}) => ({
+  (data.issues || []).map(({id, key, fields: {summary, status, resolution, assignee, parent, subtasks}}) => ({
     key: site ? `${site}/${key}` : key,
     title: clip(summary),
     status: status.name,
     category: status.statusCategory.key,
     ...(resolution ? {resolution: resolution.name} : {}),
+    assignee: clip(assignee ? assignee.displayName : ''),
+    asked: ASKED,
     ...(site
       ? {...(id ? {id: String(id)} : {}), subtasks: []}
       : {

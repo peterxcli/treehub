@@ -8,6 +8,7 @@ import {
   devKinds,
   devPulls,
   devSummary,
+  hasAll,
   jiraSearch,
   keyOf,
   pullsDue,
@@ -71,9 +72,10 @@ async function each<T, R>(all: T[], read: (one: T) => Promise<R>): Promise<R[]> 
 }
 
 /**
- * The issues of a site of Jira Cloud that a pull needs: all of those that aren't known yet, each asked for by
- * itself, as the site refuses to search for a key it doesn't know; and of the others those that changed since.
- * Undefined when the site doesn't know the user: they aren't signed in to it in this browser.
+ * The issues of a site of Jira Cloud that a pull needs: all of those that aren't known yet with what is asked of one
+ * (`known` has the others), each asked for by itself, as the site refuses to search for a key it doesn't know; and
+ * of the others those that changed since. Undefined when the site doesn't know the user: they aren't signed in to it
+ * in this browser.
  */
 async function readCloud(site: string, keys: string[], known: Set<string>, since: string | undefined, time: number): Promise<JiraIssue[] | undefined> {
   try {
@@ -146,7 +148,8 @@ async function readPulls(site: string, issue: JiraIssue): Promise<IssuePull[] | 
  */
 export async function readSite(site: string, keys: string[], known: JiraIssue[], since: string | undefined, time: number): Promise<JiraIssue[] | undefined> {
   const before = new Map(known.map((issue) => [issue.key, issue]));
-  const read = site ? await readCloud(site, keys, new Set(before.keys()), since, time) : readJira(await ask<JiraData>(site, jiraSearch(keys, known, since, time)));
+  const whole = new Set(known.filter(hasAll).map(({key}) => key));
+  const read = site ? await readCloud(site, keys, whole, since, time) : readJira(await ask<JiraData>(site, jiraSearch(keys, known, since, time)));
   if (!read) return undefined;
   // As it was just read, with the pull requests it had until they are read again
   const latest = new Map<string, JiraIssue>();
