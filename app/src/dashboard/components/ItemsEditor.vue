@@ -111,9 +111,10 @@ const AWAY: Presence = {over: undefined, at: undefined, x: undefined, y: undefin
 // left the link: the time it takes to the card, which stays under the pointer
 const CARD_IN_MS = 400;
 const CARD_OUT_MS = 200;
-// How wide a card is, how far from its link, and how much room it is given under the link: with less left in the
-// window, it shows over the link
+// How wide a card is, how far left of the pointer it starts (its text is under the pointer), how far it is from the
+// line of its link, and how much room it is given under that line: with less left in the window, it shows over it
 const CARD_PX = 340;
+const CARD_LEAD_PX = 16;
 const CARD_GAP_PX = 4;
 const CARD_ROOM_PX = 240;
 // How text shows: bold, or as code
@@ -1013,26 +1014,45 @@ function onDrop() {
 // ---------- The card of an issue ----------
 
 /** A link to an issue: where its row starts in the text, and the issue it is to. */
-interface Carded {
+interface IssueLink {
   from: Anchor;
   key: string;
+}
+
+/**
+ * The link whose card shows, with where the pointer was on it when the card came: how far from the left of the rows,
+ * and from the top of its row. The card comes there, and stays there.
+ */
+interface Carded extends IssueLink {
+  x: number;
+  y: number;
 }
 
 // The link whose card shows, and the one whose card shows next: once the pointer was on it for long enough, or none
 // once it left for long enough
 const carded = shallowRef<Carded>();
-let wanted: Carded | undefined;
+let wanted: IssueLink | undefined;
 let cardTimer: ReturnType<typeof setTimeout> | undefined;
+// Where the pointer is over the rows, in the window
+let pointer = {x: 0, y: 0};
 
 /** The row of a link, as the rows are now: others may write meanwhile. */
-const cardedRow = (link: Carded): number | undefined => (pointAt(props.text, rows, link.from) || {row: undefined}).row;
+const cardedRow = (link: IssueLink): number | undefined => (pointAt(props.text, rows, link.from) || {row: undefined}).row;
 
-/** Shows the card of a link after a while, or none: unless that is what shows next as it is. */
-function showCard(next: Carded | undefined, wait: number) {
-  if (next && wanted ? next.key === wanted.key && cardedRow(next) === cardedRow(wanted) : next === wanted) return;
+const isSameLink = (one: IssueLink, other: IssueLink): boolean => one.key === other.key && cardedRow(one) === cardedRow(other);
+
+/** Shows the card of a link after a while, where the pointer is then, or none: unless that is what shows next as it is. */
+function showCard(next: IssueLink | undefined, wait: number) {
+  if (next && wanted ? isSameLink(next, wanted) : next === wanted) return;
   wanted = next;
   clearTimeout(cardTimer);
-  cardTimer = setTimeout(() => (carded.value = next), wait);
+  cardTimer = setTimeout(() => {
+    // The card of the same link stays where it came
+    if (next && carded.value && isSameLink(next, carded.value)) return;
+    const row = next && cardedRow(next);
+    const element = row === undefined ? undefined : page.value!.children[row];
+    carded.value = element && {...next!, x: pointer.x - page.value!.getBoundingClientRect().left, y: pointer.y - element.getBoundingClientRect().top};
+  }, wait);
 }
 
 /** No card at once: the user does something else. */
@@ -1046,7 +1066,7 @@ function hideCard() {
  * The link to an issue that something in the rows is of, when the issue has a card: the link itself, or what is told
  * of it there. Not its pull requests, which say what they are themselves.
  */
-function cardedAt(target: Element): Carded | undefined {
+function issueLinkAt(target: Element): IssueLink | undefined {
   if (target.closest('[data-href]')) return undefined;
   const told = target.closest('[data-told]');
   const anchor = told ? told.previousElementSibling : target.closest('a');
@@ -1061,7 +1081,8 @@ function cardedAt(target: Element): Carded | undefined {
  * other. Not while the pointer selects text, or drags a row.
  */
 function onOver(event: PointerEvent) {
-  const link = event.buttons || dragging.value ? undefined : cardedAt(event.target as Element);
+  pointer = {x: event.clientX, y: event.clientY};
+  const link = event.buttons || dragging.value ? undefined : issueLinkAt(event.target as Element);
   showCard(link, link ? CARD_IN_MS : CARD_OUT_MS);
 }
 
@@ -1071,8 +1092,9 @@ function onPointerLeave() {
 }
 
 /**
- * The card that shows, and where: under its link, from where the link starts; or over it, when the window has no
- * room left under the link, and has some over it.
+ * The card that shows, and where: from where the pointer was when it came, under the piece of the link that it was
+ * on (a long link is on several lines, and what is told of it may be on the next); or over that piece, when the
+ * window has no room left under it, and has some over it.
  */
 const card = computed(() => {
   void drawn.value;
@@ -1080,15 +1102,18 @@ const card = computed(() => {
   const told = link && cardOf(props.known, link.key);
   const row = told ? cardedRow(link!) : undefined;
   const element = row === undefined ? undefined : page.value!.children[row];
-  const anchor = element && [...element.querySelectorAll('a')].find((each) => issueOf(each.getAttribute('href') || undefined) === link!.key);
-  if (!told || !anchor) return undefined;
+  // The row may link to the issue more than once
+  const anchors = element ? [...element.querySelectorAll('a')].filter((each) => issueOf(each.getAttribute('href') || undefined) === link!.key) : [];
+  const pieces = anchors.flatMap((anchor) => [anchor, ...(isTold(anchor.nextSibling) ? anchor.nextSibling.children : [])]).flatMap((each) => [...each.getClientRects()]);
+  if (!link || !told || !pieces.length) return undefined;
   const base = page.value!.getBoundingClientRect();
-  // A long link is on several lines
-  const lines = anchor.getClientRects();
-  const [first, last] = [lines[0], lines[lines.length - 1]];
-  const over = last.bottom + CARD_ROOM_PX > innerHeight && first.top - CARD_ROOM_PX > EDGE_TOP_PX;
-  const at = {left: `${Math.max(0, Math.min((over ? first : last).left - base.left, base.width - CARD_PX))}px`, width: `${CARD_PX}px`};
-  return {told, at: over ? {...at, bottom: `${base.bottom - first.top + CARD_GAP_PX}px`} : {...at, top: `${last.bottom - base.top + CARD_GAP_PX}px`}};
+  const [x, y] = [base.left + link.x, element!.getBoundingClientRect().top + link.y];
+  /** How far the pointer was from a piece. */
+  const far = ({left, right, top, bottom}: DOMRect) => Math.hypot(Math.max(left - x, x - right, 0), Math.max(top - y, y - bottom, 0));
+  const piece = pieces.reduce((nearest, each) => (far(each) < far(nearest) ? each : nearest));
+  const over = piece.bottom + CARD_ROOM_PX > innerHeight && piece.top - CARD_ROOM_PX > EDGE_TOP_PX;
+  const at = {left: `${Math.max(0, Math.min(link.x - CARD_LEAD_PX, base.width - CARD_PX))}px`, width: `${CARD_PX}px`};
+  return {told, at: over ? {...at, bottom: `${base.bottom - piece.top + CARD_GAP_PX}px`} : {...at, top: `${piece.bottom - base.top + CARD_GAP_PX}px`}};
 });
 
 /**
@@ -1179,8 +1204,10 @@ watch(
  * pointer is on no letter (next to the text, or on what is told of a link, which the others may not see).
  */
 function onPointerMove(event: PointerEvent) {
-  if (!props.peers.length) return;
   const {clientX: x, clientY: y} = event;
+  // Also for the card of an issue, which comes where the pointer is
+  pointer = {x, y};
+  if (!props.peers.length) return;
   const range = document.caretRangeFromPoint(x, y);
   let point = range && page.value!.contains(range.startContainer) ? pointOn(range.startContainer, range.startOffset) : undefined;
   let spot = point && caretAt(point);
@@ -1333,7 +1360,8 @@ function onPointerMove(event: PointerEvent) {
           {{ target.text || 'An empty line' }}<b v-if="target.more"> +{{ target.more }}</b>
         </span>
       </div>
-      <!-- The card of the issue that the pointer is on a link to. It stays under the pointer: what it links to opens -->
+      <!-- The card of the issue that the pointer is on a link to: it comes where the pointer is. It stays with the
+           pointer on it: what it links to opens -->
       <IssueCard v-if="card" class="goal-card" :card="card.told" :style="card.at" @pointerenter="showCard(carded, 0)" @pointerleave="showCard(undefined, CARD_OUT_MS)" />
       <!-- Where the other editors are -->
       <div class="goal-peers" aria-hidden="true">
